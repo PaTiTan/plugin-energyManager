@@ -1,0 +1,65 @@
+# Energy Manager — conception
+
+Plugin Jeedom (4.6.2, PHP 8.2, français uniquement). Objectif : **ne jamais prélever sur EDF quand le soleil ou la batterie peuvent fournir, ne jamais injecter**, et automatiser les consommateurs pour le confort.
+
+## 1. Installation visée
+
+| Élément | Rôle | Conséquence pour le plugin |
+|---|---|---|
+| Onduleur-chargeur Victron MultiPlus-II (ESS), piloté par Jeedom en Modbus TCP via un Cerbo GX | Charge la batterie avec le surplus ; sa sortie AC-out alimente un tableau secouru. Le plugin ne change pas le mode ESS. | Leviers : limite de charge, limite onduleur, SOC mini. |
+| Mesure réseau | En tête de l'installation (pince de type Shelly EM et/ou capteur de courant du MultiPlus). | La puissance réseau voit toute la production, y compris celle des micro-onduleurs côté réseau. |
+| Micro-onduleurs Hoymiles (AhoyDTU) | Derrière le MultiPlus (tableau secouru) et/ou côté réseau (non secouru). | Le surplus des micro-onduleurs côté réseau ne passe pas par le MultiPlus : il part sur le réseau s'il n'est pas consommé. D'où le pilotage des consommateurs et, en tout dernier recours, de la limite Hoymiles. |
+| Consommateurs pilotés | Ballon, radiateurs, climatisations, borne de la voiture, de préférence sur le tableau non secouru. | Hors réseau, ils ne sont pas alimentés : le délestage n'a pas à gérer l'îlotage. |
+| Batterie | Capacité réglable dans la configuration du plugin. | Sert à la réserve de nuit et au curseur de charge. |
+| Abonnement | Puissance souscrite. | Délestage sur soutirage prolongé en place ; délestage selon la somme des puissances pas encore fait. |
+
+## 2. Principes de décision
+
+1. **Données** : si une mesure est périmée (> `stale_age`) ou incohérente, **aucun pilotage** et alerte Discord en boucle.
+2. **Batterie d'abord** : le MultiPlus (ESS) charge la batterie avec le surplus. L'injection mesurée (puissance réseau négative) n'apparaît donc que lorsque la limite de charge est atteinte ou la batterie pleine. Le plugin n'intervient que sur cette injection.
+3. **Cible de charge** : 100 % ou 95 % (sélecteur du widget). À la cible, la charge est coupée (0 W). Sur 95 %, la marge restante sert de **tampon** : si une injection critique apparaît, la charge est rouverte immédiatement le temps que les consommateurs démarrent.
+4. **Tesla** (sélecteur Tesla / Batterie) : en mode solaire et priorité Tesla, charge batterie à **0 W** ; teslasmartcharge régule seul (±300 W de soutirage/injection tolérés), le plugin laisse 300 W de marge avant de démarrer autre chose.
+5. **Consommateurs** (un démarrage par cycle, 30 s de stabilisation) : ordre ballon → pièces par priorité 1 à 3. Résistances : pas d'hystérésis ni de durée mini.
+6. **Délestage** : soutirage ≥ 150 W pendant 30 s, ou plus de soleil → coupe le moins prioritaire alimenté en solaire.
+7. **Hoymiles = dernier recours** : limitation uniquement si injection ≥ 500 W et qu'aucun consommateur ne peut démarrer ; relèvement progressif ensuite ; remise au maximum la nuit. Le curseur est en flash : écritures espacées (60 s, 50 W mini), sauf réduction critique.
+8. **Ballon** : minimum 52 °C, pas de maximum (thermostat interne). Chauffe solaire en journée ; chauffe EDF en heure creuse de l'après-midi (selon vos plages) uniquement si soleil insuffisant ; quand la consommation retombe à 0 après avoir tourné, le ballon est « terminé » pour la journée (et coupé, option). Si le ballon est encore froid à la fin de l'HC : demande Discord (ask) pour compléter avec EDF hors HC — jamais avec la batterie.
+9. **Chauffage / clim solaire** : on profite du soleil en journée pour économiser le soir, quitte à dépasser la consigne (« boost »). Les thermostats existants gèrent le soir. Saison automatique selon la moyenne 24 h des 2 sondes extérieures (chauffage < 15 °C, froid > 24 °C).
+10. **Batterie jamais chargée par EDF.**
+
+## 3. Architecture
+
+```
+plugin_info/   info.json, install.php, configuration.php, packages.json, icône
+core/class/    energyManager.class.php        eqLogic + cmd + démon + E/S Jeedom
+               energyManagerEngine.class.php  moteur PUR (aucune E/S), testé et simulable
+core/ajax/     simulateur (moteur sur valeurs saisies)
+core/template/ widget powerFlow (dashboard + mobile)
+desktop/       page des équipements, simulateur, JS, CSS
+docs/          documentation utilisateur (fr_FR) et ce document
+tests/         tests du moteur (php tests/engine_test.php)
+```
+
+Équipements : `manager` (un seul, porte le widget et les sélecteurs), `simple` (radiateur), `ecs`, `tesla`, `clim` (réservé).
+Démon : cron Jeedom en mode démon, cadence 10/20/30/60 s (sélecteur).
+
+## 4. Sécurité
+
+- **Mode simulation activé à l'installation** : tout est calculé et journalisé, rien n'est envoyé.
+- Chaque ordre Victron / Ahoy est vérifié par son **retour d'information** (alerte si non confirmé).
+- Alertes Discord (webhook) en boucle : donnée périmée/incohérente, injection ≥ 500 W prolongée, injection ≥ 3 000 W, ordre sans retour.
+
+## 5. Feuille de route
+
+- **v0.1** (ce dépôt) : structure, configuration, équipements simple/ballon/Tesla, moteur, simulateur, widget, alertes.
+- **v0.2** : délestage selon la puissance souscrite, planning de présence et confort/éco par pièce, ouvertures, widget : barre HC/HP, statistiques.
+- **v0.3** : prévisions Solcast + MeteoFull (fusion pondérée), apprentissage de la consommation nocturne → SOC mini dynamique, coûts HC/HP, panel.
+- **v0.4** : climatisation tri-split (ESP32 CN105).
+- **v1.0** : documentation complète, tests sur Jeedom réel, soumission au market.
+
+## 6. Points ouverts
+
+- Climatisation tri-split : mise en attente à la demande de l'utilisateur.
+- Prévisions (Solcast / MeteoFull) : à reprendre plus tard.
+- Plugin teslasmartcharge : non accessible, les commandes mode solaire / stand-by / non actif sont donc choisies par l'utilisateur dans l'équipement.
+- Format exact de la réponse « ask » du plugin Discord : à vérifier sur le Jeedom réel (un bouton « Compléter avec EDF » existe en secours).
+- Le code n'a pas pu être exécuté ni vérifié syntaxiquement (pas de PHP sur le poste de développement) : lancer `php -l` et `php tests/engine_test.php` avant tout déploiement.
