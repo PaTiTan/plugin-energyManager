@@ -470,7 +470,27 @@ class energyManagerEngine {
 		if (count($waiting)) {
 			$decision .= ' — ' . implode(' ; ', $waiting);
 		}
+		// plan du ballon (prévision Solcast) : affiché dès le matin, jusqu'à l'échéance
+		$ecsPlan = '';
+		if (isset($s['hc_afternoon_end']) && is_numeric($s['hc_afternoon_end']) && $minuteNow < $cfg['ecs_deadline']) {
+			foreach ($equips as $e) {
+				if ($e['type'] !== 'ecs' || $e['mode'] !== 'auto') {
+					continue;
+				}
+				$wt = (isset($e['water_temp']) && is_numeric($e['water_temp'])) ? (float) $e['water_temp'] : null;
+				$minT = isset($e['min_temp']) ? (float) $e['min_temp'] : 50;
+				if (!empty($e['done_today']) && $wt !== null && $wt >= $minT) {
+					continue;
+				}
+				$p = self::ecsForecastPlan($e, $cfg, $s);
+				if ($p !== null) {
+					$ecsPlan = ($p['edf'] ? 'EDF en heure creuse : ' : '') . $p['why'];
+				}
+				break;
+			}
+		}
 		$out['info'] = array(
+			'ecs_plan'  => $ecsPlan,
 			'injection' => round($injection),
 			'import'    => round($import),
 			'daytime'   => $daytime ? 1 : 0,
@@ -520,10 +540,24 @@ class energyManagerEngine {
 			$pot = isset($s['_potential']) ? (float) $s['_potential'] : 0.0;
 			$solarEnough = $daytime && $pot >= $e['power_theo'] * $cfg['start_ratio'];
 			$running = !empty($e['is_on']);
-			// HC d'après-midi : si le soleil ne suffit pas (ou prévision médiocre), EDF chauffe le ballon.
-			// Une fois lancé, on laisse chauffer jusqu'à ce que son thermostat coupe (la consommation retombe à zéro => "terminé").
-			if (!empty($s['hc_afternoon']) && ($cold || $running) && (!$solarEnough || !empty($e['forecast_poor']))) {
-				return array('want' => true, 'source' => 'edf', 'why' => 'heure creuse de l\'après-midi, soleil insuffisant, eau à ' . ($water === null ? '?' : $water) . ' °C');
+			// HC d'après-midi.
+			//  - avec la prévision Solcast : EDF seulement si le soleil prévu d'ici l'échéance ne suffira pas, ou à l'heure limite
+			//    qui permet encore de finir sur EDF ; sinon on attend le soleil (le ballon reste délestable) ;
+			//  - sans prévision : EDF dès que le soleil du moment ne suffit pas.
+			// Une fois lancé sur EDF, on laisse chauffer jusqu'à ce que son thermostat coupe (la consommation retombe à zéro => "terminé").
+			if (!empty($s['hc_afternoon']) && ($cold || $running)) {
+				$plan = self::ecsForecastPlan($e, $cfg, $s);
+				if ($plan === null) {
+					if (!$solarEnough) {
+						return array('want' => true, 'source' => 'edf', 'why' => 'heure creuse de l\'après-midi, soleil insuffisant, eau à ' . ($water === null ? '?' : $water) . ' °C');
+					}
+				} elseif ($plan['edf']) {
+					return array('want' => true, 'source' => 'edf', 'why' => 'heure creuse de l\'après-midi, ' . $plan['why'] . ', eau à ' . ($water === null ? '?' : $water) . ' °C');
+				} elseif ($solarEnough || $running) {
+					return array('want' => true, 'source' => 'solar', 'why' => 'ballon : soleil ; ' . $plan['why']);
+				} else {
+					return $no('ballon : attend le soleil prévu (' . $plan['why'] . ')');
+				}
 			}
 			if ($daytime) {
 				return array('want' => true, 'source' => 'solar', 'why' => 'ballon : puits d\'énergie solaire');
@@ -550,6 +584,56 @@ class energyManagerEngine {
 				'why' => 'pièce à ' . $e['temp'] . ' °C < ' . $limit . ' °C (consigne ' . $e['target'] . ' + boost solaire)');
 		}
 		return $no('pièce à ' . $e['temp'] . ' °C ≥ ' . $limit . ' °C');
+	}
+
+	/**
+	 * Plan du ballon d'après la prévision solaire horaire (Solcast).
+	 * Soleil attendu = prévision horaire de maintenant à l'échéance, ramenée au scénario pessimiste
+	 * (rapport J+0 "plus de nuages" / J+0), moins le talon de la maison sur la même durée.
+	 * Heure limite = min(fin de l'HC d'après-midi, échéance) - temps de chauffe sur EDF.
+	 * @return array|null need_kwh, sun_kwh, latest (minute), edf (bool), why ; null sans prévision horaire
+	 */
+	public static function ecsForecastPlan(array $e, array $cfg, array $s) {
+		if (!isset($s['forecast_hourly']) || !is_array($s['forecast_hourly'])) {
+			return null;
+		}
+		$minute = isset($s['minute']) ? (int) $s['minute'] : 0;
+		$end = (int) $cfg['ecs_deadline'];
+		$wt = (isset($e['water_temp']) && is_numeric($e['water_temp'])) ? (float) $e['water_temp'] : 20.0;
+		$need = max(0, (float) $cfg['ecs_liters'] * 1.163 * ((float) $cfg['ecs_nominal'] - $wt) / 1000);
+
+		$sun = 0.0;
+		for ($h = (int) floor($minute / 60); $h < 24 && $h * 60 < $end; $h++) {
+			$v = isset($s['forecast_hourly'][$h]) ? $s['forecast_hourly'][$h] : null;
+			if (!is_numeric($v)) {
+				continue;
+			}
+			$overlap = min($end, ($h + 1) * 60) - max($minute, $h * 60);
+			if ($overlap > 0) {
+				$sun += (float) $v * $overlap / 60;
+			}
+		}
+		$normal = isset($s['forecast_kwh']) ? $s['forecast_kwh'] : null;
+		$low = isset($s['forecast_low_kwh']) ? $s['forecast_low_kwh'] : null;
+		$ratio = (is_numeric($normal) && is_numeric($low) && (float) $normal > 0) ? min(1.0, max(0.0, (float) $low / (float) $normal)) : 1.0;
+		$sun = max(0.0, $sun * $ratio - (float) $cfg['talon'] * max(0, $end - $minute) / 60 / 1000);
+
+		$hcEnd = (isset($s['hc_afternoon_end']) && is_numeric($s['hc_afternoon_end'])) ? (int) $s['hc_afternoon_end'] : $end;
+		$power = max(0.001, (isset($e['power_theo']) ? (float) $e['power_theo'] : 0) / 1000);
+		$latest = (int) floor(min($hcEnd, $end) - $need / $power * 60);
+
+		$f = function ($x) { return number_format($x, 1, ',', ''); };
+		if ($sun < $need) {
+			$edf = true;
+			$why = 'soleil prévu ' . $f($sun) . ' kWh < besoin ' . $f($need) . ' kWh';
+		} elseif ($minute >= $latest) {
+			$edf = true;
+			$why = 'heure limite ' . self::hm(max(0, $latest)) . ' atteinte';
+		} else {
+			$edf = false;
+			$why = 'soleil prévu ' . $f($sun) . ' kWh ≥ besoin ' . $f($need) . ' kWh, EDF au plus tard à ' . self::hm($latest);
+		}
+		return array('need_kwh' => $need, 'sun_kwh' => $sun, 'latest' => $latest, 'edf' => $edf, 'why' => $why);
 	}
 
 	private static function hm($_minute) {

@@ -33,7 +33,7 @@ function find_action($res, $type, $extra = array()) {
 function base($over = array()) {
 	return array_merge(array(
 		'now' => 1000000, 'minute' => 12 * 60, 'grid' => 0, 'pv' => 4000, 'soc' => 80, 'batt' => 1500, 'house' => 600,
-		'stale' => array(), 'cfg' => array(), 'hoy_limit' => 7600, 'charge_limit' => 3680, 'hc_afternoon' => false,
+		'stale' => array(), 'cfg' => array(), 'hoy_limit' => 7600, 'charge_limit' => 3680, 'hc_afternoon' => false, 'hc_afternoon_end' => null,
 		'equips' => array(), 'mem' => array(),
 	), $over);
 }
@@ -491,6 +491,39 @@ check('batterie inconnue : aucune libération de la limite', find_action($r, 'ho
 // 36k. A12 : un ballon déjà chaud et terminé ne compte pas dans l'énergie à chauffer (SOC projeté = 40 + (5 - 0,4 x 7) / 16 x 100 = 54)
 $r = energyManagerEngine::decide(base(array('soc' => 40, 'forecast_kwh' => 5, 'equips' => array(ecs(array('done_today' => true, 'water_temp' => 55))))));
 check('ballon chaud et terminé : SOC projeté 54 %', $r['info']['night_projected'] == 54);
+
+// 37. Prévision Solcast : plan du ballon en HC d'après-midi (besoin 200 L de 45 à 60 °C = 3,49 kWh, 2,3 kW => 91 min)
+// 37a. soleil prévu suffisant : on attend, pas d'EDF ; plan affiché avec l'heure limite (16h00 - 91 min = 14h28)
+$h = array_fill(0, 24, 0); $h[14] = 4.0; $h[15] = 4.0;
+$st = array('minute' => 840, 'pv' => 100, 'batt' => 0, 'hc_afternoon' => true, 'hc_afternoon_end' => 980,
+	'forecast_kwh' => 6, 'forecast_low_kwh' => 6, 'forecast_hourly' => $h, 'equips' => array(ecs(array('water_temp' => 45))));
+$r = energyManagerEngine::decide(base($st));
+check('Solcast suffisant : pas de chauffe EDF', find_action($r, 'equip', array('id' => 50, 'cmd' => 'on')) === null);
+check('Solcast suffisant : plan affiché avec heure limite', strpos($r['info']['ecs_plan'], 'EDF au plus tard à 14h28') !== false);
+// 37b. soleil prévu insuffisant : EDF tout de suite
+$h2 = array_fill(0, 24, 0); $h2[14] = 0.5; $h2[15] = 0.5;
+$r = energyManagerEngine::decide(base(array_merge($st, array('forecast_kwh' => 1, 'forecast_low_kwh' => 1, 'forecast_hourly' => $h2))));
+check('Solcast insuffisant : chauffe EDF', ($a = find_action($r, 'equip', array('id' => 50, 'cmd' => 'on'))) !== null && strpos($a['reason'], 'heure creuse') !== false);
+// 37c. heure limite atteinte (14h30 >= 14h28) : EDF même si le soleil prévu suffit
+$r = energyManagerEngine::decide(base(array_merge($st, array('minute' => 870))));
+check('heure limite atteinte : chauffe EDF', find_action($r, 'equip', array('id' => 50, 'cmd' => 'on')) !== null);
+// 37d. prévision pessimiste = moitié : (4 + 4) x 0,5 - 0,4 x 2 = 3,2 < 3,49 => EDF
+$r = energyManagerEngine::decide(base(array_merge($st, array('forecast_low_kwh' => 3))));
+check('prévision pessimiste prise en compte : chauffe EDF', find_action($r, 'equip', array('id' => 50, 'cmd' => 'on')) !== null);
+// 37e. sans prévision horaire : règle actuelle (EDF car soleil insuffisant)
+$r = energyManagerEngine::decide(base(array('minute' => 870, 'pv' => 100, 'hc_afternoon' => true, 'equips' => array(ecs(array('water_temp' => 45))))));
+check('sans Solcast : règle actuelle', find_action($r, 'equip', array('id' => 50, 'cmd' => 'on')) !== null);
+// 37f. heures vides, J+0 nul, puissance nulle : pas d'erreur, plan EDF
+$p = energyManagerEngine::ecsForecastPlan(ecs(array('water_temp' => 45, 'power_theo' => 0)), energyManagerEngine::DEFAULTS,
+	array('minute' => 870, 'hc_afternoon_end' => 980, 'forecast_kwh' => 0, 'forecast_low_kwh' => 0, 'forecast_hourly' => array_fill(0, 24, '')));
+check('valeurs vides et nulles : plan EDF sans erreur', is_array($p) && $p['edf'] === true);
+// 37g. ballon déjà en chauffe, prévision suffisante : source solaire (délestable), pas EDF
+$w = energyManagerEngine::wants(ecs(array('water_temp' => 45, 'is_on' => true, 'power_real' => 2300)), energyManagerEngine::DEFAULTS,
+	base(array_merge($st, array('_potential' => 0))), true, 2000);
+check('ballon en chauffe et soleil prévu : source solaire', $w['want'] === true && $w['source'] === 'solar');
+// 37h. le matin, hors HC : le plan est déjà affiché
+$r = energyManagerEngine::decide(base(array_merge($st, array('minute' => 600, 'hc_afternoon' => false))));
+check('plan affiché le matin', strpos($r['info']['ecs_plan'], 'soleil prévu') !== false);
 
 // 25. Plages d'heures creuses (texte du sélecteur)
 $slots = energyManagerEngine::parseSlots('00:50-06:50;14:20-16:20');
