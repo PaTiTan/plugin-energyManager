@@ -118,6 +118,10 @@ check('limite relevée après soutirage', $a !== null && $a['value'] > 3000);
 $r = energyManagerEngine::decide(base(array('pv' => 0, 'hoy_limit' => 2000)));
 check('plus de soleil : limite remise à 7600', ($a = find_action($r, 'hoymiles')) !== null && $a['value'] == 7600);
 
+// 15b. La nuit : une petite injection (régulation Victron) ne réduit jamais la limite Hoymiles
+$r = energyManagerEngine::decide(base(array('pv' => 0, 'grid' => -51, 'batt' => -1100, 'hoy_limit' => 7600)));
+check('nuit : pas de réduction Hoymiles pour 51 W d\'injection', find_action($r, 'hoymiles') === null);
+
 // 16. Priorité Tesla : charge batterie à 0 W
 $tesla = array('id' => 90, 'type' => 'tesla', 'name' => 'Tesla', 'mode' => 'auto', 'active' => true, 'power_real' => 1500, 'power_theo' => 3680, 'priority' => 1);
 $r = energyManagerEngine::decide(base(array('cfg' => array('tesla_priority' => 'tesla'), 'equips' => array($tesla))));
