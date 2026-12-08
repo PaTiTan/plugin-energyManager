@@ -558,7 +558,7 @@ class energyManagerEngine {
 			// Une fois lancé sur EDF, on laisse chauffer jusqu'à ce que son thermostat coupe (la consommation retombe à zéro => "terminé").
 			if (!empty($s['hc_afternoon']) && ($cold || $running)) {
 				if ($running && isset($s['_ecs_edf'][(string) $e['id']])) {
-					return array('want' => true, 'source' => 'edf', 'why' => 'heure creuse de l'après-midi : chauffe EDF lancée, on laisse finir jusqu'au thermostat');
+					return array('want' => true, 'source' => 'edf', 'why' => 'heure creuse de l\'après-midi : chauffe EDF lancée, on laisse finir jusqu\'au thermostat');
 				}
 				$plan = self::ecsForecastPlan($e, $cfg, $s);
 				if ($plan === null) {

@@ -524,7 +524,7 @@ check('ballon en chauffe et soleil prévu : source solaire', $w['want'] === true
 // 37g'. ballon lancé sur EDF (mémorisé) : il y reste même si le plan se recalcule en faveur du soleil
 $r = energyManagerEngine::decide(base(array_merge($st, array('minute' => 875, 'pv' => 100, 'mem' => array('ecs_edf' => array('50' => 1000000 - 60)),
 	'equips' => array(ecs(array('water_temp' => 55, 'is_on' => true, 'power_real' => 2300)))))));
-check('ballon lancé sur EDF : pas d'arrêt', find_action($r, 'equip', array('id' => 50, 'cmd' => 'off')) === null);
+check('ballon lancé sur EDF : pas d\'arrêt', find_action($r, 'equip', array('id' => 50, 'cmd' => 'off')) === null);
 check('ballon lancé sur EDF : mémorisé', isset($r['mem']['ecs_edf']['50']));
 // 37h. le matin, hors HC : le plan est déjà affiché
 $r = energyManagerEngine::decide(base(array_merge($st, array('minute' => 600, 'hc_afternoon' => false))));
