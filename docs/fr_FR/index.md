@@ -12,7 +12,7 @@ Menu **Plugins → Énergie → Energy Manager → Configuration**.
 
 - **Sécurité et fonctionnement** : mode simulation, cadence de décision (**redémarrez le démon après un changement de cadence** : elle n'est lue qu'au démarrage), âge maximal d'une mesure (le SOC batterie n'est pas contrôlé en âge par défaut), production solaire minimale et soutirage déclenchant le délestage.
   - Si la configuration du plugin ne peut pas être lue (erreur de base de données), le cycle est **forcé en simulation** (aucun ordre n'est envoyé) et une alerte est envoyée.
-- **Alertes** : webhook Discord d'urgence (alertes répétées en boucle), commande de message avec « ask » du plugin Discord.
+- **Alertes** : commande de message Jeedom (plugin Discord) ou URL de webhook Discord (alertes horodatées, répétées en boucle), commande de message avec « ask » du plugin Discord.
 - **Mesures** : puissance réseau (positive = soutirage EDF, négative = injection), production PV, batterie (puissance et SOC), maison ; les compteurs du jour sont réservés pour une version future.
 - **Victron** : pour chaque levier (charge batterie, onduleur) une commande d'**ordre** et une commande de **retour**. Un ordre non confirmé par son retour déclenche une alerte. **Configurez absolument les retours** de limite (charge batterie, onduleur) : sans eux, le plugin ne connaît que sa dernière consigne envoyée et ne peut pas vérifier que l'ordre a été appliqué.
 - **Hoymiles** : curseur de limitation (ordre et retour). Même recommandation : configurez le retour de limite d'AhoyDTU pour que la limite réellement appliquée soit connue.

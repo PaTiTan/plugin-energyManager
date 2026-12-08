@@ -83,6 +83,31 @@ class energyManager extends eqLogic {
 		return is_numeric($v) ? (float) $v : (float) $_default;
 	}
 
+	/** Heure lisible (HH:MM:SS) d'un timestamp, pour les journaux. */
+	private static function hms($_ts) {
+		return date('H:i:s', (int) $_ts);
+	}
+
+	/**
+	 * Trace d'une commande info pour les journaux : nom, valeur, date de la valeur et date du dernier relevé.
+	 * Exemple : #[Victron][MultiPlus][Retour onduleur]# = 0 (valeur du 08/12 18:10:02, relevée à 18:17:15)
+	 */
+	private static function cmdTrace($_human) {
+		$cmd = self::resolveCmd($_human);
+		if ($cmd === null) {
+			return '« ' . (string) $_human . ' » (commande introuvable)';
+		}
+		try {
+			$v = ($cmd->getType() === 'info') ? $cmd->execCmd() : null;
+		} catch (Throwable $e) {
+			$v = '? (' . $e->getMessage() . ')';
+		}
+		$vd = (string) $cmd->getValueDate();
+		$cd = (string) $cmd->getCollectDate();
+		$fmt = function ($d) { return ($d === '' || strtotime($d) === false) ? 'inconnue' : date('d/m H:i:s', strtotime($d)); };
+		return $cmd->getHumanName() . ($cmd->getType() === 'info' ? ' = ' . (is_scalar($v) ? $v : json_encode($v)) . ' (valeur du ' . $fmt($vd) . ', relevée le ' . $fmt($cd) . ')' : '');
+	}
+
 	/** Échappe une valeur pour l'insérer dans une chaîne JavaScript entre apostrophes ou guillemets. */
 	private static function jsStr($_v) {
 		$j = json_encode((string) $_v, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
@@ -1009,6 +1034,7 @@ class energyManager extends eqLogic {
 					return false;
 				}
 				$cmd->execCmd();
+				log::add('energyManager', 'debug', 'Ordre exécuté à ' . self::hms($_now) . ' : ' . $cmd->getHumanName() . ' (' . $eq->getName() . ' → ' . strtoupper($a['cmd']) . ')');
 				cache::set('energyManager::last_order::' . $a['id'], json_encode(array('cmd' => $a['cmd'], 't' => $_now)));
 				$eq->checkAndUpdateCmd('last_reason', $a['reason']);
 				break;
@@ -1023,6 +1049,7 @@ class energyManager extends eqLogic {
 					return false;
 				}
 				$mc->execCmd(array('select' => $a['value']));
+				log::add('energyManager', 'debug', 'Ordre exécuté à ' . self::hms($_now) . ' : ' . $mc->getHumanName() . ' ← ' . $a['value']);
 				cache::set('energyManager::tesla_plug_handled::' . $a['id'], 1);
 				$te->checkAndUpdateCmd('mode_info', $a['value']);
 				break;
@@ -1042,9 +1069,15 @@ class energyManager extends eqLogic {
 			self::sendAlert('missing_cmd_' . $_cfgKey, 'critical', 'Commande de pilotage « ' . $_cfgKey . ' » non configurée.', $_now);
 			return false;
 		}
+		$fbKey = array('hoy' => 'cmd_hoy_limit_fb', 'charge' => 'cmd_charge_limit_fb', 'inv' => 'cmd_inv_limit_fb');
+		$before = isset($fbKey[$_fbName]) && trim((string) self::cfg($fbKey[$_fbName])) !== '' ? self::cmdTrace(self::cfg($fbKey[$_fbName])) : 'aucun retour configuré';
 		$cmd->execCmd(array('slider' => $_value));
+		log::add('energyManager', 'debug', 'Ordre exécuté à ' . self::hms($_now) . ' : ' . $cmd->getHumanName() . ' ← ' . $_value . ' W ; retour avant l\'ordre : ' . $before);
+		// une confirmation déjà en attente pour la même valeur garde son heure d'envoi (sinon un ordre répété à chaque cycle ne serait jamais vérifié)
+		$prev = self::cacheJson('energyManager::pending::' . $_fbName);
+		$t = (isset($prev['t'], $prev['value']) && abs((float) $prev['value'] - (float) $_value) < 1) ? (int) $prev['t'] : $_now;
 		cache::set('energyManager::last_sent::' . $_fbName, $_value);
-		cache::set('energyManager::pending::' . $_fbName, json_encode(array('value' => $_value, 't' => $_now)));
+		cache::set('energyManager::pending::' . $_fbName, json_encode(array('value' => $_value, 't' => $t, 'cmd' => $cmd->getHumanName())));
 		return true;
 	}
 
@@ -1115,10 +1148,14 @@ class energyManager extends eqLogic {
 				continue; // pas de retour configuré : rien à vérifier
 			}
 			$tol = ($name === 'hoy') ? 100 : 60;
+			$labels = array('hoy' => 'limite Hoymiles', 'charge' => 'limite de charge batterie', 'inv' => 'limite onduleur Victron');
+			$detail = 'ordre ' . $p['value'] . ' W (' . $labels[$name] . ') envoyé à ' . self::hms($p['t'])
+				. (isset($p['cmd']) ? ' via ' . $p['cmd'] : '') . ', vérifié à ' . self::hms($_now) . ' (' . ($_now - (int) $p['t']) . ' s plus tard) ; retour : ' . self::cmdTrace(self::cfg($fbKey));
 			if (!is_numeric($fb['value']) || abs((float) $fb['value'] - (float) $p['value']) > $tol) {
-				self::sendAlert('feedback_' . $name, 'critical',
-					'Pas de retour de valeur : ordre ' . $p['value'] . ' W (' . $name . ') non confirmé (retour : ' . $fb['value'] . ').', $_now);
+				log::add('energyManager', 'debug', 'Retour non conforme : ' . $detail);
+				self::sendAlert('feedback_' . $name, 'critical', 'Pas de retour de valeur : ' . $detail . '.', $_now);
 			} else {
+				log::add('energyManager', 'debug', 'Ordre confirmé : ' . $detail);
 				cache::set('energyManager::pending::' . $name, '{}');
 				cache::set('energyManager::alert::feedback_' . $name, 0);
 			}
@@ -1191,7 +1228,28 @@ class energyManager extends eqLogic {
 			log::add('energyManager', 'error', 'Message Jeedom impossible : ' . $e->getMessage());
 		}
 		$hook = trim((string) self::cfg('discord_webhook', ''));
-		if ($hook === '' || strpos($hook, 'https://discord.com/api/webhooks/') !== 0) {
+		if ($hook === '') {
+			return;
+		}
+		$mention = self::discordMention();
+		$text = ($_level === 'critical' ? '🚨 ' . ($mention !== '' ? $mention . ' ' : '') : '⚠️ ') . '**Energy Manager** (' . date('d/m H:i:s') . ') : ' . $_message;
+		if (strpos($hook, '#') === 0) {
+			// commande de message Jeedom (ex. plugin Discord : #[Communication][Discord Solaire][Envoi message]#)
+			$cmd = self::resolveCmd($hook);
+			if ($cmd === null || $cmd->getType() !== 'action') {
+				log::add('energyManager', 'warning', 'Notification Discord impossible à ' . date('H:i:s') . ' : la commande « ' . $hook . ' » est introuvable ou n\'est pas une commande d\'action.');
+				return;
+			}
+			try {
+				$cmd->execCmd(array('title' => 'Energy Manager', 'message' => $text));
+				log::add('energyManager', 'debug', 'Notification Discord envoyée à ' . date('H:i:s') . ' via ' . $cmd->getHumanName());
+			} catch (Throwable $e) {
+				log::add('energyManager', 'error', 'Notification Discord en échec à ' . date('H:i:s') . ' via ' . $cmd->getHumanName() . ' : ' . $e->getMessage());
+			}
+			return;
+		}
+		if (strpos($hook, 'https://discord.com/api/webhooks/') !== 0) {
+			log::add('energyManager', 'warning', 'Notification Discord impossible : le champ « Webhook Discord d\'urgence » doit contenir une URL https://discord.com/api/webhooks/… ou une commande de message Jeedom.');
 			return;
 		}
 		if (!function_exists('curl_init')) {
@@ -1199,8 +1257,7 @@ class energyManager extends eqLogic {
 			return;
 		}
 		try {
-			$mention = self::discordMention();
-			$payload = json_encode(array('content' => ($_level === 'critical' ? '🚨 ' . ($mention !== '' ? $mention . ' ' : '') : '⚠️ ') . '**Energy Manager** : ' . $_message), JSON_INVALID_UTF8_SUBSTITUTE);
+			$payload = json_encode(array('content' => $text), JSON_INVALID_UTF8_SUBSTITUTE);
 			if ($payload === false) {
 				log::add('energyManager', 'warning', 'Notification Discord impossible : message non encodable en JSON.');
 				return;
@@ -1216,7 +1273,9 @@ class energyManager extends eqLogic {
 			$err = curl_error($ch);
 			curl_close($ch);
 			if ($code < 200 || $code >= 300) {
-				log::add('energyManager', 'warning', 'Notification Discord non remise (code HTTP ' . $code . ($err !== '' ? ', ' . $err : '') . ').');
+				log::add('energyManager', 'warning', 'Notification Discord non remise à ' . date('H:i:s') . ' (code HTTP ' . $code . ($err !== '' ? ', ' . $err : '') . ').');
+			} else {
+				log::add('energyManager', 'debug', 'Notification Discord envoyée à ' . date('H:i:s') . ' (webhook).');
 			}
 		} catch (Throwable $e) {
 			log::add('energyManager', 'error', 'Notification Discord en échec : ' . $e->getMessage());
