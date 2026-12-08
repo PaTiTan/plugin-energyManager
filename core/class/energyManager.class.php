@@ -890,6 +890,14 @@ class energyManager extends eqLogic {
 		if ($kwh === null || $age > 21600) {
 			return $none;
 		}
+		if (count(array_filter($hourly, 'is_numeric')) === 0) {
+			// commandes horaires introuvables (renommées ?) : pas de plan horaire plutôt qu'un soleil compté à zéro (EDF tous les jours)
+			if ((string) cache::byKey('energyManager::solcast_warn')->getValue('') !== date('Ymd')) {
+				cache::set('energyManager::solcast_warn', date('Ymd'));
+				log::add('energyManager', 'warning', 'Solcast : aucune commande « Jour 0 entre XXh et YYh » lisible, prévision horaire ignorée.');
+			}
+			$hourly = null;
+		}
 		return array('kwh' => $kwh, 'low_kwh' => $low, 'hourly' => $hourly);
 	}
 

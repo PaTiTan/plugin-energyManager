@@ -5,7 +5,8 @@
 - **Prévisions Solcast** : nouveau champ « Équipement Solcast » dans la configuration du plugin. La prévision restante du jour sert au SOC projeté au soir (ballon avant batterie).
 - **Ballon en heure creuse de l'après-midi** : il n'utilise plus EDF dès qu'un nuage passe. Il attend le soleil si la prévision horaire, en scénario « plus de nuages » et moins le talon de la maison, couvre son besoin avant l'échéance ; sinon, ou à l'heure limite qui permet encore de finir sur EDF avant la fin des heures creuses, il chauffe sur EDF. Le plan est recalculé à chaque cycle.
 - Nouvelle info « Plan du ballon » (widget et journal) ; le simulateur affiche ce plan.
-- Le seuil fixe de « prévision médiocre » (8 kWh) est supprimé. Sans Solcast, ou si Solcast est en erreur, le comportement précédent s'applique.
+- Une chauffe EDF lancée en heure creuse va jusqu'au thermostat, même si la prévision s'améliore (pas de va-et-vient).
+- Le seuil fixe de « prévision médiocre » (8 kWh) est supprimé, y compris avec une autre source que Solcast. Sans prévision horaire (Solcast absent, en erreur, prévision de plus de 6 h ou commandes horaires introuvables, ce dernier cas étant signalé dans le journal), le ballon chauffe sur EDF dès que le soleil du moment ne suffit pas.
 
 ## 0.11.0
 

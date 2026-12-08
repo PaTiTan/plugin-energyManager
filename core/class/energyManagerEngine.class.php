@@ -240,17 +240,28 @@ class energyManagerEngine {
 		$startedPower = 0.0;     // puissance des consommateurs solaires démarrés dans ce cycle : elle est libérée sur la limite Hoymiles
 		$wantsPending = false;   // un consommateur voudrait démarrer mais attend
 		$cands = array();
+		// ballon lancé sur EDF en HC d'après-midi : mémorisé, il y reste jusqu'au thermostat (pas de va-et-vient quand le plan se recalcule)
+		$ecsEdf = (!empty($s['hc_afternoon']) && isset($mem['ecs_edf']) && is_array($mem['ecs_edf'])) ? $mem['ecs_edf'] : array();
+		$s['_ecs_edf'] = $ecsEdf;
 		foreach ($equips as $e) {
 			if ($e['type'] === 'tesla' || $e['type'] === 'clim') {
 				continue; // piloté par son propre plugin / mis en stand-by
 			}
 			$w = self::wants($e, $cfg, $s, $daytime, $pv);
+			if ($e['type'] === 'ecs' && !empty($s['hc_afternoon'])) {
+				if ($w['want'] && $w['source'] === 'edf') {
+					$ecsEdf[(string) $e['id']] = $now;
+				} else {
+					unset($ecsEdf[(string) $e['id']]);
+				}
+			}
 			$e['_want'] = $w['want'];
 			$e['_source'] = $w['source'];
 			$e['_why'] = $w['why'];
 			$e['_sort'] = ($e['type'] === 'ecs' ? 0 : (int) $e['priority']) * 100000 + (int) $e['id'];
 			$cands[] = $e;
 		}
+		$mem['ecs_edf'] = $ecsEdf;
 		usort($cands, function ($a, $b) { return $a['_sort'] - $b['_sort']; });
 
 		// 4a. extinctions simples : le besoin a disparu (résistances : pas d'hystérésis)
@@ -546,6 +557,9 @@ class energyManagerEngine {
 			//  - sans prévision : EDF dès que le soleil du moment ne suffit pas.
 			// Une fois lancé sur EDF, on laisse chauffer jusqu'à ce que son thermostat coupe (la consommation retombe à zéro => "terminé").
 			if (!empty($s['hc_afternoon']) && ($cold || $running)) {
+				if ($running && isset($s['_ecs_edf'][(string) $e['id']])) {
+					return array('want' => true, 'source' => 'edf', 'why' => 'heure creuse de l'après-midi : chauffe EDF lancée, on laisse finir jusqu'au thermostat');
+				}
 				$plan = self::ecsForecastPlan($e, $cfg, $s);
 				if ($plan === null) {
 					if (!$solarEnough) {
