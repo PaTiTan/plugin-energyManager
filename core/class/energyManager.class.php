@@ -83,6 +83,24 @@ class energyManager extends eqLogic {
 		return is_numeric($v) ? (float) $v : (float) $_default;
 	}
 
+	/**
+	 * Valeur actuelle d'une limite (Victron / Hoymiles) pour le moteur.
+	 * Retour d'information absent ou illisible : dernière valeur envoyée (sinon le maximum).
+	 * Retour relevé AVANT le dernier ordre en attente de confirmation : il est périmé, on retient la valeur envoyée
+	 * (sinon l'ordre serait renvoyé à chaque cycle jusqu'à la relecture).
+	 */
+	private static function limitNow($_name, $_fbKey, $_default) {
+		$fb = self::readCmd(self::cfg($_fbKey));
+		if ($fb === null || !is_numeric($fb['value'])) {
+			return self::lastSent($_name, $_default);
+		}
+		$p = self::cacheJson('energyManager::pending::' . $_name);
+		if (isset($p['t'], $p['value']) && (time() - $fb['age']) < (int) $p['t']) {
+			return (float) $p['value'];
+		}
+		return (float) $fb['value'];
+	}
+
 	/** Heure lisible (HH:MM:SS) d'un timestamp, pour les journaux. */
 	private static function hms($_ts) {
 		return date('H:i:s', (int) $_ts);
@@ -283,12 +301,9 @@ class energyManager extends eqLogic {
 			$state['forecast_low_kwh'] = $fc['low_kwh'];
 			$state['forecast_hourly'] = $fc['hourly'];
 			// retour d'information absent ou illisible : on se replie sur la dernière valeur réellement envoyée (sinon le maximum)
-			$inv = self::readCmd(self::cfg('cmd_inv_limit_fb'));
-			$state['inv_limit'] = ($inv !== null && is_numeric($inv['value'])) ? (float) $inv['value'] : self::lastSent('inv', $state['cfg']['inv_max']);
-			$hoy = self::readCmd(self::cfg('cmd_hoy_limit_fb'));
-			$chg = self::readCmd(self::cfg('cmd_charge_limit_fb'));
-			$state['hoy_limit'] = ($hoy !== null && is_numeric($hoy['value'])) ? (float) $hoy['value'] : self::lastSent('hoy', $state['cfg']['hoy_max']);
-			$state['charge_limit'] = ($chg !== null && is_numeric($chg['value'])) ? (float) $chg['value'] : self::lastSent('charge', $state['cfg']['charge_max']);
+			$state['inv_limit'] = self::limitNow('inv', 'cmd_inv_limit_fb', $state['cfg']['inv_max']);
+			$state['hoy_limit'] = self::limitNow('hoy', 'cmd_hoy_limit_fb', $state['cfg']['hoy_max']);
+			$state['charge_limit'] = self::limitNow('charge', 'cmd_charge_limit_fb', $state['cfg']['charge_max']);
 
 			if (!$active) {
 				// interrupteur général rouge : on mesure et on affiche, mais aucune décision, aucun ordre, aucune alerte
@@ -1138,9 +1153,10 @@ class energyManager extends eqLogic {
 	/** Les ordres Victron / Ahoy doivent être confirmés par leur retour d'information. */
 	private static function checkFeedback($_now) {
 		$map = array('hoy' => 'cmd_hoy_limit_fb', 'charge' => 'cmd_charge_limit_fb', 'inv' => 'cmd_inv_limit_fb');
+		$delay = (int) self::cfg('feedback_delay', 90);
 		foreach ($map as $name => $fbKey) {
 			$p = self::cacheJson('energyManager::pending::' . $name);
-			if (!is_array($p) || !isset($p['t']) || ($_now - $p['t']) < (int) self::cfg('feedback_delay', 90)) {
+			if (!is_array($p) || !isset($p['t'], $p['value'])) {
 				continue;
 			}
 			$fb = self::readCmd(self::cfg($fbKey));
@@ -1148,17 +1164,69 @@ class energyManager extends eqLogic {
 				continue; // pas de retour configuré : rien à vérifier
 			}
 			$tol = ($name === 'hoy') ? 100 : 60;
+			$match = is_numeric($fb['value']) && abs((float) $fb['value'] - (float) $p['value']) <= $tol;
+			// retour relevé avant l'ordre : il ne dit rien de l'ordre. 5 s après l'envoi, on demande une relecture (au plus toutes les 30 s).
+			$staleFb = (time() - $fb['age']) < (int) $p['t'];
+			if (!$match && $staleFb && ($_now - $p['t']) >= 5 && ($_now - (int) (isset($p['refresh']) ? $p['refresh'] : 0)) >= 30) {
+				self::refreshFeedback(self::cfg($fbKey), $_now);
+				$p['refresh'] = $_now;
+				cache::set('energyManager::pending::' . $name, json_encode($p));
+			}
+			if (($_now - $p['t']) < $delay) {
+				continue;
+			}
 			$labels = array('hoy' => 'limite Hoymiles', 'charge' => 'limite de charge batterie', 'inv' => 'limite onduleur Victron');
 			$detail = 'ordre ' . $p['value'] . ' W (' . $labels[$name] . ') envoyé à ' . self::hms($p['t'])
 				. (isset($p['cmd']) ? ' via ' . $p['cmd'] : '') . ', vérifié à ' . self::hms($_now) . ' (' . ($_now - (int) $p['t']) . ' s plus tard) ; retour : ' . self::cmdTrace(self::cfg($fbKey));
-			if (!is_numeric($fb['value']) || abs((float) $fb['value'] - (float) $p['value']) > $tol) {
+			if (!$match && $staleFb && ($_now - $p['t']) < $delay + 60) {
+				log::add('energyManager', 'debug', 'Retour pas encore relu depuis l\'ordre, on attend : ' . $detail);
+			} elseif (!$match) {
 				log::add('energyManager', 'debug', 'Retour non conforme : ' . $detail);
-				self::sendAlert('feedback_' . $name, 'critical', 'Pas de retour de valeur : ' . $detail . '.', $_now);
+				self::sendAlert('feedback_' . $name, 'critical', ($staleFb ? 'Retour jamais relu depuis l\'ordre : ' : 'Pas de retour de valeur : ') . $detail . '.', $_now);
 			} else {
 				log::add('energyManager', 'debug', 'Ordre confirmé : ' . $detail);
 				cache::set('energyManager::pending::' . $name, '{}');
 				cache::set('energyManager::alert::feedback_' . $name, 0);
 			}
+		}
+	}
+
+	/**
+	 * Demande la relecture d'une commande de retour : commande « Rafraîchir » (logicalId refresh ou nom) de son équipement.
+	 */
+	private static function refreshFeedback($_human, $_now) {
+		$cmd = self::resolveCmd($_human);
+		if ($cmd === null) {
+			return;
+		}
+		$eq = $cmd->getEqLogic();
+		if (!is_object($eq)) {
+			return;
+		}
+		$refresh = $eq->getCmd('action', 'refresh');
+		if (!is_object($refresh)) {
+			$refresh = null;
+			foreach ($eq->getCmd('action') as $c) {
+				$n = str_replace(array('î', 'Î'), 'i', mb_strtolower(trim((string) $c->getName()), 'UTF-8'));
+				if ($n === 'rafraichir' || $n === 'refresh') {
+					$refresh = $c;
+					break;
+				}
+			}
+		}
+		if ($refresh === null) {
+			$k = 'energyManager::no_refresh::' . $eq->getId();
+			if ((string) cache::byKey($k)->getValue('') !== date('Ymd')) {
+				cache::set($k, date('Ymd'));
+				log::add('energyManager', 'warning', 'Pas de commande « Rafraîchir » sur ' . $eq->getHumanName() . ' : le retour ' . $cmd->getHumanName() . ' ne peut pas être relu à la demande (réglez sa relecture périodique).');
+			}
+			return;
+		}
+		try {
+			$refresh->execCmd();
+			log::add('energyManager', 'debug', 'Relecture demandée à ' . self::hms($_now) . ' : ' . $refresh->getHumanName() . ' (retour ' . $cmd->getHumanName() . ' relevé avant l\'ordre)');
+		} catch (Throwable $e) {
+			log::add('energyManager', 'warning', 'Relecture impossible à ' . self::hms($_now) . ' via ' . $refresh->getHumanName() . ' : ' . $e->getMessage());
 		}
 	}
 

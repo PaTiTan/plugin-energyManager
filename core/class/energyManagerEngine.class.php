@@ -374,7 +374,9 @@ class energyManagerEngine {
 		// Soutirage qui justifie de remettre la limite au maximum : au-delà de la tolérance Tesla et de l'écart minimal d'écriture (bruit de mesure)
 		$importThr = max($tolerance, (float) $cfg['hoy_min_delta']);
 
-		if ($injNet > $allowed + $band) {
+		// Sans soleil (production < min_pv), une "injection" vient de la régulation du Victron, pas des panneaux :
+		// réduire la limite Hoymiles n'y changerait rien et userait sa mémoire flash.
+		if ($daytime && $injNet > $allowed + $band) {
 			// trop d'injection : on réduit juste ce qu'il faut pour revenir au budget (zéro sans Tesla active)
 			$newHoy = max(0, min($hoyLimit, $pv) - $injNet + $allowed);
 			if ($budget !== null) {
