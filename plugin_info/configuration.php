@@ -172,8 +172,16 @@ function em_val_row($key, $label, $default, $help = '', $unit = '') {
 		<?php em_val_row('price_hp', '{{Prix du kWh heures pleines (réservé, pas encore utilisé)}}', '', '', '€'); ?>
 
 		<legend><i class="fas fa-cloud-sun"></i> {{Prévisions}}</legend>
-		<?php em_cmd_row('cmd_forecast_kwh', '{{Prévision PV restante aujourd\'hui (kWh), optionnel}}', 'info', '{{Une commande donnant la prévision de production restante du jour suffit (Solcast, MeteoFull ou autre).}}'); ?>
-		<?php em_val_row('forecast_min_kwh', '{{Seuil de prévision médiocre}}', '8', '', 'kWh'); ?>
+		<div class="form-group">
+			<label class="col-md-4 control-label">{{Équipement Solcast}}
+				<sup><i class="fas fa-question-circle tooltips" title="{{ID de l'équipement du plugin Solcast. Sa prévision heure par heure décide si le ballon attend le soleil ou chauffe sur EDF en heure creuse de l'après-midi. Prioritaire sur la commande ci-dessous.}}"></i></sup>
+			</label>
+			<div class="col-md-3"><div class="input-group">
+				<input class="configKey form-control roundedLeft" data-l1key="solcast_eqlogic" placeholder="3180"/>
+				<span class="input-group-btn"><a class="btn btn-default roundedRight" id="emEqPick"><i class="fas fa-list-alt"></i></a></span>
+			</div></div>
+		</div>
+		<?php em_cmd_row('cmd_forecast_kwh', '{{Autre source : prévision PV restante aujourd\'hui (kWh)}}', 'info', '{{Utilisée seulement sans équipement Solcast. Une commande donnant la production restante du jour (kWh) suffit, sans prévision horaire.}}'); ?>
 
 	</fieldset>
 </form>
@@ -183,6 +191,12 @@ function em_val_row($key, $label, $default, $help = '', $unit = '') {
 		var input = $(this).closest('.input-group').find('input');
 		jeedom.cmd.getSelectModal({cmd: {type: $(this).data('type')}}, function (result) {
 			input.value(result.human);
+		});
+	});
+	$('#emEqPick').off('click').on('click', function () {
+		var input = $(this).closest('.input-group').find('input');
+		jeedom.eqLogic.getSelectModal({}, function (result) {
+			input.value(result.id);
 		});
 	});
 </script>

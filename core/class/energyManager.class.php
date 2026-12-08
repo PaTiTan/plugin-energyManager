@@ -235,7 +235,7 @@ class energyManager extends eqLogic {
 				'batt' => self::measure('cmd_batt', $ignored, $staleAge),
 				'house' => self::measure('cmd_house', $ignored, $staleAge),
 				'stale' => $stale,
-				'hc' => ($slot === 'HC'), 'hc_afternoon' => $hcAfternoon,
+				'hc' => ($slot === 'HC'), 'hc_afternoon' => $hcAfternoon, 'hc_afternoon_end' => $hcAfternoonEnd,
 				'cfg' => self::engineConfig(),
 				'equips' => array(),
 				'mem' => self::cacheJson('energyManager::mem'),
@@ -253,8 +253,10 @@ class energyManager extends eqLogic {
 			} catch (Throwable $e) {
 				log::add('energyManager', 'error', 'Apprentissage de la nuit : ' . $e->getMessage() . ' (' . basename($e->getFile()) . ':' . $e->getLine() . ')');
 			}
-			$fc = self::readCmd(self::cfg('cmd_forecast_kwh'));
-			$state['forecast_kwh'] = ($fc !== null && is_numeric($fc['value'])) ? (float) $fc['value'] : null;
+			$fc = self::readSolcast();
+			$state['forecast_kwh'] = $fc['kwh'];
+			$state['forecast_low_kwh'] = $fc['low_kwh'];
+			$state['forecast_hourly'] = $fc['hourly'];
 			// retour d'information absent ou illisible : on se replie sur la dernière valeur réellement envoyée (sinon le maximum)
 			$inv = self::readCmd(self::cfg('cmd_inv_limit_fb'));
 			$state['inv_limit'] = ($inv !== null && is_numeric($inv['value'])) ? (float) $inv['value'] : self::lastSent('inv', $state['cfg']['inv_max']);
@@ -712,7 +714,6 @@ class energyManager extends eqLogic {
 				$e['force_edf'] = ((string) cache::byKey('energyManager::ecs_force::' . $eq->getId())->getValue('') === date('Ymd'));
 				$e['zero_threshold'] = $zero;
 				$e['cut_on_zero'] = (int) $eq->getConfiguration('cut_on_zero', 1);
-				$e['forecast_poor'] = self::forecastPoor();
 			} elseif ($type === 'tesla') {
 				// le mode est décidé et mémorisé par teslasmartcharge (il bascule seul en Stand-By si débranchée ou cible atteinte)
 				$m = self::readCmd($eq->getConfiguration('cmd_mode_info'));
@@ -836,13 +837,60 @@ class energyManager extends eqLogic {
 		return $v;
 	}
 
-	/** Prévision solaire médiocre ? (commande optionnelle en kWh restants aujourd'hui) */
-	public static function forecastPoor() {
-		$r = self::readCmd(self::cfg('cmd_forecast_kwh'));
-		if ($r === null || !is_numeric($r['value'])) {
-			return false;
+	/**
+	 * Prévision solaire : équipement Solcast (commandes retrouvées par leur nom, valeurs en Wh),
+	 * sinon la commande générique cmd_forecast_kwh (kWh restants, sans détail horaire).
+	 * Solcast en erreur ou prévision de plus de 6 h : ignorée (le ballon suit alors le soleil du moment).
+	 * @return array kwh (restant aujourd'hui), low_kwh (pessimiste), hourly (heure 0-23 => kWh ou null) ; null si inconnu
+	 */
+	public static function readSolcast() {
+		$none = array('kwh' => null, 'low_kwh' => null, 'hourly' => null);
+		$id = (int) self::cfg('solcast_eqlogic', 0);
+		if ($id <= 0) {
+			$fc = self::readCmd(self::cfg('cmd_forecast_kwh'));
+			$none['kwh'] = ($fc !== null && is_numeric($fc['value'])) ? (float) $fc['value'] : null;
+			return $none;
 		}
-		return (float) $r['value'] < (float) self::cfg('forecast_min_kwh', 8);
+		$eq = eqLogic::byId($id);
+		if (!is_object($eq) || !$eq->getIsEnable()) {
+			return $none;
+		}
+		$kwh = null;
+		$low = null;
+		$age = null;
+		$hourly = array_fill(0, 24, null);
+		foreach ($eq->getCmd('info') as $cmd) {
+			$name = mb_strtolower(trim(preg_replace('/\s+/u', ' ', (string) $cmd->getName())), 'UTF-8');
+			$isJ0 = ($name === 'prévision j+0');
+			$isLow = ($name === 'prévision j+0 avec plus de nuages');
+			$isErr = ($name === 'erreur de récupération des données');
+			$hour = preg_match('/^jour 0 entre (\d{1,2}) ?h et \d{1,2} ?h$/u', $name, $m) ? (int) $m[1] : null;
+			if (!$isJ0 && !$isLow && !$isErr && $hour === null) {
+				continue;
+			}
+			try {
+				$v = $cmd->execCmd();
+			} catch (Throwable $e) {
+				continue;
+			}
+			if ($isErr) {
+				if ((int) $v === 1) {
+					return $none;
+				}
+			} elseif ($isJ0) {
+				$kwh = is_numeric($v) ? (float) $v / 1000 : null;
+				$date = $cmd->getCollectDate();
+				$age = ($date === '' || $date === null) ? 0 : max(0, time() - strtotime($date));
+			} elseif ($isLow) {
+				$low = is_numeric($v) ? (float) $v / 1000 : null;
+			} elseif ($hour >= 0 && $hour < 24) {
+				$hourly[$hour] = is_numeric($v) ? (float) $v / 1000 : null;
+			}
+		}
+		if ($kwh === null || $age > 21600) {
+			return $none;
+		}
+		return array('kwh' => $kwh, 'low_kwh' => $low, 'hourly' => $hourly);
 	}
 
 	/* ***************************** Ballon ECS ********************************** */
@@ -1194,6 +1242,14 @@ class energyManager extends eqLogic {
 		if (isset($_result['info']['injection'])) {
 			$main->checkAndUpdateCmd('injection', $_result['info']['injection']);
 		}
+		if (isset($_result['info']['ecs_plan'])) {
+			$plan = (string) $_result['info']['ecs_plan'];
+			$main->checkAndUpdateCmd('ecs_plan', $plan);
+			if ($plan !== '' && $plan !== (string) cache::byKey('energyManager::ecs_plan')->getValue('')) {
+				log::add('energyManager', 'info', 'Plan du ballon : ' . $plan);
+			}
+			cache::set('energyManager::ecs_plan', $plan);
+		}
 		$main->checkAndUpdateCmd('active_info', (int) self::cfg('pilot_active', 1));
 		$main->checkAndUpdateCmd('threshold_info', (float) self::cfg('battery_threshold', 80));
 		$main->checkAndUpdateCmd('reserve_info', self::effectiveReserve());
@@ -1256,7 +1312,7 @@ class energyManager extends eqLogic {
 			foreach (array(
 				array('decision', 'Décision'), array('slot', 'Créneau tarifaire'), array('season', 'Saison'),
 				array('tesla_priority_info', 'Priorité Tesla/Batterie'), array('batt_target_info', 'Cible batterie'),
-				array('sim_info', 'Simulation'), array('reserve_text', 'Réserve de nuit (origine)'),
+				array('sim_info', 'Simulation'), array('reserve_text', 'Réserve de nuit (origine)'), array('ecs_plan', 'Plan du ballon'),
 			) as $c) {
 				$this->createCmd($c[0], $c[1], 'info', 'string');
 			}
