@@ -23,6 +23,7 @@ Plugin Jeedom (4.6.2, PHP 8.2, français uniquement). Objectif : **ne jamais pr�
 3. **Cible de charge** : 100 % ou 95 % (sélecteur du widget). À la cible, la charge est coupée (0 W). Sur 95 %, la marge restante sert de **tampon** : si une injection critique apparaît, la charge est rouverte immédiatement le temps que les consommateurs démarrent.
 4. **Tesla** (via teslasmartcharge, qui régule seul : surplus = puissance batterie (charge +) − réseau (soutirage +) + puissance déjà prise par la voiture, paliers de 230 W, de 2 A / 460 W à 32 A / ~7 kW, hausse confirmée 10 s, baisse 60 s, coupure immédiate si la batterie se décharge). energyManager envoie seulement la priorité (`set_priorite_charge` : voiture / maison), le seuil de batterie (`set_seuil_batterie_maison`) et lit `mode_actuel`. **Il ne bride jamais la Tesla en dessous de ce qu'elle peut absorber** : l'injection tolérée sur la limite Hoymiles est limitée au budget de la Tesla (agressivité de l'équipement : 500 / 1000 / 2000 W, 500 W avant le début de la charge) ; sans Tesla active (débranchée, Stand-By, pleine, bloquée) la limite est ramenée à zéro injection. On allume d'abord, puis on libère. Elle revient au maximum dès un soutirage EDF. Priorité Tesla : batterie à 0 W de charge dès que la Tesla est en mode solaire et a de la place ; les autres consommateurs (hors ballon) attendent qu'elle monte (1 min au plus, injection < 1 500 W).
 4a. **Réserve de nuit apprise** : consommation de la maison (hors équipements pilotés) intégrée de la tombée du jour (production < 300 W après 17 h) au lever du soleil ; historique des 14 dernières nuits (texte `5.2;4.8;...`), besoin = percentile 75 (6 kWh par défaut avant 3 nuits), réserve = SOC mini + besoin × 1,15 / capacité. Mode Auto par défaut, manuel avec la jauge du widget ; l'origine est affichée dans le widget.
+4c. **Ballon et prévision Solcast** : en heure creuse de l'après-midi, le ballon chauffe sur EDF seulement si le soleil prévu d'ici l'échéance (prévision horaire Solcast ramenée au scénario « plus de nuages », moins le talon) ne couvre pas son besoin (litres × 1,163 × écart à 60 °C), ou à l'heure limite = min(fin HC, échéance) − besoin ÷ puissance. Sinon il attend le soleil et reste délestable. Recalculé à chaque cycle ; plan affiché dans le widget. Sans Solcast (absent, en erreur, prévision de plus de 6 h) : EDF dès que le soleil du moment ne suffit pas.
 4b. **Pas de décharge de la batterie pour la Tesla** : pendant qu'elle charge (≥ 460 W), la limite onduleur Victron passe à 0 W ; retour au maximum 30 s après l'arrêt ou le débranchement. teslasmartcharge ne vit déjà que du solaire : son surplus = batterie − réseau + voiture = production − maison, sans la batterie (une marge négative tolère un peu d'EDF).
 5. **Consommateurs** (un démarrage par cycle, 30 s de stabilisation) : ordre ballon → pièces par priorité 1 à 3. Résistances : pas d'hystérésis ni de durée mini.
 6. **Délestage** : soutirage ≥ 150 W pendant 30 s, ou plus de soleil → coupe le moins prioritaire alimenté en solaire.
@@ -68,14 +69,14 @@ Livré (voir le changelog) :
 À venir :
 
 - Délestage selon la somme des puissances (abonnement 9 kVA), planning de présence et confort/éco par pièce, ouvertures, widget : barre HC/HP, statistiques.
-- Prévisions Solcast + MeteoFull (fusion pondérée), coûts HC/HP, panel.
+- MeteoFull (températures prévues) pour la clim et les radiateurs, coûts HC/HP, panel.
 - Climatisation tri-split (3 chambres, ESP32 CN105).
 - **v1.0** : documentation complète, tests sur Jeedom réel, soumission au market.
 
 ## 6. Points ouverts
 
 - Climatisation tri-split : mise en attente à la demande de l'utilisateur.
-- Prévisions (Solcast / MeteoFull) : à reprendre plus tard.
+- Prévisions : Solcast en place pour le ballon (0.12) ; MeteoFull réservé à la clim et aux radiateurs ; prévision J+1 non utilisée.
 - Plugin teslasmartcharge : dépôt https://github.com/PaTiTan/plugin-teslasmartcharge ; energyManager pilote `set_mode` et `set_priorite_charge` et lit `mode_actuel`. Sondes de teslasmartcharge : habitation = Puissance live EDF (soutirage positif), batterie = SOC et puissance, voiture = puissance live Tesla.
 - Format exact de la réponse « ask » du plugin Discord : à vérifier sur le Jeedom réel (un bouton « Compléter avec EDF » existe en secours).
 - Le code n'a pas pu être exécuté ni vérifié syntaxiquement (pas de PHP sur le poste de développement) : lancer `php -l` et `php tests/engine_test.php` avant tout déploiement.

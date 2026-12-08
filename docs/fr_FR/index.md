@@ -18,7 +18,7 @@ Menu **Plugins → Énergie → Energy Manager → Configuration**.
 - **Hoymiles** : curseur de limitation (ordre et retour). Même recommandation : configurez le retour de limite d'AhoyDTU pour que la limite réellement appliquée soit connue.
 - **Températures** : deux sondes extérieures (la présence des parents est réservée pour une version future).
 - **Tarification** : plages d'heures creuses ajoutées avec le bouton **Ajouter une plage** et un sélecteur d'heure. Le reste du temps est en heures pleines. teslasmartcharge peut reprendre ces plages. Les prix du kWh sont réservés pour une version future.
-- **Prévisions** : commande optionnelle de prévision PV restante.
+- **Prévisions** : ID de l'équipement du plugin Solcast (bouton de sélection). Ses commandes sont retrouvées par leur nom (« Prévision J+0 », « Prévision J+0 avec plus de nuages », « Jour 0 entre 14h et 15h »…) : ne pas les renommer. En heure creuse de l'après-midi, le ballon attend le soleil si la prévision pessimiste couvre son besoin avant l'échéance, et bascule sur EDF au plus tard à l'heure qui permet de finir ; le plan est affiché dans l'info « Plan du ballon ». Sans Solcast, une commande donnant les kWh restants du jour peut servir à la réserve de nuit.
 
 ## Équipements
 

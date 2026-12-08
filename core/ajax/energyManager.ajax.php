@@ -37,7 +37,6 @@ try {
 				$e['water_temp'] = 40;
 				$e['done_today'] = false;
 				$e['force_edf'] = false;
-				$e['forecast_poor'] = false;
 			} elseif ($e['type'] === 'simple') {
 				$e['temp'] = 18;
 				$e['window_open'] = false;
@@ -59,7 +58,7 @@ try {
 			$equips = array(
 				array_merge($base, array('id' => 9001, 'type' => 'ecs', 'name' => 'Ballon (démo)', 'power_theo' => 3000, 'priority' => 1,
 					'water_temp' => 40, 'min_temp' => 50, 'done_today' => false, 'force_edf' => false, 'zero_threshold' => 20,
-					'cut_on_zero' => 1, 'forecast_poor' => false, 'zero_delay' => 120)),
+					'cut_on_zero' => 1, 'zero_delay' => 120)),
 				array_merge($base, array('id' => 9002, 'type' => 'simple', 'name' => 'Radiateur bureau (démo)', 'power_theo' => 1000, 'priority' => 1,
 					'temp' => 18, 'target' => 20, 'boost' => 2, 'window_open' => false, 'season_heat' => true)),
 				array_merge($base, array('id' => 9003, 'type' => 'simple', 'name' => 'Radiateur étage (démo)', 'power_theo' => 1500, 'priority' => 2,
@@ -114,13 +113,25 @@ try {
 				$equips[] = $e;
 			}
 		}
+		// prévision simulée : la jauge (kWh restants) est répartie à parts égales jusqu'au soir, comme une prévision horaire Solcast
+		$fcKwh = (isset($in['forecast_kwh']) && is_numeric($in['forecast_kwh'])) ? max(0, (float) $in['forecast_kwh']) : null;
+		$fcHourly = null;
+		if ($fcKwh !== null) {
+			$evening = (int) $cfg['evening'];
+			$span = max(1, $evening - $minute);
+			$fcHourly = array_fill(0, 24, 0.0);
+			for ($h = (int) floor($minute / 60); $h < 24 && $h * 60 < $evening; $h++) {
+				$overlap = min($evening, ($h + 1) * 60) - max($minute, $h * 60);
+				$fcHourly[$h] = ($overlap > 0) ? $fcKwh * 60 / $span : 0.0; // kWh pour l'heure entière (le moteur prend la part restante)
+			}
+		}
 		$state = array(
 			'now' => (int) $num('now', time()), 'minute' => $minute,
 			'grid' => $num('grid', null), 'pv' => $num('pv', null), 'soc' => $num('soc', null),
 			'batt' => $num('batt', null), 'house' => $num('house', null),
-			'forecast_kwh' => (isset($in['forecast_kwh']) && is_numeric($in['forecast_kwh'])) ? (float) $in['forecast_kwh'] : null,
+			'forecast_kwh' => $fcKwh, 'forecast_low_kwh' => $fcKwh, 'forecast_hourly' => $fcHourly,
 			'stale' => !empty($in['stale']) ? array('cmd_grid (panne simulée)') : array(),
-			'hc' => ($hc['slot'] === 'HC'), 'hc_afternoon' => $hc['afternoon'],
+			'hc' => ($hc['slot'] === 'HC'), 'hc_afternoon' => $hc['afternoon'], 'hc_afternoon_end' => $hc['afternoon_end'],
 			'cfg' => $cfg, 'hoy_limit' => $num('hoy_limit', (float) $cfg['hoy_max']), 'charge_limit' => $num('charge_limit', (float) $cfg['charge_max']),
 			'inv_limit' => $num('inv_limit', (float) $cfg['inv_max']),
 			'equips' => $equips, 'mem' => (isset($in['mem']) && is_array($in['mem'])) ? $in['mem'] : array(),

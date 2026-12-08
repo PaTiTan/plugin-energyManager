@@ -125,7 +125,7 @@
       get: function () { return S.threshold }, set: function (v) { S.threshold = v } })
     makeGauge('right', { label: '🌙 Réserve de nuit : SOC à laisser au soir', min: 0, max: 100, step: 5, unit: ' %', color: '#8e7cc3',
       get: function () { return S.reserve }, set: function (v) { S.reserve = v } })
-    makeGauge('right', { label: '🔮 Prévision solaire restante (si cochée)', min: 0, max: 40, step: 1, unit: ' kWh', color: '#f5d76e',
+    makeGauge('right', { label: '🔮 Prévision solaire restante, type Solcast (si cochée)', min: 0, max: 40, step: 1, unit: ' kWh', color: '#f5d76e',
       get: function () { return S.forecast }, set: function (v) { S.forecast = v } })
     gauges.forEach(refresh)
   }
@@ -258,6 +258,7 @@
       S.slot = res.slot
       S.decision = (r.info && r.info.decision) ? r.info.decision : ''
       S.decisionAlert = r.alerts.length > 0
+      S.ecsPlan = (r.info && r.info.ecs_plan) ? r.info.ecs_plan : ''
       S.night = r.info && r.info.night_projected !== undefined ? { proj: r.info.night_projected, may: r.info.ecs_may_take === 1 } : null
       r.actions.forEach(function (a) {
         log('act', describe(a))
@@ -334,6 +335,7 @@
     el('night').textContent = S.night
       ? 'Réserve de nuit : SOC projeté au soir ' + S.night.proj + ' % (réserve demandée ' + Math.round(S.reserve) + ' %) → le ballon '
         + (S.night.may ? 'PEUT passer avant la batterie' : 'ne passe PAS avant la batterie : injection réelle ou heure creuse EDF seulement')
+        + (S.ecsPlan ? ' · Plan du ballon : ' + S.ecsPlan : '')
       : ''
 
     var html = ''
