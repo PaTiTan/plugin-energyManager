@@ -79,10 +79,7 @@ function em_val_row($key, $label, $default, $help = '', $unit = '') {
 		<?php em_val_row('imp_off', '{{Soutirage EDF déclenchant le délestage}}', '150', '{{Un soutirage au-delà de cette valeur, pendant 30 secondes, arrête le consommateur le moins prioritaire alimenté par le solaire.}}', 'W'); ?>
 
 		<legend><i class="fab fa-discord"></i> {{Alertes}}</legend>
-		<div class="form-group">
-			<label class="col-md-4 control-label">{{Webhook Discord d'urgence}}</label>
-			<div class="col-md-6"><input class="configKey form-control" data-l1key="discord_webhook" placeholder="https://discord.com/api/webhooks/..."/></div>
-		</div>
+		<?php em_cmd_row('discord_webhook', '{{Alertes Discord : commande de message ou webhook}}', 'action', '{{Une commande de message Jeedom (plugin Discord, bouton liste) ou une URL https://discord.com/api/webhooks/... Les alertes y sont envoyées avec leur heure.}}'); ?>
 		<div class="form-group">
 			<label class="col-md-4 control-label">{{Votre identifiant Discord (mention)}}
 				<sup><i class="fas fa-question-circle tooltips" title="{{Les alertes critiques vous mentionnent. Saisissez l'identifiant seul ou la forme <@identifiant>.}}"></i></sup>
