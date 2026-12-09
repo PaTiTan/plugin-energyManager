@@ -20,9 +20,11 @@ Ce tutoriel installe le plugin depuis GitHub, vérifie le code, puis le configur
 cd /var/www/html/plugins/energyManager
 find . -name "*.php" -exec php -l {} \;
 php tests/engine_test.php
+php tests/preview_test.php
 ```
 
-Attendu : « No syntax errors detected » pour chaque fichier, puis `Tous les tests passent.`
+Attendu : « No syntax errors detected » pour chaque fichier, puis deux fois `Tous les tests passent.`
+Si Node est installé, `node tests/widget_check.js` vérifie aussi le script du widget (attendu : `widget OK`).
 Si une ligne est en erreur, envoyez-la : c'est le premier contrôle du code.
 
 ## 3. Configurer le plugin
@@ -56,6 +58,7 @@ Sur la page du plugin, bloc **Démon** : cliquez **Démarrer** et activez la ges
 - Si la configuration du plugin est illisible (erreur de base de données), le cycle est forcé en simulation et une alerte est envoyée : aucun ordre n'est alors émis.
 - Bouton **Simulateur** de la page du plugin : une installation virtuelle avec des jauges (soleil, talon, SOC, ballon, pièces), l'heure réglable et le journal des décisions en direct. À essayer avant toute mise en service.
 - Placez le widget du Gestionnaire sur le dashboard.
+- En simulation, chaque case affiche l'encadré **Si piloté** : ce que le plugin ferait de cet équipement, en direct (voir la documentation, « Aperçu si piloté »).
 
 Vérifiez au moins une journée complète : démarrages au bon moment, aucun ordre incohérent, aucune alerte inattendue.
 
@@ -69,3 +72,12 @@ Vérifiez au moins une journée complète : démarrages au bon moment, aucun ord
 ## 8. Mettre à jour
 
 Quand une nouvelle version est publiée, relancez la mise à jour du plugin depuis **Plugins → Gestion des plugins**.
+
+### Vérifier l'aperçu « si piloté » (0.13.0)
+
+Après la mise à jour, contrôlez dans cet ordre, le journal du plugin au niveau **Info** :
+
+1. **Interrupteur général rouge** : les cases vertes affichent l'encadré **Si piloté**, et la ligne « Si piloté : Hoymiles … » apparaît sous le schéma. Le journal ne contient que des lignes `[APERÇU]`, aucun ordre.
+2. **Interrupteur vert, simulation coupée, un seul voyant rouge** : seule la case rouge a un encadré. Les ordres réels concernent uniquement les équipements verts, et l'aperçu des limites disparaît.
+3. **Simulation activée** : toutes les cases affichent l'encadré, et les lignes `[SIMULATION]` ne concernent que les équipements verts.
+4. **Tout au vert, simulation coupée** : plus aucun encadré.

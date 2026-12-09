@@ -42,6 +42,23 @@ Le widget du gestionnaire reprend le principe du powerFlow : solaire, réseau, M
 
 Un **interrupteur rouge/vert** en haut active ou coupe tout le pilotage, et chaque consommateur a son propre voyant (vert = piloté par le plugin, rouge = ignoré).
 
+## Aperçu « si piloté »
+
+Là où le plugin ne commande pas réellement, la case de l'équipement affiche un encadré **Si piloté** : ce qu'il ferait s'il avait la main, avec la raison et les valeurs du moment. Par exemple « ALLUMERAIT — surplus 1450 W ≥ 700 W : pièce à 18 °C < 22 °C », « ATTENDRAIT — surplus 300 W < 700 W » ou « RESTERAIT ÉTEINT — pièce à 23 °C ≥ 22 °C ». Il est recalculé à chaque cycle dans les conditions réelles : c'est le moyen d'observer le plugin toute une journée avant de lui confier un équipement.
+
+Chaque voyant répond à « que se passerait-il si je le basculais au vert ? » :
+
+- **Interrupteur général rouge, ou mode simulation** : encadré sur les cases vertes, calculé avec les seuls équipements verts (ce sont les seuls que le plugin pilotera). Sous le schéma, une ligne montre ce que deviendraient les limites Hoymiles, charge batterie et onduleur, ainsi que la priorité et le seuil envoyés à teslasmartcharge.
+- **Voyant d'un équipement rouge** : encadré dans sa case, calculé avec les équipements verts plus lui seul. Les autres équipements rouges ne comptent pas.
+
+À savoir :
+
+- L'aperçu montre le **prochain coup**. Rien n'étant exécuté, un radiateur que le plugin « allumerait » reste éteint, et l'encadré continue de dire « ALLUMERAIT » tant que les conditions tiennent. La suite (libération de sa puissance sur la limite Hoymiles, démarrage du consommateur suivant) n'apparaît pas.
+- Les délais du vrai pilotage sont respectés : 30 s de stabilisation entre deux démarrages, délestage après 30 s de soutirage, un démarrage par cycle.
+- Une Tesla passée au rouge est vue telle qu'elle serait une fois repilotée : Stand-By, puis Solaire au branchement.
+- L'aperçu n'envoie **jamais** rien (ni ordre, ni alerte, ni message à teslasmartcharge) et ne modifie pas la mémoire du vrai pilotage.
+- Chaque changement d'avis est écrit dans le journal avec le préfixe `[APERÇU]` (niveau **Info**). Les textes sont aussi dans les commandes « Aperçu si piloté » (équipements) et « Aperçu des limites » (Gestionnaire), utilisables dans un scénario.
+
 ## Simulateur
 
 Deux outils distincts :
