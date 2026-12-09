@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.13.0
+
+- **Aperçu « si piloté » en direct** : là où le plugin ne commande pas réellement, chaque case du widget montre ce qu'il ferait s'il avait la main, avec ses raisons et ses valeurs : ALLUMERAIT, COUPERAIT, ATTENDRAIT, RESTERAIT ALLUMÉ, RESTERAIT ÉTEINT, ou l'état de la Tesla. Il est mis à jour à chaque cycle, dans les conditions réelles.
+- Les deux voyants répondent à « que se passerait-il si je le basculais au vert ? ». **Interrupteur général rouge** (ou **simulation**) : aperçu sur les cases vertes et sur les limites (Hoymiles, charge, onduleur, priorité et seuil envoyés à teslasmartcharge), avec seulement les équipements verts, les seuls que le plugin pilotera. **Voyant d'un équipement rouge** : aperçu dans sa case, avec les verts plus lui seul.
+- L'aperçu respecte les délais du vrai pilotage (stabilisation, délestage après 30 s de soutirage, un démarrage par cycle) mais montre le **prochain coup** seulement : rien n'étant exécuté, la suite (libération de la limite, démarrage suivant) n'apparaît pas.
+- Il n'envoie jamais rien (ni ordre, ni alerte, ni message à teslasmartcharge) et ne touche pas à la mémoire du vrai pilotage.
+- Journal : une ligne `[APERÇU]` (niveau Info) chaque fois que l'avis d'un équipement change, pour relire la journée.
+- Nouvelles commandes info : « Aperçu si piloté » sur chaque équipement, « Aperçu des limites » sur le Gestionnaire.
+- Widget : une case non pilotée n'est plus estompée (texte atténué et bord en pointillés), pour que l'encadré reste lisible.
+- Tests : `tests/preview_test.php` (aperçu) et `tests/widget_check.js` (script du widget, avec Node).
+
 ## 0.12.0
 
 - **Prévisions Solcast** : nouveau champ « Équipement Solcast » dans la configuration du plugin. La prévision restante du jour sert au SOC projeté au soir (ballon avant batterie).

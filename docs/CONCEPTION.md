@@ -31,6 +31,7 @@ Plugin Jeedom (4.6.2, PHP 8.2, français uniquement). Objectif : **ne jamais pr�
 8. **Ballon, action prioritaire de la journée (sous réserve de la réserve de nuit : SOC projeté au soir ≥ jauge, sinon injection réelle ou HC EDF seulement ; échéance 16 h : OFF + alerte Discord)** : il passe **avant la batterie et avant la Tesla**, quel que soit le SOC. Il démarre dès que le surplus mobilisable (injection + puissance qui part dans la batterie + puissance prise par la Tesla) atteint 70 % de sa puissance ; la batterie et teslasmartcharge s'ajustent ensuite. Minimum 50 °C par défaut (réglable), pas de maximum (thermostat interne). Chauffe solaire en journée ; chauffe EDF en heure creuse de l'après-midi (14h20–16h20) uniquement si soleil insuffisant ; quand la consommation retombe à 0 après avoir tourné, le ballon est « terminé » pour la journée (et coupé, option). Si le ballon est encore froid à la fin de l'HC : demande Discord (ask) pour compléter avec EDF hors HC — jamais avec la batterie.
 9. **Chauffage / clim solaire** : on profite du soleil en journée pour économiser le soir, quitte à dépasser la consigne (« boost »). Les thermostats existants gèrent le soir. Saison automatique selon la moyenne 24 h des 2 sondes extérieures (chauffage < 15 °C, froid > 24 °C).
 10. **Batterie jamais chargée par EDF.**
+11. **Aperçu « si piloté »** : là où le plugin ne commande pas réellement (interrupteur rouge, simulation, voyant rouge), le moteur est appelé à blanc et l'avis de chaque équipement (verdict + raison, `info['equips']`) est affiché dans sa case. Chaque voyant répond à « si je le basculais au vert » : passe de base = équipements verts seuls (interrupteur rouge ou simulation, avec l'aperçu des limites) ; une passe par équipement rouge = verts + lui seul. Chaque passe a sa propre mémoire, réduite aux minuteries de situation (`inj_since`, `imp_since`, `inj_any_since`, `tesla_prev_w`, `tesla_off_since`, `ecs_edf`), jamais les traces de ses ordres imaginaires, pour ne pas clignoter. `hoy_hidden` est repris de la mémoire réelle quand le vrai pilotage agit. Rien n'est jamais appliqué, et la mémoire réelle n'est pas touchée.
 
 ## 3. Architecture
 
@@ -39,11 +40,12 @@ plugin_info/   info.json, install.php, configuration.php, packages.json, icône
 3rdparty/      sélecteur d'heure (jquery-clock-timepicker) des plages d'heures creuses
 core/class/    energyManager.class.php        eqLogic + cmd + démon + E/S Jeedom
                energyManagerEngine.class.php  moteur PUR (aucune E/S), testé et simulable
+               energyManagerPreview.class.php aperçu « si piloté » PUR : passes fantômes, mémoires, textes, journal
 core/ajax/     simulateur (moteur sur valeurs saisies)
 core/template/ widget powerFlow (dashboard + mobile)
 desktop/       page des équipements, simulateur, JS, CSS
 docs/          documentation utilisateur (fr_FR) et ce document
-tests/         tests du moteur (php tests/engine_test.php)
+tests/         php tests/engine_test.php (moteur), php tests/preview_test.php (aperçu), node tests/widget_check.js (widget)
 ```
 
 Équipements : `manager` (un seul, porte le widget et les sélecteurs), `simple` (radiateur), `ecs`, `tesla`, `clim` (réservé).
@@ -65,6 +67,7 @@ Livré (voir le changelog) :
 - **v0.1 à v0.3** : structure, configuration, équipements simple/ballon/Tesla, moteur, widget, alertes, plages d'heures creuses multiples, intégration de teslasmartcharge, page de simulation complète.
 - **v0.4 à v0.7** : réserve de nuit (apprise sur les 14 dernières nuits, mode Auto ou manuel), échéance du ballon, mention Discord, onduleur Victron à 0 W pendant la charge Tesla, retour à l'état sûr, robustesse des cycles.
 - **v0.8 à v0.10** : extinction propre d'un équipement que l'on cesse de piloter, priorités Tesla / Batterie revues avec seuil de SOC réglable, jamais d'injection au-delà de l'agressivité de la Tesla (zéro sans Tesla active).
+- **v0.11 à v0.13** : fiabilité du démon, prévisions Solcast pour le ballon, aperçu « si piloté » en direct dans le widget.
 
 À venir :
 
@@ -79,4 +82,4 @@ Livré (voir le changelog) :
 - Prévisions : Solcast en place pour le ballon (0.12) ; MeteoFull réservé à la clim et aux radiateurs ; prévision J+1 non utilisée.
 - Plugin teslasmartcharge : dépôt https://github.com/PaTiTan/plugin-teslasmartcharge ; energyManager pilote `set_mode` et `set_priorite_charge` et lit `mode_actuel`. Sondes de teslasmartcharge : habitation = Puissance live EDF (soutirage positif), batterie = SOC et puissance, voiture = puissance live Tesla.
 - Format exact de la réponse « ask » du plugin Discord : à vérifier sur le Jeedom réel (un bouton « Compléter avec EDF » existe en secours).
-- Le code n'a pas pu être exécuté ni vérifié syntaxiquement (pas de PHP sur le poste de développement) : lancer `php -l` et `php tests/engine_test.php` avant tout déploiement.
+- Avant tout déploiement : `php -l` sur chaque fichier, `php tests/engine_test.php`, `php tests/preview_test.php` et `node tests/widget_check.js`. La partie Jeedom (commandes, caches, démon) n'est vérifiable que sur le Jeedom réel : suivre « Vérifier l'aperçu » dans `installation.md`.
