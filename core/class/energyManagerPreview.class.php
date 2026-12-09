@@ -133,6 +133,79 @@ class energyManagerPreview {
 		return implode(' · ', $parts);
 	}
 
+	/**
+	 * Un cycle d'aperçu complet : calcule chaque passe sur la photo du cycle, sans jamais rien appliquer.
+	 * @param array $state photo du cycle (mesures, cfg, limites...) avec 'all_equips' (tous les équipements, clé 'piloted')
+	 * @param array $realMem mémoire du vrai calcul de ce cycle (vide si l'interrupteur est rouge)
+	 * @param array $mems mémoires des passes au cycle précédent, par clé de passe
+	 * @param string $teslaTxt ce qui serait envoyé à teslasmartcharge (affiché avec les limites s'il y a une Tesla verte)
+	 * @return array avis (id => verdict, line), limits (texte, '' sans passe de base), limits_sig (types d'actions de limite), mems (clé => mémoire filtrée)
+	 */
+	public static function compute(array $state, array $realMem, $active, $simulation, array $mems, $teslaTxt) {
+		$realActs = $active && !$simulation;
+		$all = (isset($state['all_equips']) && is_array($state['all_equips'])) ? $state['all_equips'] : array();
+		$out = array('avis' => array(), 'limits' => '', 'limits_sig' => '', 'mems' => array());
+		foreach (self::passes($all, $active, $simulation) as $p) {
+			$s = $state;
+			$s['equips'] = $p['equips'];
+			$s['mem'] = self::mem((isset($mems[$p['key']]) && is_array($mems[$p['key']])) ? $mems[$p['key']] : array(), $realMem, $realActs);
+			$r = energyManagerEngine::decide($s);
+			$out['mems'][$p['key']] = self::mem($r['mem'], $realMem, $realActs);
+			foreach ($p['show'] as $id) {
+				$a = isset($r['info']['equips'][$id]) ? $r['info']['equips'][$id] : array('verdict' => 'none', 'text' => '');
+				$out['avis'][$id] = array('verdict' => $a['verdict'], 'line' => self::line($a));
+			}
+			if (!$p['limits']) {
+				continue;
+			}
+			if (!isset($r['info']['injection'])) {
+				// sortie de sécurité du moteur (données périmées ou incohérentes) : c'est elle qu'on affiche
+				$out['limits'] = (string) $r['info']['decision'];
+				$out['limits_sig'] = 'securite';
+				continue;
+			}
+			$hasTesla = false;
+			foreach ($p['equips'] as $e) {
+				if (isset($e['type']) && $e['type'] === 'tesla') {
+					$hasTesla = true;
+				}
+			}
+			$out['limits'] = self::limits($r['actions'], $hasTesla ? $teslaTxt : '');
+			$types = array();
+			foreach ($r['actions'] as $a) {
+				if (in_array($a['type'], array('hoymiles', 'charge_limit', 'inv_limit'), true)) {
+					$types[] = $a['type'];
+				}
+			}
+			$out['limits_sig'] = implode(',', $types);
+		}
+		return $out;
+	}
+
+	/**
+	 * Lignes de journal : une par équipement dont le verdict change (pas quand seuls les chiffres bougent), une pour les limites
+	 * quand les limites concernées changent.
+	 * @param array $prev derniers verdicts journalisés (id => verdict, '_limits' => signature)
+	 * @return array lines (textes à journaliser), last (à mémoriser pour le cycle suivant)
+	 */
+	public static function logLines(array $prev, array $avis, array $names, $limits, $limitsSig) {
+		$lines = array();
+		$last = array();
+		foreach ($avis as $id => $a) {
+			$last[$id] = $a['verdict'];
+			if ($a['line'] !== '' && (!isset($prev[$id]) || $prev[$id] !== $a['verdict'])) {
+				$lines[] = '[APERÇU] ' . (isset($names[$id]) ? $names[$id] : '#' . $id) . ' : ' . $a['line'];
+			}
+		}
+		if ((string) $limits !== '') {
+			$last['_limits'] = (string) $limitsSig;
+			if (!array_key_exists('_limits', $prev) || $prev['_limits'] !== (string) $limitsSig) {
+				$lines[] = '[APERÇU] Limites : ' . $limits;
+			}
+		}
+		return array('lines' => $lines, 'last' => $last);
+	}
+
 	private static function ids(array $equips) {
 		$ids = array();
 		foreach ($equips as $e) {

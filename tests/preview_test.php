@@ -83,5 +83,36 @@ $lt = energyManagerPreview::limits(array(array('type' => 'hoymiles', 'value' => 
 check('P7 limites', $lt === 'Hoymiles → 3200 W (injection 900 W) · charge → 0 W (priorité Tesla) · onduleur inchangé · teslasmartcharge : priorité voiture, seuil 80 %');
 check('P7 limites sans action ni Tesla', energyManagerPreview::limits(array(), '') === 'Hoymiles inchangé · charge inchangée · onduleur inchangé');
 
+// C. calcul complet d'un cycle (ce que fait le démon, sans Jeedom)
+$tsc = 'teslasmartcharge : priorité voiture, seuil 80 %';
+$st = base(array('grid' => -1450, 'all_equips' => array($g1, $r3)));
+$c = energyManagerPreview::compute($st, array(), false, false, array(), $tsc);
+check('C1 cases vertes et rouge renseignées', $c['avis'][1]['verdict'] === 'on' && strpos($c['avis'][1]['line'], 'ALLUMERAIT — ') === 0 && isset($c['avis'][3]));
+check('C1 limites renseignées', $c['limits'] !== '' && strpos($c['limits'], 'onduleur') !== false);
+check('C1 une mémoire par passe', array_keys($c['mems']) === array('base', 'eq3'));
+check('C1 mémoire filtrée', !isset($c['mems']['base']['last_start']));
+$c = energyManagerPreview::compute(base(array('all_equips' => array($g1))), array(), true, false, array('base' => array('imp_since' => 5)), $tsc);
+check('C2 tout piloté : rien', $c['avis'] === array() && $c['limits'] === '' && $c['mems'] === array());
+$c = energyManagerPreview::compute(base(array('stale' => array('grid'), 'all_equips' => array($g1))), array(), false, false, array(), $tsc);
+check('C3 données périmées : limites = sécurité', $c['limits'] === 'Sécurité : données obsolètes, aucun pilotage' && $c['avis'][1]['verdict'] === 'none');
+check('C4 sans Tesla verte : rien pour teslasmartcharge', strpos(energyManagerPreview::compute($st, array(), false, false, array(), $tsc)['limits'], 'teslasmartcharge') === false);
+$gT = array('id' => 90, 'type' => 'tesla', 'name' => 'Tesla', 'mode' => 'auto', 'active' => true, 'power_real' => 0, 'power_theo' => 7000, 'priority' => 1, 'piloted' => true);
+check('C4 Tesla verte : priorité et seuil', strpos(energyManagerPreview::compute(base(array('all_equips' => array($gT))), array(), false, false, array(), $tsc)['limits'], $tsc) !== false);
+$c1 = energyManagerPreview::compute($st, array(), false, false, array(), $tsc);
+$c2 = energyManagerPreview::compute(array_merge($st, array('now' => 1000010)), array(), false, false, $c1['mems'], $tsc);
+check('C5 deux cycles identiques : même avis', $c2['avis'][1]['verdict'] === 'on');
+
+// L. journal des changements d'avis
+$names = array(1 => 'Radiateur 1', 3 => 'Radiateur 3');
+$avis = array(1 => array('verdict' => 'on', 'line' => 'ALLUMERAIT — surplus'), 3 => array('verdict' => 'none', 'line' => ''));
+$l = energyManagerPreview::logLines(array(), $avis, $names, 'Hoymiles inchangé', '');
+check('L1 premier passage : avis et limites journalisés', $l['lines'] === array('[APERÇU] Radiateur 1 : ALLUMERAIT — surplus', '[APERÇU] Limites : Hoymiles inchangé'));
+$l2 = energyManagerPreview::logLines($l['last'], $avis, $names, 'Hoymiles inchangé', '');
+check('L2 rien de changé : rien', $l2['lines'] === array());
+$avis[1] = array('verdict' => 'wait', 'line' => 'ATTENDRAIT — surplus 300 W < 700 W');
+$l3 = energyManagerPreview::logLines($l2['last'], $avis, $names, 'Hoymiles → 3200 W (x)', 'hoymiles');
+check('L3 changement de verdict et de limites', $l3['lines'] === array('[APERÇU] Radiateur 1 : ATTENDRAIT — surplus 300 W < 700 W', '[APERÇU] Limites : Hoymiles → 3200 W (x)'));
+check('L4 sans aperçu des limites : rien', energyManagerPreview::logLines(array(), array(), $names, '', '')['lines'] === array());
+
 echo PHP_EOL . ($fail === 0 ? 'Tous les tests passent.' : $fail . ' test(s) en échec.') . PHP_EOL;
 exit($fail === 0 ? 0 : 1);
