@@ -50,6 +50,7 @@ L'utilisateur a laissé le choix ; approche 1 et apprentissage par le plugin ret
 - **Niveaux** : faible, moyenne, à fond. Puissances réglables dans la configuration du plugin, défauts **1 000 / 2 500 / 3 680 W** ; « à fond » vaut toujours la limite maximale de charge (`charge_max`).
 - **Choix de l'utilisateur** : mémorisé (configuration du plugin). Défaut : **à fond**, pour qu'une mise à jour ne change rien tant que l'utilisateur n'a pas touché au curseur.
 - **Niveau effectif** = max(choix de l'utilisateur, niveau nécessaire). C'est lui qui remplace les 3 680 W du cas « charge libre » et de la priorité Batterie (sous le seuil de SOC).
+- **Personne d'autre ne veut le surplus** (ajout de la relecture finale) : si aucun consommateur piloté ne veut d'énergie solaire à cet instant (ballon, radiateurs, Tesla en solaire avec de la place), le curseur ne bride pas la batterie : à fond, avec la raison. Sinon le surplus serait écrêté par Hoymiles, contre la règle « consommer d'abord, Hoymiles en dernier recours ».
 - **Inchangé** : priorité Tesla pendant que la Tesla charge (0 W), batterie à sa cible 95/100 % (0 W), tampon « surplus critique » (à fond), part du ballon quand le SOC prévu au soir dépasse la réserve.
 
 ### Calcul du niveau nécessaire (moteur, pur)

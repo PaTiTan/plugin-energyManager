@@ -227,6 +227,31 @@ class energyManagerEngine {
 		$mem['charge_auto'] = $cl['mem']['charge_auto'];
 		$mem['charge_down_since'] = $cl['mem']['charge_down_since'];
 		unset($cl['mem']);
+		// Le curseur laisse une marge AUX AUTRES consommateurs : si aucun n'en veut (ballon chaud, pièces à température, pas de Tesla
+		// en solaire), la batterie prend tout plutôt que de laisser écrêter les micro-onduleurs (Hoymiles en tout dernier recours).
+		if ($cl['watts'] < (float) $cfg['charge_max']) {
+			$othersWant = false;
+			foreach ($equips as $e) {
+				if ($e['type'] === 'tesla') {
+					if ($e['mode'] === 'auto' && !empty($e['active']) && (float) $e['power_real'] < (float) $e['power_theo'] - $cfg['tesla_room_margin']) {
+						$othersWant = true;
+					}
+					continue;
+				}
+				if ($e['type'] === 'clim') {
+					continue; // pas encore pilotée
+				}
+				$w = self::wants($e, $cfg, $s, $daytime, $pv);
+				if ($w['want'] && $w['source'] === 'solar') {
+					$othersWant = true;
+				}
+			}
+			if (!$othersWant) {
+				$cl['level'] = 'high';
+				$cl['watts'] = (float) $cfg['charge_max'];
+				$cl['why'] = 'à fond : aucun autre consommateur ne prend le surplus (le choix « ' . array('low' => 'faible', 'medium' => 'moyenne', 'high' => 'à fond')[$cl['choice']] . ' » reprendra dès qu\'il y en aura un)';
+			}
+		}
 		$newCharge = $cl['watts'];
 		$reasonCharge = 'niveau de charge ' . $cl['why'];
 		// Priorité Tesla : la batterie ne se charge pas du tout, la Tesla prend toute la puissance disponible. Cela tant que la Tesla est en mode

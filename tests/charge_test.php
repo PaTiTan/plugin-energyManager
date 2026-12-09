@@ -87,7 +87,8 @@ check('E11b sans sonde d\'eau : cumul quand même', $z5['kwh'] > 1.0 && $z5['t0'
 // K. Niveau de charge de la batterie
 $morning = array_fill(0, 24, 0.0); foreach (array(9, 10, 11, 12) as $h) { $morning[$h] = 4.0; } foreach (array(13, 14, 15, 16, 17, 18) as $h) { $morning[$h] = 0.3; }
 $sunny = array_fill(0, 24, 0.0); for ($h = 9; $h <= 18; $h++) { $sunny[$h] = 4.0; }
-$st = function ($over) { return base(array_merge(array('minute' => 540, 'soc' => 30, 'charge_limit' => 3680, 'forecast_kwh' => 10, 'forecast_low_kwh' => 10, 'cfg' => array('night_reserve' => 50, 'charge_choice' => 'low')), $over)); };
+// un radiateur qui veut du soleil (pièce à 18 °C) : le curseur a quelqu'un à qui laisser de la marge
+$st = function ($over) { return base(array_merge(array('minute' => 540, 'soc' => 30, 'charge_limit' => 3680, 'forecast_kwh' => 10, 'forecast_low_kwh' => 10, 'cfg' => array('night_reserve' => 50, 'charge_choice' => 'low'), 'equips' => array(rad(1))), $over)); };
 // faible : 51,25 % < 55 ; moyenne : 88,75 % => moyenne
 $r = energyManagerEngine::decide($st(array('forecast_hourly' => $morning)));
 check('K1 soleil le matin : monte à moyenne', $r['info']['charge_level']['level'] === 'medium' && find_action($r, 'charge_limit')['value'] == 2500);
@@ -119,6 +120,14 @@ $r = energyManagerEngine::decide($st(array('minute' => 1100, 'forecast_hourly' =
 check('K12 heures restantes à zéro : un niveau rendu', in_array($r['info']['charge_level']['level'], array('low', 'medium', 'high'), true));
 $r = energyManagerEngine::decide($st(array('forecast_hourly' => $sunny, 'cfg' => array('night_reserve' => 50, 'charge_choice' => 'n\'importe quoi'))));
 check('K13 choix invalide : à fond', $r['info']['charge_level']['choice'] === 'high');
+
+// K14. Personne d'autre ne veut le surplus : la batterie le prend à fond plutôt que de l'écrêter (Hoymiles en dernier recours)
+$r = energyManagerEngine::decide($st(array('forecast_hourly' => $sunny, 'charge_limit' => 1000, 'equips' => array(rad(1, array('temp' => 23))))));
+check('K14 aucun autre consommateur : à fond', find_action($r, 'charge_limit')['value'] == 3680 && strpos($r['info']['charge_level']['why'], 'aucun autre consommateur') !== false);
+$r = energyManagerEngine::decide($st(array('forecast_hourly' => $sunny, 'equips' => array())));
+check('K14b aucun équipement : à fond', find_action($r, 'charge_limit') === null && $r['info']['charge_level']['level'] === 'high');
+$r = energyManagerEngine::decide($st(array('forecast_hourly' => $sunny, 'equips' => array(ecs(array('water_temp' => 45))))));
+check('K14c le ballon veut le soleil : le curseur s\'applique', find_action($r, 'charge_limit')['value'] == 1000);
 
 echo PHP_EOL . ($fail === 0 ? 'Tous les tests passent.' : $fail . ' test(s) en échec.') . PHP_EOL;
 exit($fail === 0 ? 0 : 1);
