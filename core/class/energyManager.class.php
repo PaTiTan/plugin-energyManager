@@ -17,6 +17,7 @@
 
 require_once __DIR__ . '/../../../../core/php/core.inc.php';
 require_once __DIR__ . '/energyManagerEngine.class.php';
+require_once __DIR__ . '/energyManagerPreview.class.php';
 
 class energyManager extends eqLogic {
 
@@ -321,6 +322,9 @@ class energyManager extends eqLogic {
 				self::guard('Alertes', function () use ($now) {
 					self::handleAlerts(array(), $now);
 				});
+				self::guard('Aperçu', function () use ($state, $simulation) {
+					self::runPreview($state, array(), false, $simulation);
+				});
 				return $result;
 			}
 			if ((int) cache::byKey('energyManager::safe_done')->getValue(0) === 1) {
@@ -393,6 +397,9 @@ class energyManager extends eqLogic {
 			});
 			self::guard('Alertes', function () use ($result, $now) {
 				self::handleAlerts($result['alerts'], $now);
+			});
+			self::guard('Aperçu', function () use ($state, $result, $simulation) {
+				self::runPreview($state, $result['mem'], true, $simulation);
 			});
 			return $result;
 		} finally {
@@ -1402,6 +1409,58 @@ class energyManager extends eqLogic {
 		}
 	}
 
+	/* ****************** Aperçu « si piloté » ********************* */
+
+	/**
+	 * Calculs fantômes du moteur pour les équipements qui ne sont pas réellement commandés (interrupteur rouge, simulation, voyant rouge).
+	 * Rien n'est JAMAIS appliqué ici : ni ordre, ni alerte, ni message à teslasmartcharge. La mémoire réelle n'est pas touchée.
+	 * On recopie l'avis de chaque case dans sa commande « preview », l'aperçu des limites dans « preview_limits »
+	 * et on journalise les changements d'avis ([APERÇU]).
+	 */
+	private static function runPreview(array $_state, array $_realMem, $_active, $_simulation) {
+		$prevKeys = self::cacheJson('energyManager::preview_keys');
+		$mems = array();
+		foreach ($prevKeys as $k) {
+			$mems[$k] = self::cacheJson('energyManager::mem_preview::' . $k);
+		}
+		$teslaTxt = 'teslasmartcharge : priorité ' . ((self::cfg('tesla_priority', 'tesla') === 'tesla') ? 'voiture' : 'maison')
+			. ', seuil ' . round((float) self::cfg('battery_threshold', 80)) . ' %';
+		$res = energyManagerPreview::compute($_state, $_realMem, $_active, $_simulation, $mems, $teslaTxt);
+
+		// mémoires des passes (distinctes de energyManager::mem) ; celles des passes disparues sont supprimées
+		foreach ($res['mems'] as $k => $m) {
+			cache::set('energyManager::mem_preview::' . $k, json_encode($m));
+		}
+		foreach ($prevKeys as $k) {
+			if (!isset($res['mems'][$k])) {
+				cache::delete('energyManager::mem_preview::' . $k);
+			}
+		}
+		cache::set('energyManager::preview_keys', json_encode(array_keys($res['mems'])));
+
+		// recopie : une case réellement commandée a un aperçu vide
+		$names = array();
+		foreach ($_state['all_equips'] as $e) {
+			$names[$e['id']] = $e['name'];
+			$eq = eqLogic::byId($e['id']);
+			if (!is_object($eq)) {
+				continue;
+			}
+			$eq->checkAndUpdateCmd('preview', isset($res['avis'][$e['id']]) ? $res['avis'][$e['id']]['line'] : '');
+		}
+		$main = self::mainEq();
+		if (is_object($main)) {
+			$main->checkAndUpdateCmd('preview_limits', $res['limits']);
+		}
+
+		// journal : seulement quand un avis change de verdict (pas quand seuls les chiffres bougent)
+		$lg = energyManagerPreview::logLines(self::cacheJson('energyManager::preview_last'), $res['avis'], $names, $res['limits'], $res['limits_sig']);
+		foreach ($lg['lines'] as $line) {
+			log::add('energyManager', 'info', $line);
+		}
+		cache::set('energyManager::preview_last', json_encode($lg['last']));
+	}
+
 	public static function mainEq() {
 		foreach (eqLogic::byType('energyManager') as $eq) {
 			if ($eq->getConfiguration('eqType') === 'manager') {
@@ -1448,6 +1507,7 @@ class energyManager extends eqLogic {
 				array('decision', 'Décision'), array('slot', 'Créneau tarifaire'), array('season', 'Saison'),
 				array('tesla_priority_info', 'Priorité Tesla/Batterie'), array('batt_target_info', 'Cible batterie'),
 				array('sim_info', 'Simulation'), array('reserve_text', 'Réserve de nuit (origine)'), array('ecs_plan', 'Plan du ballon'),
+				array('preview_limits', 'Aperçu des limites'),
 			) as $c) {
 				$this->createCmd($c[0], $c[1], 'info', 'string');
 			}
@@ -1478,6 +1538,7 @@ class energyManager extends eqLogic {
 		$this->createCmd('status', 'Statut', 'info', 'string');
 		$this->createCmd('mode_info', 'Mode', 'info', 'string');
 		$this->createCmd('last_reason', 'Dernière décision', 'info', 'string');
+		$this->createCmd('preview', 'Aperçu si piloté', 'info', 'string');
 		$this->createCmd('piloted_info', 'Piloté', 'info', 'numeric');
 		$this->createCmd('pilot_on', 'Piloté ON', 'action', 'other');
 		$this->createCmd('pilot_off', 'Piloté OFF', 'action', 'other');
@@ -1528,7 +1589,7 @@ class energyManager extends eqLogic {
 		$version = jeedom::versionAlias($_version);
 		foreach (array('pv', 'grid', 'batt', 'soc', 'house', 'injection', 'hoy_limit', 'charge_limit', 'inv_limit', 'decision', 'sim_info',
 			'tesla_priority_info', 'batt_target_info', 'slot', 'season', 'prio_tesla', 'prio_battery', 'target_95', 'target_100',
-			'sim_on', 'sim_off', 'active_info', 'active_on', 'active_off', 'reserve_info', 'reserve_set', 'reserve_auto_info', 'reserve_text', 'reserve_auto_on', 'reserve_auto_off', 'threshold_info', 'threshold_set') as $l) {
+			'sim_on', 'sim_off', 'active_info', 'active_on', 'active_off', 'reserve_info', 'reserve_set', 'reserve_auto_info', 'reserve_text', 'reserve_auto_on', 'reserve_auto_off', 'threshold_info', 'threshold_set', 'preview_limits') as $l) {
 			$c = $this->getCmd(null, $l);
 			$replace['#' . $l . '_id#'] = is_object($c) ? $c->getId() : 0;
 			// seules les commandes INFO sont lues : execCmd() sur une commande ACTION l'EXÉCUTE (priorité, simulation, pilotage...)
@@ -1544,6 +1605,7 @@ class energyManager extends eqLogic {
 			$pi = $eq->getCmd(null, 'piloted_info');
 			$pon = $eq->getCmd(null, 'pilot_on');
 			$poff = $eq->getCmd(null, 'pilot_off');
+			$pv = $eq->getCmd(null, 'preview');
 			$consumers[] = array(
 				'piloted' => ((int) $eq->getConfiguration('piloted', 1) === 1) ? 1 : 0,
 				'piloted_id' => is_object($pi) ? $pi->getId() : 0,
@@ -1552,6 +1614,8 @@ class energyManager extends eqLogic {
 				'eq' => $eq->getId(), 'name' => $eq->getName(), 'type' => $eq->getConfiguration('eqType'),
 				'power_id' => is_object($p) ? $p->getId() : 0, 'power' => is_object($p) ? (float) $p->execCmd() : 0,
 				'status_id' => is_object($s) ? $s->getId() : 0, 'status' => is_object($s) ? (string) $s->execCmd() : '',
+				// commande INFO seulement (execCmd() sur une action l'exécuterait)
+				'preview_id' => is_object($pv) ? $pv->getId() : 0, 'preview' => (is_object($pv) && $pv->getType() === 'info') ? (string) $pv->execCmd() : '',
 			);
 		}
 		$consumersJson = json_encode($consumers, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_INVALID_UTF8_SUBSTITUTE);
