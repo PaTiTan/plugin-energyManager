@@ -25,7 +25,12 @@
 		.emw-#uid# .led { display:inline-block; width:16px; height:16px; border-radius:50%; cursor:pointer; border:2px solid #0b1620; vertical-align:middle }
 		.emw-#uid# .led.g { background:#3ecf63; box-shadow:0 0 6px #3ecf63 }
 		.emw-#uid# .led.r { background:#d9534f; box-shadow:0 0 6px #d9534f }
-		.emw-#uid# .tile.unpiloted { opacity:.55; border-style:dashed }
+		.emw-#uid# .tile.unpiloted { color:#7f97a8; border-style:dashed }
+		.emw-#uid# .pvb { margin-top:4px; padding:2px 4px; border:1px solid #3b556b; border-radius:4px; background:#14202b; color:#cfe3ee; text-align:left; font-size:11px; line-height:1.25 }
+		.emw-#uid# .pvb .pvh { color:#8fb0c4; font-size:10px; text-transform:uppercase }
+		.emw-#uid# .pvb .pvv { font-weight:bold; margin-left:4px }
+		.emw-#uid# .pvb .pvt { display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden }
+		.emw-#uid# .v-on { color:#3ecf63 } .emw-#uid# .v-off { color:#d9534f } .emw-#uid# .v-wait { color:#f5a623 } .emw-#uid# .v-keep { color:#8fb0c4 } .emw-#uid# .v-tesla { color:#4a90d9 }
 		.emw-#uid# .tile .led { width:12px; height:12px; float:right }
 		.emw-#uid# .master { font-size:13px; margin-bottom:4px }
 		.emw-#uid# .sim { display:none; background:#d9534f; color:#fff; border-radius:4px; padding:1px 8px; font-size:11px; margin-left:6px }
@@ -55,6 +60,7 @@
 			<g class="node bat" transform="translate(10,175)"><rect width="200" height="60"/><text class="lbl" x="100" y="18">🔋 BATTERIE 16 kWh</text><text class="val" id="bat-#uid#" x="100" y="45">-- % · -- W</text></g>
 			<g class="node" transform="translate(300,175)"><rect width="250" height="60"/><text class="lbl" x="125" y="16">LIMITES</text><text id="lim-#uid#" x="125" y="34" style="font-size:12px">Hoymiles -- · charge --</text><text id="lim2-#uid#" x="125" y="51" style="font-size:12px">onduleur --</text></g>
 		</svg>
+		<div class="dec" id="plim-#uid#" style="display:none" title="Ce que le plugin ferait des limites s'il pilotait"></div>
 		<div class="cons" id="cons-#uid#"></div>
 		<div class="ctl">
 			<span>Priorité :</span>
@@ -79,7 +85,7 @@
 		(function () {
 			var uid = '#uid#'
 			var V = { pv: '#pv_val#', grid: '#grid_val#', batt: '#batt_val#', soc: '#soc_val#', house: '#house_val#', inj: '#injection_val#',
-				hoy: '#hoy_limit_val#', chg: '#charge_limit_val#', inv: '#inv_limit_val#', dec: '#decision_val#', sim: '#sim_info_val#', prio: '#tesla_priority_info_val#', tgt: '#batt_target_info_val#', act: '#active_info_val#', thr: '#threshold_info_val#', rsv: '#reserve_info_val#', rauto: '#reserve_auto_info_val#', rtxt: '#reserve_text_val#' }
+				hoy: '#hoy_limit_val#', chg: '#charge_limit_val#', inv: '#inv_limit_val#', dec: '#decision_val#', sim: '#sim_info_val#', prio: '#tesla_priority_info_val#', tgt: '#batt_target_info_val#', act: '#active_info_val#', thr: '#threshold_info_val#', rsv: '#reserve_info_val#', rauto: '#reserve_auto_info_val#', rtxt: '#reserve_text_val#', plim: '#preview_limits_val#' }
 			var consumers = #consumers#
 			var el = function (id) { return document.getElementById(id + '-' + uid) }
 			var num = function (v) { var n = parseFloat(v); return isNaN(n) ? 0 : n }
@@ -101,6 +107,15 @@
 				}
 			}
 			var pendingR = null, lastHtml = ''
+			// aperçu « si piloté » : affiché seulement là où le plugin ne commande pas réellement
+			var head = { 'ALLUMERAIT': 'on', 'COUPERAIT': 'off', 'ATTENDRAIT': 'wait', 'RESTERAIT': 'keep', 'TESLA': 'tesla' }
+			function previewBox(c, real) {
+				var t = String(c.preview || '')
+				if ((real && c.piloted) || t === '') { return '' }
+				var i = t.indexOf(' — '), w = (i >= 0) ? t.slice(0, i) : t, r = (i >= 0) ? t.slice(i + 3) : ''
+				var cls = head[w.split(' ')[0]] || 'keep'
+				return '<div class="pvb" title="' + esc(t) + '"><span class="pvh">Si piloté</span><span class="pvv v-' + cls + '">' + esc(w) + '</span><div class="pvt">' + esc(r) + '</div></div>'
+			}
 			function schedule() {
 				if (pendingR) { return }
 				pendingR = setTimeout(function () { pendingR = null; render() }, 50)
@@ -139,11 +154,15 @@
 				var activeOn = (String(V.act) !== '0')
 				el('led').className = 'led ' + (activeOn ? 'g' : 'r')
 				el('ledtxt').textContent = activeOn ? 'Pilotage actif' : 'Pilotage désactivé : rien n\'est commandé'
+				var real = (String(V.act) !== '0') && (String(V.sim) !== '1')
+				var pl = el('plim'), showL = !real && String(V.plim) !== ''
+				pl.style.display = showL ? '' : 'none'
+				pl.textContent = showL ? 'Si piloté : ' + V.plim : ''
 				var html = ''
 				consumers.forEach(function (c, i) {
 					html += '<div class="tile ' + (c.status === 'ON' ? 'on' : '') + (c.piloted ? '' : ' unpiloted') + '">'
 						+ '<span class="led ' + (c.piloted ? 'g' : 'r') + '" data-i="' + i + '" title="Piloté par energyManager : cliquer pour changer"></span>'
-						+ esc(c.name) + '<b>' + Math.round(c.power) + ' W</b>' + esc(c.status) + '</div>'
+						+ esc(c.name) + '<b>' + Math.round(c.power) + ' W</b>' + esc(c.status) + previewBox(c, real) + '</div>'
 				})
 				if (html !== lastHtml) { document.getElementById('cons-' + uid).innerHTML = html; lastHtml = html }
 			}
@@ -153,10 +172,12 @@
 			bind('#pv_id#', 'pv'); bind('#grid_id#', 'grid'); bind('#batt_id#', 'batt'); bind('#soc_id#', 'soc')
 			bind('#house_id#', 'house'); bind('#injection_id#', 'inj'); bind('#hoy_limit_id#', 'hoy'); bind('#inv_limit_id#', 'inv'); bind('#charge_limit_id#', 'chg')
 			bind('#active_info_id#', 'act'); bind('#threshold_info_id#', 'thr'); bind('#reserve_info_id#', 'rsv'); bind('#reserve_auto_info_id#', 'rauto'); bind('#reserve_text_id#', 'rtxt'); bind('#decision_id#', 'dec'); bind('#sim_info_id#', 'sim'); bind('#tesla_priority_info_id#', 'prio'); bind('#batt_target_info_id#', 'tgt')
+			bind('#preview_limits_id#', 'plim')
 			consumers.forEach(function (c, i) {
 				hook(c.power_id, function (o) { consumers[i].power = num(val(o)); schedule() })
 				hook(c.piloted_id, function (o) { consumers[i].piloted = (String(val(o)) !== '0') ? 1 : 0; schedule() })
 				hook(c.status_id, function (o) { consumers[i].status = val(o); schedule() })
+				hook(c.preview_id, function (o) { consumers[i].preview = String(val(o)); schedule() })
 			})
 			var act = function (id, cmdId) { el(id).onclick = function () { jeedom.cmd.execute({ id: cmdId }) } }
 			act('bpt', '#prio_tesla_id#'); act('bpb', '#prio_battery_id#'); act('b95', '#target_95_id#'); act('b100', '#target_100_id#')
