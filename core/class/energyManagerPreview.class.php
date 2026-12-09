@@ -37,7 +37,7 @@ class energyManagerPreview {
 	 * Les traces des ordres imaginaires (last_start, last_hoy_write...) ne sont jamais gardées : sinon l'aperçu
 	 * croirait avoir déjà agi et clignoterait (« stabilisation », écriture Hoymiles trop récente).
 	 */
-	const MEM_KEEP = array('inj_since', 'imp_since', 'inj_any_since', 'tesla_prev_w', 'tesla_off_since', 'ecs_edf');
+	const MEM_KEEP = array('inj_since', 'imp_since', 'inj_any_since', 'tesla_prev_w', 'tesla_off_since', 'ecs_edf', 'charge_auto', 'charge_down_since');
 
 	/**
 	 * Passes fantômes à calculer.

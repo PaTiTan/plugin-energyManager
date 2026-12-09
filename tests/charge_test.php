@@ -70,5 +70,41 @@ check('E6b sinon calcul physique', abs(energyManagerEngine::ecsNeed(ecs(array('w
 $plan = energyManagerEngine::ecsForecastPlan(array_merge(ecs(), array('need_kwh' => 1.5)), energyManagerEngine::DEFAULTS, base(array('forecast_hourly' => array_fill(0, 24, 1.0))));
 check('E7 plan Solcast du ballon sur le besoin appris', abs($plan['need_kwh'] - 1.5) < 0.01);
 
+// K. Niveau de charge de la batterie
+$morning = array_fill(0, 24, 0.0); foreach (array(9, 10, 11, 12) as $h) { $morning[$h] = 4.0; } foreach (array(13, 14, 15, 16, 17, 18) as $h) { $morning[$h] = 0.3; }
+$sunny = array_fill(0, 24, 0.0); for ($h = 9; $h <= 18; $h++) { $sunny[$h] = 4.0; }
+$st = function ($over) { return base(array_merge(array('minute' => 540, 'soc' => 30, 'charge_limit' => 3680, 'forecast_kwh' => 10, 'forecast_low_kwh' => 10, 'cfg' => array('night_reserve' => 50, 'charge_choice' => 'low')), $over)); };
+// faible : 51,25 % < 55 ; moyenne : 88,75 % => moyenne
+$r = energyManagerEngine::decide($st(array('forecast_hourly' => $morning)));
+check('K1 soleil le matin : monte à moyenne', $r['info']['charge_level']['level'] === 'medium' && find_action($r, 'charge_limit')['value'] == 2500);
+check('K1b raison chiffrée', strpos($r['info']['charge_level']['why'], '51 %') !== false && strpos($r['info']['charge_level']['why'], '55 %') !== false);
+$r = energyManagerEngine::decide($st(array('forecast_hourly' => $sunny)));
+check('K2 choix suffisant gardé', $r['info']['charge_level']['level'] === 'low' && find_action($r, 'charge_limit')['value'] == 1000);
+$r = energyManagerEngine::decide($st(array('forecast_hourly' => $sunny, 'cfg' => array('night_reserve' => 50, 'charge_choice' => 'high'))));
+check('K3 jamais sous le choix', $r['info']['charge_level']['level'] === 'high' && find_action($r, 'charge_limit') === null);
+$r = energyManagerEngine::decide($st(array('forecast_hourly' => null)));
+check('K4 sans prévision : à fond', $r['info']['charge_level']['level'] === 'high' && strpos($r['info']['charge_level']['why'], 'pas de prévision') !== false);
+$r = energyManagerEngine::decide($st(array('soc' => 10, 'forecast_hourly' => array_fill(0, 24, 0.2))));
+check('K5 aucun niveau suffisant : à fond', $r['info']['charge_level']['level'] === 'high' && strpos($r['info']['charge_level']['why'], 'aucun niveau') !== false);
+$r = energyManagerEngine::decide($st(array('forecast_hourly' => $sunny, 'mem' => array('charge_auto' => 'high'))));
+check('K6 redescente retardée', $r['info']['charge_level']['level'] === 'high' && $r['mem']['charge_down_since'] == 1000000);
+$r = energyManagerEngine::decide($st(array('forecast_hourly' => $sunny, 'mem' => array('charge_auto' => 'high', 'charge_down_since' => 1000000 - 1800))));
+check('K6b redescente après 30 min', $r['info']['charge_level']['level'] === 'low');
+$r = energyManagerEngine::decide($st(array('minute' => 1150, 'forecast_hourly' => $morning)));
+check('K7 après le soir : choix de l\'utilisateur', $r['info']['charge_level']['level'] === 'low');
+$r = energyManagerEngine::decide($st(array('forecast_hourly' => $morning, 'cfg' => array('night_reserve' => 50, 'charge_choice' => 'low', 'tesla_priority' => 'tesla'), 'equips' => array($teslaCharge))));
+check('K8 priorité Tesla inchangée', find_action($r, 'charge_limit')['value'] == 0);
+$r = energyManagerEngine::decide($st(array('soc' => 100, 'forecast_hourly' => $morning)));
+check('K9 cible atteinte inchangée', find_action($r, 'charge_limit')['value'] == 0);
+$r = energyManagerEngine::decide($st(array('soc' => 96, 'grid' => -600, 'charge_limit' => 0, 'forecast_hourly' => $morning, 'cfg' => array('night_reserve' => 50, 'charge_choice' => 'low', 'batt_target' => 95))));
+check('K10 tampon surplus critique inchangé', find_action($r, 'charge_limit')['value'] == 3680);
+$cfgK = array_merge(energyManagerEngine::DEFAULTS, array('night_reserve' => 50));
+$sK = $st(array('forecast_hourly' => $morning));
+check('K11 ballon servi avant la batterie', energyManagerEngine::projectEvening($sK, $cfgK, array(ecs(array('water_temp' => 45))), 3680) < energyManagerEngine::projectEvening($sK, $cfgK, array(), 3680));
+$r = energyManagerEngine::decide($st(array('minute' => 1100, 'forecast_hourly' => array_fill(0, 24, 0.0))));
+check('K12 heures restantes à zéro : un niveau rendu', in_array($r['info']['charge_level']['level'], array('low', 'medium', 'high'), true));
+$r = energyManagerEngine::decide($st(array('forecast_hourly' => $sunny, 'cfg' => array('night_reserve' => 50, 'charge_choice' => 'n\'importe quoi'))));
+check('K13 choix invalide : à fond', $r['info']['charge_level']['choice'] === 'high');
+
 echo PHP_EOL . ($fail === 0 ? 'Tous les tests passent.' : $fail . ' test(s) en échec.') . PHP_EOL;
 exit($fail === 0 ? 0 : 1);
