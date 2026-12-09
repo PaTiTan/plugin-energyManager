@@ -692,6 +692,30 @@ class energyManagerEngine {
 		return null;
 	}
 
+	/**
+	 * Énergie fournie au ballon aujourd'hui, cumulée cycle après cycle pendant qu'il chauffe (puissance > seuil de consommation nulle),
+	 * quelle que soit la source ; une chauffe interrompue (délestage) puis reprise s'additionne. Un trou entre deux relevés compte
+	 * 120 s au plus. t0 = température de l'eau au début de la première chauffe du jour. Nouveau jour : repart de zéro.
+	 * @param array $prev état précédent (d = jour Ymd, kwh, t0, t = horodatage du relevé)
+	 * @return array nouvel état (d, kwh, t0, t)
+	 */
+	public static function ecsEnergyStep(array $prev, $now, $date, $power, $zero, $water) {
+		$same = isset($prev['d'], $prev['kwh'], $prev['t']) && (string) $prev['d'] === (string) $date;
+		$st = $same
+			? array('d' => (string) $date, 'kwh' => (float) $prev['kwh'], 't0' => (isset($prev['t0']) && is_numeric($prev['t0'])) ? (float) $prev['t0'] : null, 't' => (int) $prev['t'])
+			: array('d' => (string) $date, 'kwh' => 0.0, 't0' => null, 't' => (int) $now);
+		if (is_numeric($power) && (float) $power > (float) $zero) {
+			if ($same) {
+				$st['kwh'] += (float) $power * min(120, max(0, (int) $now - $st['t'])) / 3600000;
+			}
+			if ($st['t0'] === null && is_numeric($water)) {
+				$st['t0'] = (float) $water;
+			}
+		}
+		$st['t'] = (int) $now;
+		return $st;
+	}
+
 	/** Échantillons du ballon au format texte « kwh|t0|t1;... » (champ vide si inconnu) : jamais du JSON dans la configuration Jeedom. */
 	public static function ecsSamplesParse($text) {
 		$out = array();

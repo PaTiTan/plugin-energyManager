@@ -297,6 +297,9 @@ class energyManager extends eqLogic {
 			} catch (Throwable $e) {
 				log::add('energyManager', 'error', 'Apprentissage de la nuit : ' . $e->getMessage() . ' (' . basename($e->getFile()) . ':' . $e->getLine() . ')');
 			}
+			self::guard('Énergie du ballon', function () use ($state, $now) {
+				self::ecsEnergyWatch($state['all_equips'], $now); // mesure des chauffes (indépendante du pilotage)
+			});
 			$fc = self::readSolcast();
 			$state['forecast_kwh'] = $fc['kwh'];
 			$state['forecast_low_kwh'] = $fc['low_kwh'];
@@ -691,6 +694,9 @@ class energyManager extends eqLogic {
 			'evening' => (float) self::cfg('evening_hour', 19) * 60,
 			'talon' => (float) self::cfg('talon', 400),
 			'batt_kwh' => (float) self::cfg('batt_kwh', 16),
+			'charge_low' => (float) self::cfg('charge_low', 1000),
+			'charge_medium' => (float) self::cfg('charge_medium', 2500),
+			'charge_choice' => (string) self::cfg('charge_choice', 'high'),
 		);
 	}
 
@@ -760,6 +766,10 @@ class energyManager extends eqLogic {
 				$e['done_today'] = ((string) cache::byKey('energyManager::ecs_done::' . $eq->getId())->getValue('') === date('Ymd'));
 				$e['force_edf'] = ((string) cache::byKey('energyManager::ecs_force::' . $eq->getId())->getValue('') === date('Ymd'));
 				$e['zero_threshold'] = $zero;
+				// besoin restant appris sur les chauffes complètes passées (null tant qu'il n'y en a pas 3 : le moteur garde le calcul physique)
+				$en = self::cacheJson('energyManager::ecs_energy::' . $eq->getId());
+				$today = (isset($en['d'], $en['kwh']) && (string) $en['d'] === date('Ymd')) ? (float) $en['kwh'] : 0.0;
+				$e['need_kwh'] = energyManagerEngine::ecsLearnedNeed(energyManagerEngine::ecsSamplesParse((string) self::cfg('ecs_samples_' . $eq->getId(), '')), $e['water_temp'], $today);
 				$e['cut_on_zero'] = (int) $eq->getConfiguration('cut_on_zero', 1);
 			} elseif ($type === 'tesla') {
 				// le mode est décidé et mémorisé par teslasmartcharge (il bascule seul en Stand-By si débranchée ou cible atteinte)
@@ -974,6 +984,7 @@ class energyManager extends eqLogic {
 			if ($e['is_on'] && $since > 0 && ($_now - $since) >= (int) $eq->getConfiguration('zero_delay', 120)) {
 				// la résistance a tourné puis ne consomme plus : le thermostat a coupé
 				cache::set('energyManager::ecs_done::' . $e['id'], date('Ymd'));
+				self::ecsRecordSample($e, $_now);
 				cache::set($key, 0);
 				if ($eq->getConfiguration('cut_on_zero', 1)) {
 					$_result['actions'][] = array('type' => 'equip', 'id' => $e['id'], 'cmd' => 'off',
@@ -983,6 +994,41 @@ class energyManager extends eqLogic {
 				cache::set($key, 0);
 			}
 		}
+	}
+
+	/** Cumule l'énergie fournie aujourd'hui à chaque ballon (voir energyManagerEngine::ecsEnergyStep). */
+	private static function ecsEnergyWatch(array $_equips, $_now) {
+		foreach ($_equips as $e) {
+			if ($e['type'] !== 'ecs') {
+				continue;
+			}
+			$k = 'energyManager::ecs_energy::' . $e['id'];
+			$st = energyManagerEngine::ecsEnergyStep(self::cacheJson($k), $_now, date('Ymd', $_now), $e['power_real'], $e['zero_threshold'], $e['water_temp']);
+			cache::set($k, json_encode($st));
+		}
+	}
+
+	/**
+	 * Chauffe complète (thermostat coupé) : on mémorise l'énergie consommée depuis le début de la chauffe et les températures de l'eau,
+	 * puis le compteur repart de zéro (une 2e chauffe dans la journée donnera son propre échantillon).
+	 */
+	private static function ecsRecordSample(array $_e, $_now) {
+		$k = 'energyManager::ecs_energy::' . $_e['id'];
+		$en = self::cacheJson($k);
+		if (!isset($en['d'], $en['kwh']) || (string) $en['d'] !== date('Ymd', $_now) || (float) $en['kwh'] <= 0) {
+			return;
+		}
+		$key = 'ecs_samples_' . $_e['id'];
+		$t0 = (isset($en['t0']) && is_numeric($en['t0'])) ? (float) $en['t0'] : null;
+		$t1 = (isset($_e['water_temp']) && is_numeric($_e['water_temp'])) ? (float) $_e['water_temp'] : null;
+		$txt = energyManagerEngine::ecsSamplesAdd((string) self::cfg($key, ''), (float) $en['kwh'], $t0, $t1);
+		config::save($key, $txt, 'energyManager');
+		if (is_array(self::$cfgMemo)) {
+			self::$cfgMemo[$key] = $txt;
+		}
+		cache::set($k, json_encode(array('d' => date('Ymd', $_now), 'kwh' => 0.0, 't0' => null, 't' => (int) $_now)));
+		log::add('energyManager', 'info', 'Ballon : chauffe complète, ' . round((float) $en['kwh'], 2) . ' kWh'
+			. ($t0 !== null && $t1 !== null ? ' de ' . round($t0, 1) . ' à ' . round($t1, 1) . ' °C' : '') . ' (mémorisé pour estimer les prochaines chauffes).');
 	}
 
 	/** Demande Discord (ask) quand l'heure creuse d'après-midi est finie et que le ballon est resté froid. */
@@ -1378,6 +1424,11 @@ class energyManager extends eqLogic {
 		$main->checkAndUpdateCmd('sim_info', $_simulation ? 1 : 0);
 		$main->checkAndUpdateCmd('tesla_priority_info', self::cfg('tesla_priority', 'tesla'));
 		$main->checkAndUpdateCmd('batt_target_info', self::cfg('batt_target', 100));
+		$main->checkAndUpdateCmd('charge_level', (string) self::cfg('charge_choice', 'high'));
+		if (isset($_result['info']['charge_level']) && is_array($_result['info']['charge_level'])) {
+			$main->checkAndUpdateCmd('charge_level_eff', $_result['info']['charge_level']['level']);
+			$main->checkAndUpdateCmd('charge_level_why', $_result['info']['charge_level']['why']);
+		}
 		if (isset($_result['info']['decision'])) {
 			$main->checkAndUpdateCmd('decision', ($_simulation ? '[SIMULATION] ' : '') . $_result['info']['decision']);
 		}
@@ -1508,6 +1559,7 @@ class energyManager extends eqLogic {
 				array('tesla_priority_info', 'Priorité Tesla/Batterie'), array('batt_target_info', 'Cible batterie'),
 				array('sim_info', 'Simulation'), array('reserve_text', 'Réserve de nuit (origine)'), array('ecs_plan', 'Plan du ballon'),
 				array('preview_limits', 'Aperçu des limites'),
+				array('charge_level', 'Charge batterie (choix)'), array('charge_level_eff', 'Charge batterie (appliquée)'), array('charge_level_why', 'Charge batterie (raison)'),
 			) as $c) {
 				$this->createCmd($c[0], $c[1], 'info', 'string');
 			}
@@ -1516,6 +1568,7 @@ class energyManager extends eqLogic {
 				array('target_95', 'Cible batterie 95 %'), array('target_100', 'Cible batterie 100 %'),
 				array('sim_on', 'Simulation ON'), array('sim_off', 'Simulation OFF'),
 				array('active_on', 'Pilotage ON'), array('active_off', 'Pilotage OFF'), array('reserve_auto_on', 'Réserve automatique ON'), array('reserve_auto_off', 'Réserve automatique OFF'),
+				array('charge_low', 'Charge batterie faible'), array('charge_medium', 'Charge batterie moyenne'), array('charge_high', 'Charge batterie à fond'),
 			) as $c) {
 				$this->createCmd($c[0], $c[1], 'action', 'other');
 			}
@@ -1589,7 +1642,8 @@ class energyManager extends eqLogic {
 		$version = jeedom::versionAlias($_version);
 		foreach (array('pv', 'grid', 'batt', 'soc', 'house', 'injection', 'hoy_limit', 'charge_limit', 'inv_limit', 'decision', 'sim_info',
 			'tesla_priority_info', 'batt_target_info', 'slot', 'season', 'prio_tesla', 'prio_battery', 'target_95', 'target_100',
-			'sim_on', 'sim_off', 'active_info', 'active_on', 'active_off', 'reserve_info', 'reserve_set', 'reserve_auto_info', 'reserve_text', 'reserve_auto_on', 'reserve_auto_off', 'threshold_info', 'threshold_set', 'preview_limits') as $l) {
+			'sim_on', 'sim_off', 'active_info', 'active_on', 'active_off', 'reserve_info', 'reserve_set', 'reserve_auto_info', 'reserve_text', 'reserve_auto_on', 'reserve_auto_off', 'threshold_info', 'threshold_set', 'preview_limits',
+			'charge_level', 'charge_level_eff', 'charge_level_why', 'charge_low', 'charge_medium', 'charge_high') as $l) {
 			$c = $this->getCmd(null, $l);
 			$replace['#' . $l . '_id#'] = is_object($c) ? $c->getId() : 0;
 			// seules les commandes INFO sont lues : execCmd() sur une commande ACTION l'EXÉCUTE (priorité, simulation, pilotage...)
@@ -1656,6 +1710,14 @@ class energyManagerCmd extends cmd {
 				case 'target_100':
 					config::save('batt_target', 100, 'energyManager');
 					$eq->checkAndUpdateCmd('batt_target_info', 100);
+					break;
+				case 'charge_low':
+				case 'charge_medium':
+				case 'charge_high':
+					// choix de l'utilisateur : le plugin ne descend jamais en dessous (il peut monter si la réserve de nuit est en danger)
+					$lv = substr($id, strlen('charge_'));
+					config::save('charge_choice', $lv, 'energyManager');
+					$eq->checkAndUpdateCmd('charge_level', $lv);
 					break;
 				case 'sim_on':
 					$wasReal = ((int) energyManager::cfg('simulation', 1) !== 1);
