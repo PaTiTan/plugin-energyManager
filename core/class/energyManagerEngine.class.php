@@ -204,7 +204,7 @@ class energyManagerEngine {
 					if (!empty($e['force_edf']) || (!empty($e['done_today']) && $wt >= (isset($e['min_temp']) ? (float) $e['min_temp'] : 50))) {
 						continue;
 					}
-					$ecsKwh += max(0, $cfg['ecs_liters'] * 1.163 * ($cfg['ecs_nominal'] - $wt) / 1000);
+					$ecsKwh += self::ecsNeed($e, $cfg);
 				}
 			}
 			$projected = $soc + (($forecast - $cfg['talon'] * $hoursLeft / 1000 - $ecsKwh) / max(1.0, (float) $cfg['batt_kwh'])) * 100;
@@ -632,6 +632,89 @@ class energyManagerEngine {
 	}
 
 	/**
+	 * Énergie (kWh) qu'il faut encore au ballon pour atteindre la coupure de son thermostat :
+	 * le besoin appris (need_kwh, calculé côté Jeedom à partir des chauffes passées) s'il est connu,
+	 * sinon le calcul physique litres x 1,163 x écart à la température nominale (pertes ignorées).
+	 */
+	public static function ecsNeed(array $e, array $cfg) {
+		if (isset($e['need_kwh']) && is_numeric($e['need_kwh'])) {
+			return max(0.0, (float) $e['need_kwh']);
+		}
+		$wt = (isset($e['water_temp']) && is_numeric($e['water_temp'])) ? (float) $e['water_temp'] : 20.0;
+		return max(0.0, (float) $cfg['ecs_liters'] * 1.163 * ((float) $cfg['ecs_nominal'] - $wt) / 1000);
+	}
+
+	/**
+	 * Besoin restant du ballon d'après ses chauffes complètes passées (échantillons kwh, t0 = eau au départ, t1 = eau à la coupure).
+	 * Échantillons ignorés : moins de 0,3 kWh, ou moins de 5 °C d'écart quand les deux températures sont connues.
+	 *  - eau connue et au moins 3 échantillons avec températures : médiane(kWh/°C) x (médiane(coupure) - eau maintenant) ;
+	 *  - sinon, au moins 3 échantillons : médiane(kWh) - énergie déjà fournie aujourd'hui ;
+	 *  - sinon : null (le calcul physique s'applique).
+	 */
+	public static function ecsLearnedNeed(array $samples, $waterNow, $energyToday) {
+		$withT = array();
+		$all = array();
+		foreach ($samples as $sm) {
+			$kwh = isset($sm['kwh']) && is_numeric($sm['kwh']) ? (float) $sm['kwh'] : 0.0;
+			if ($kwh < 0.3) {
+				continue;
+			}
+			$t0 = (isset($sm['t0']) && is_numeric($sm['t0'])) ? (float) $sm['t0'] : null;
+			$t1 = (isset($sm['t1']) && is_numeric($sm['t1'])) ? (float) $sm['t1'] : null;
+			if ($t0 !== null && $t1 !== null) {
+				if ($t1 - $t0 < 5) {
+					continue;
+				}
+				$withT[] = array('ratio' => $kwh / ($t1 - $t0), 't1' => $t1);
+			}
+			$all[] = $kwh;
+		}
+		if ($waterNow !== null && is_numeric($waterNow) && count($withT) >= 3) {
+			$ratio = self::median(array_column($withT, 'ratio'));
+			$cut = self::median(array_column($withT, 't1'));
+			return max(0.0, $ratio * ($cut - (float) $waterNow));
+		}
+		if (count($all) >= 3) {
+			return max(0.0, self::median($all) - max(0.0, (float) $energyToday));
+		}
+		return null;
+	}
+
+	/** Échantillons du ballon au format texte « kwh|t0|t1;... » (champ vide si inconnu) : jamais du JSON dans la configuration Jeedom. */
+	public static function ecsSamplesParse($text) {
+		$out = array();
+		foreach (explode(';', (string) $text) as $part) {
+			$f = explode('|', trim($part));
+			if (count($f) !== 3 || !is_numeric($f[0])) {
+				continue;
+			}
+			$out[] = array('kwh' => (float) $f[0], 't0' => is_numeric($f[1]) ? (float) $f[1] : null, 't1' => is_numeric($f[2]) ? (float) $f[2] : null);
+		}
+		return $out;
+	}
+
+	/** Ajoute un échantillon et garde les 10 derniers. */
+	public static function ecsSamplesAdd($text, $kwh, $t0, $t1) {
+		$list = self::ecsSamplesParse($text);
+		$list[] = array('kwh' => (float) $kwh, 't0' => is_numeric($t0) ? (float) $t0 : null, 't1' => is_numeric($t1) ? (float) $t1 : null);
+		$list = array_slice($list, -10);
+		$parts = array();
+		foreach ($list as $sm) {
+			$parts[] = round($sm['kwh'], 3) . '|' . ($sm['t0'] === null ? '' : round($sm['t0'], 1)) . '|' . ($sm['t1'] === null ? '' : round($sm['t1'], 1));
+		}
+		return implode(';', $parts);
+	}
+
+	private static function median(array $values) {
+		sort($values);
+		$n = count($values);
+		if ($n === 0) {
+			return 0.0;
+		}
+		return ($n % 2) ? (float) $values[intdiv($n, 2)] : ((float) $values[$n / 2 - 1] + (float) $values[$n / 2]) / 2;
+	}
+
+	/**
 	 * Plan du ballon d'après la prévision solaire horaire (Solcast).
 	 * Soleil attendu = prévision horaire de maintenant à l'échéance, ramenée au scénario pessimiste
 	 * (rapport J+0 "plus de nuages" / J+0), moins le talon de la maison sur la même durée.
@@ -644,8 +727,7 @@ class energyManagerEngine {
 		}
 		$minute = isset($s['minute']) ? (int) $s['minute'] : 0;
 		$end = (int) $cfg['ecs_deadline'];
-		$wt = (isset($e['water_temp']) && is_numeric($e['water_temp'])) ? (float) $e['water_temp'] : 20.0;
-		$need = max(0, (float) $cfg['ecs_liters'] * 1.163 * ((float) $cfg['ecs_nominal'] - $wt) / 1000);
+		$need = self::ecsNeed($e, $cfg);
 
 		$sun = 0.0;
 		for ($h = (int) floor($minute / 60); $h < 24 && $h * 60 < $end; $h++) {
