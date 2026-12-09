@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.14.0
+
+- **Curseur de charge de la batterie** à 3 crans dans l'encadré batterie du widget : **faible** (1 000 W), **moyenne** (2 500 W), **à fond** (charge maximale, 3 680 W). Il laisse une part du surplus aux autres consommateurs quand on veut plus de confort.
+- Le plugin ne descend **jamais sous le choix du curseur**. Il le **monte** quand, d'après la prévision Solcast heure par heure (scénario « plus de nuages »), la réserve de nuit + 5 points ne serait pas atteinte à l'heure du soir (19 h). Exemple : soleil le matin et à midi, nuages l'après-midi. Sans prévision horaire : à fond, par sécurité.
+- Le niveau monté redescend vers le choix seulement après 30 min pendant lesquelles le niveau inférieur suffit, pour ne pas changer à chaque nuage.
+- Le widget marque le cran choisi et le cran appliqué (« auto ↑ » quand le plugin l'a monté), avec la raison en infobulle et sous le widget.
+- Inchangé : priorité Tesla (batterie à 0 W pendant la charge de la Tesla), cible 95/100 %, tampon en cas de surplus critique.
+- **Énergie du ballon apprise** : le plugin mesure l'énergie de chaque chauffe complète (jusqu'à la coupure du thermostat, chauffes interrompues comprises) avec la température de l'eau au départ et à l'arrivée. À partir de 3 chauffes, ce besoin réel remplace le calcul théorique (litres × écart de température, sans les pertes) partout : curseur, part du ballon prise à la batterie, plan Solcast du ballon.
+- Encadré batterie : « 16 kWh » retiré.
+- Nouvelles commandes du Gestionnaire : choix et niveau appliqué de la charge, raison, et trois actions (faible, moyenne, à fond). Configuration : puissances « faible » et « moyenne ».
+- Tests : `tests/charge_test.php`.
+
 ## 0.13.0
 
 - **Aperçu « si piloté » en direct** : là où le plugin ne commande pas réellement, chaque case du widget montre ce qu'il ferait s'il avait la main, avec ses raisons et ses valeurs : ALLUMERAIT, COUPERAIT, ATTENDRAIT, RESTERAIT ALLUMÉ, RESTERAIT ÉTEINT, ou l'état de la Tesla. Il est mis à jour à chaque cycle, dans les conditions réelles.
