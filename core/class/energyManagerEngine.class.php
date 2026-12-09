@@ -100,6 +100,7 @@ class energyManagerEngine {
 			$out['alerts'][] = array('key' => 'stale', 'level' => 'critical',
 				'message' => 'Donnée obsolète ou absente : ' . implode(', ', $stale) . '. Aucun pilotage.');
 			$out['info']['decision'] = 'Sécurité : données obsolètes, aucun pilotage';
+			$out['info']['equips'] = self::avisNone($s, $out['info']['decision']);
 			return $out;
 		}
 		foreach (array('grid', 'pv', 'soc') as $k) {
@@ -107,6 +108,7 @@ class energyManagerEngine {
 				$out['alerts'][] = array('key' => 'incoherent', 'level' => 'critical',
 					'message' => 'Donnée incohérente (' . $k . ' absente). Aucun pilotage.');
 				$out['info']['decision'] = 'Sécurité : donnée absente (' . $k . ')';
+				$out['info']['equips'] = self::avisNone($s, $out['info']['decision']);
 				return $out;
 			}
 		}
@@ -114,6 +116,7 @@ class energyManagerEngine {
 			$out['alerts'][] = array('key' => 'incoherent', 'level' => 'critical',
 				'message' => 'Donnée incohérente : SOC=' . $s['soc'] . '% PV=' . $s['pv'] . 'W. Aucun pilotage.');
 			$out['info']['decision'] = 'Sécurité : données incohérentes';
+			$out['info']['equips'] = self::avisNone($s, $out['info']['decision']);
 			return $out;
 		}
 
@@ -239,6 +242,7 @@ class energyManagerEngine {
 		$started = false;
 		$startedPower = 0.0;     // puissance des consommateurs solaires démarrés dans ce cycle : elle est libérée sur la limite Hoymiles
 		$wantsPending = false;   // un consommateur voudrait démarrer mais attend
+		$avis = array();         // avis par équipement (aperçu « si piloté ») : verdict + raison, sans le nom de l'équipement
 		$cands = array();
 		// ballon lancé sur EDF en HC d'après-midi : mémorisé, il y reste jusqu'au thermostat (pas de va-et-vient quand le plan se recalcule)
 		$ecsEdf = (!empty($s['hc_afternoon']) && isset($mem['ecs_edf']) && is_array($mem['ecs_edf'])) ? $mem['ecs_edf'] : array();
@@ -270,6 +274,7 @@ class energyManagerEngine {
 			$keepOn = ($e['type'] === 'ecs' && !empty($e['done_today']) && isset($e['cut_on_zero']) && !$e['cut_on_zero']);
 			if ($e['is_on'] && !$e['_want'] && $e['mode'] !== 'on' && !$keepOn) {
 				$out['actions'][] = array('type' => 'equip', 'id' => $e['id'], 'cmd' => 'off', 'reason' => $e['_why']);
+				$avis[$e['id']] = array('verdict' => 'off', 'text' => $e['_why']);
 				$e['is_on'] = false;
 			}
 		}
@@ -284,6 +289,7 @@ class energyManagerEngine {
 					&& !self::alreadyOff($out['actions'], $e['id'])) {
 					$out['actions'][] = array('type' => 'equip', 'id' => $e['id'], 'cmd' => 'off',
 						'reason' => $daytime ? 'soutirage EDF de ' . round($import) . ' W : délestage' : 'plus de production solaire');
+					$avis[$e['id']] = array('verdict' => 'off', 'text' => end($out['actions'])['reason']);
 					if ($daytime) {
 						break; // un seul par cycle quand c'est du délestage
 					}
@@ -298,6 +304,7 @@ class energyManagerEngine {
 					&& !self::alreadyOff($out['actions'], $e['id'])) {
 					$out['actions'][] = array('type' => 'equip', 'id' => $e['id'], 'cmd' => 'off',
 						'reason' => 'réserve de nuit : le ballon ne doit pas décharger la batterie (SOC projeté ' . round($projected) . ' % < ' . round($cfg['night_reserve']) . ' %)');
+					$avis[$e['id']] = array('verdict' => 'off', 'text' => end($out['actions'])['reason']);
 				}
 			}
 		}
@@ -309,6 +316,7 @@ class energyManagerEngine {
 			}
 			if ($e['mode'] === 'on' || $e['_source'] === 'edf') {
 				$out['actions'][] = array('type' => 'equip', 'id' => $e['id'], 'cmd' => 'on', 'reason' => $e['_why']);
+				$avis[$e['id']] = array('verdict' => 'on', 'text' => $e['_why']);
 				continue;
 			}
 			// solaire : un seul démarrage par cycle, et seulement si le surplus le justifie
@@ -316,7 +324,9 @@ class energyManagerEngine {
 			$isEcs = ($e['type'] === 'ecs');
 			if ($started || ($teslaHolds && !$isEcs)) {
 				$wantsPending = true;
-				$waiting[] = $e['name'] . ' attend ' . ($started ? 'le prochain cycle (un démarrage à la fois)' : 'que la Tesla monte en puissance (priorité Tesla)');
+				$txt = $started ? 'le prochain cycle (un démarrage à la fois)' : 'que la Tesla monte en puissance (priorité Tesla)';
+				$waiting[] = $e['name'] . ' attend ' . $txt;
+				$avis[$e['id']] = array('verdict' => 'wait', 'text' => $txt);
 				continue;
 			}
 			// surplus visible + surplus déjà écrêté par la limite Hoymiles : on allume d'abord le consommateur, puis on libère sa puissance
@@ -326,16 +336,25 @@ class energyManagerEngine {
 			if ($avail >= $need && $settled) {
 				$out['actions'][] = array('type' => 'equip', 'id' => $e['id'], 'cmd' => 'on',
 					'reason' => 'surplus ' . round($avail) . ' W ≥ ' . round($need) . ' W' . ($isEcs && $ecsMayTake ? ' (prioritaire sur la batterie)' : '') . ' : ' . $e['_why']);
+				$avis[$e['id']] = array('verdict' => 'on', 'text' => end($out['actions'])['reason']);
 				$mem['last_start'] = $now;
 				$started = true;
 				$startedPower += (float) $e['power_theo'];
 			} else {
 				$wantsPending = true;
-				$why = $e['name'] . ' attend : surplus ' . round($avail) . ' W < ' . round($need) . ' W' . ($settled ? '' : ' (stabilisation)');
+				$txt = 'surplus ' . round($avail) . ' W < ' . round($need) . ' W' . ($settled ? '' : ' (stabilisation)');
 				if ($isEcs && !$ecsMayTake) {
-					$why .= ' — réserve de nuit : SOC projeté ' . round($projected) . ' % < ' . round($cfg['night_reserve']) . ' % (le ballon n\'utilise que l\'injection ou l\'heure creuse EDF)';
+					$txt .= ' — réserve de nuit : SOC projeté ' . round($projected) . ' % < ' . round($cfg['night_reserve']) . ' % (le ballon n\'utilise que l\'injection ou l\'heure creuse EDF)';
 				}
-				$waiting[] = $why;
+				$waiting[] = $e['name'] . ' attend : ' . $txt;
+				$avis[$e['id']] = array('verdict' => 'wait', 'text' => $txt);
+			}
+		}
+
+		// sans ordre ni attente : l'équipement resterait dans son état, avec la raison de son besoin (ou de son absence de besoin)
+		foreach ($cands as $e) {
+			if (!isset($avis[$e['id']])) {
+				$avis[$e['id']] = array('verdict' => $e['is_on'] ? 'keep_on' : 'keep_off', 'text' => $e['_why']);
 			}
 		}
 
@@ -453,6 +472,15 @@ class energyManagerEngine {
 			$out['actions'][] = array('type' => 'inv_limit', 'value' => round($wantInv), 'reason' => $reasonInv);
 		}
 
+		// avis de la Tesla (teslasmartcharge régule seul) et de la climatisation (pas encore pilotée)
+		foreach ($equips as $e) {
+			if ($e['type'] === 'clim') {
+				$avis[$e['id']] = array('verdict' => 'none', 'text' => 'climatisation : pas encore pilotée');
+			} elseif ($e['type'] === 'tesla') {
+				$avis[$e['id']] = array('verdict' => 'tesla', 'text' => self::teslaAvis($e, $out['actions'], $cfg, $prioEff, $teslaEq, $teslaRoom, $teslaHolds));
+			}
+		}
+
 		/* ---------- 6. Alertes ---------- */
 		if ($mem['inj_since'] > 0 && ($now - $mem['inj_since']) >= $cfg['inj_critical_hold']
 			&& !($budget !== null && $injection <= $budget + $cfg['hoy_band'])) {
@@ -515,6 +543,7 @@ class energyManagerEngine {
 			'wants_pending' => $wantsPending ? 1 : 0,
 			'decision'  => $decision,
 			'waiting'   => $waiting,
+			'equips'    => $avis,
 		);
 		$out['mem'] = $mem;
 		return $out;
@@ -650,6 +679,47 @@ class energyManagerEngine {
 			$why = 'soleil prévu ' . $f($sun) . ' kWh ≥ besoin ' . $f($need) . ' kWh, EDF au plus tard à ' . self::hm($latest);
 		}
 		return array('need_kwh' => $need, 'sun_kwh' => $sun, 'latest' => $latest, 'edf' => $edf, 'why' => $why);
+	}
+
+	/** Avis « aucun pilotage » (sécurité) pour chaque équipement reçu. */
+	private static function avisNone(array $s, $text) {
+		$out = array();
+		foreach ((isset($s['equips']) && is_array($s['equips'])) ? $s['equips'] : array() as $e) {
+			if (isset($e['id'])) {
+				$out[$e['id']] = array('verdict' => 'none', 'text' => $text);
+			}
+		}
+		return $out;
+	}
+
+	/** Phrase d'état de la Tesla : ce qu'energyManager lui enverrait, ou ce qu'il ferait autour d'elle. */
+	private static function teslaAvis(array $e, array $actions, array $cfg, $prioEff, $teslaEq, $teslaRoom, $teslaHolds) {
+		foreach ($actions as $a) {
+			if ($a['type'] === 'tesla_mode' && $a['id'] == $e['id']) {
+				return 'passerait en mode ' . $a['value'] . ' (voiture branchée)';
+			}
+		}
+		$isMain = ($teslaEq !== null && $teslaEq['id'] == $e['id']);
+		$parts = array();
+		if ($e['mode'] === 'off') {
+			$parts[] = 'Non actif : rien n\'est fait';
+		} elseif (isset($e['plugged']) && $e['plugged'] === false) {
+			$parts[] = 'débranchée';
+		} elseif (empty($e['active'])) {
+			$parts[] = 'teslasmartcharge en ' . ((isset($e['tesla_mode']) && $e['tesla_mode'] !== '') ? $e['tesla_mode'] : 'attente');
+		} else {
+			$parts[] = 'teslasmartcharge régule seul (priorité ' . ($prioEff === 'tesla' ? 'Tesla' : 'Batterie') . ')';
+			if ($isMain && $teslaRoom && $prioEff === 'tesla') {
+				$parts[] = 'batterie à 0 W de charge (priorité Tesla)';
+			}
+			if ($isMain && $teslaHolds) {
+				$parts[] = 'les autres consommateurs attendent qu\'elle monte';
+			}
+		}
+		if ((float) $e['power_real'] >= $cfg['tesla_min_w']) {
+			$parts[] = 'en charge ' . round((float) $e['power_real']) . ' W : onduleur Victron à 0 W';
+		}
+		return implode(' · ', $parts);
 	}
 
 	private static function hm($_minute) {
