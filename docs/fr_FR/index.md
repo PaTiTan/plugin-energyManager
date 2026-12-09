@@ -35,12 +35,24 @@ Les consommateurs simples (radiateurs, ballon) ont trois modes : **auto**, **for
 
 ## Widget
 
-Le widget du gestionnaire reprend le principe du powerFlow : solaire, réseau, MultiPlus, maison, batterie, consommateurs, avec flux animés. Sélecteurs : priorité Tesla ou batterie, cible de charge 95 % ou 100 %, simulation.
+Le widget du gestionnaire reprend le principe du powerFlow : solaire, réseau, MultiPlus, maison, batterie, consommateurs, avec flux animés. Sélecteurs : priorité Tesla ou batterie, cible de charge 95 % ou 100 %, simulation, et le curseur de charge de la batterie (voir plus bas).
 
 - **Curseur de seuil (priorité Batterie)** : avec la priorité Batterie, la batterie se charge à pleine puissance jusqu'à ce SOC, puis la Tesla passe d'abord. Le seuil est aussi envoyé à teslasmartcharge (`set_seuil_batterie_maison`).
 - **Réserve de nuit** : une jauge règle le SOC à laisser au soir. Le bouton **Auto** la fait calculer par le plugin d'après la consommation de nuit mesurée (percentile 75 des 14 dernières nuits, 6 kWh tant que 3 nuits n'ont pas été mesurées) ; le bouton bascule entre automatique et manuel, et la jauge n'est utilisable qu'en manuel. Le texte sous les boutons indique l'origine de la valeur.
 
 Un **interrupteur rouge/vert** en haut active ou coupe tout le pilotage, et chaque consommateur a son propre voyant (vert = piloté par le plugin, rouge = ignoré).
+
+## Curseur de charge de la batterie
+
+À droite de l'encadré batterie, trois crans règlent la puissance de charge de la batterie : **fond** (charge maximale, 3 680 W par défaut), **moy.** (2 500 W) et **faible** (1 000 W). Les deux derniers se règlent dans la configuration du plugin.
+
+- Le cran **choisi** (cliqué) est entouré ; le cran **appliqué** est allumé en vert.
+- Le plugin ne descend **jamais** sous ton choix. Il peut le **monter** (« auto ↑ ») si la batterie risque de ne pas avoir sa réserve de nuit à l'heure du soir : il projette, heure par heure, la prévision Solcast pessimiste (« plus de nuages »), moins le talon de la maison, moins ce que prendra le ballon, et garde le cran le plus faible qui atteint la réserve + 5 points. La raison est affichée en infobulle et sous le widget, par exemple « auto ↑ moyenne : faible insuffisante : 51 % prévus à 19h00 < 55 % ».
+- Sans prévision Solcast horaire (absente, en erreur ou trop ancienne) : à fond, par sécurité.
+- Un cran monté redescend vers ton choix seulement quand le cran inférieur suffit depuis 30 min.
+- Les autres règles de la batterie s'appliquent comme avant : en priorité Tesla, la batterie ne charge pas pendant que la Tesla charge ; à la cible (95 ou 100 %), elle s'arrête ; un surplus critique peut toujours être absorbé à fond.
+
+Le **besoin du ballon** utilisé dans ce calcul (et dans son plan Solcast) est appris : à chaque chauffe complète, le plugin note l'énergie consommée jusqu'à la coupure du thermostat et les températures de l'eau. Tant qu'il n'a pas 3 chauffes complètes, il utilise l'estimation théorique (litres × 1,163 × écart à la température nominale). Chaque chauffe complète est écrite dans le journal (niveau Info).
 
 ## Aperçu « si piloté »
 

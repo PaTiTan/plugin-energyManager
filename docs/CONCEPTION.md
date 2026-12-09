@@ -32,6 +32,7 @@ Plugin Jeedom (4.6.2, PHP 8.2, français uniquement). Objectif : **ne jamais pr�
 9. **Chauffage / clim solaire** : on profite du soleil en journée pour économiser le soir, quitte à dépasser la consigne (« boost »). Les thermostats existants gèrent le soir. Saison automatique selon la moyenne 24 h des 2 sondes extérieures (chauffage < 15 °C, froid > 24 °C).
 10. **Batterie jamais chargée par EDF.**
 11. **Aperçu « si piloté »** : là où le plugin ne commande pas réellement (interrupteur rouge, simulation, voyant rouge), le moteur est appelé à blanc et l'avis de chaque équipement (verdict + raison, `info['equips']`) est affiché dans sa case. Chaque voyant répond à « si je le basculais au vert » : passe de base = équipements verts seuls (interrupteur rouge ou simulation, avec l'aperçu des limites) ; une passe par équipement rouge = verts + lui seul. Chaque passe a sa propre mémoire, réduite aux minuteries de situation (`inj_since`, `imp_since`, `inj_any_since`, `tesla_prev_w`, `tesla_off_since`, `ecs_edf`), jamais les traces de ses ordres imaginaires, pour ne pas clignoter. `hoy_hidden` est repris de la mémoire réelle quand le vrai pilotage agit. Rien n'est jamais appliqué, et la mémoire réelle n'est pas touchée.
+12. **Curseur de charge de la batterie** : niveau appliqué = max(choix de l'utilisateur, niveau automatique). Le niveau automatique est le plus faible (faible / moyenne / à fond) dont le SOC projeté à l'heure du soir atteint la réserve de nuit + 5 points ; projection heure par heure sur Solcast pessimiste, talon déduit, ballon servi d'abord avec son besoin appris. Sans prévision horaire : à fond. Il monte tout de suite et redescend après 30 min. Les règles priorité Tesla, cible et tampon critique sont inchangées.
 
 ## 3. Architecture
 
@@ -41,11 +42,12 @@ plugin_info/   info.json, install.php, configuration.php, packages.json, icône
 core/class/    energyManager.class.php        eqLogic + cmd + démon + E/S Jeedom
                energyManagerEngine.class.php  moteur PUR (aucune E/S), testé et simulable
                energyManagerPreview.class.php aperçu « si piloté » PUR : passes fantômes, mémoires, textes, journal
+               (moteur : chargeLevel/projectEvening pour le curseur de charge, ecsNeed/ecsLearnedNeed/ecsEnergyStep pour le ballon)
 core/ajax/     simulateur (moteur sur valeurs saisies)
 core/template/ widget powerFlow (dashboard + mobile)
 desktop/       page des équipements, simulateur, JS, CSS
 docs/          documentation utilisateur (fr_FR) et ce document
-tests/         php tests/engine_test.php (moteur), php tests/preview_test.php (aperçu), node tests/widget_check.js (widget)
+tests/         php tests/engine_test.php (moteur), php tests/preview_test.php (aperçu), php tests/charge_test.php (curseur, ballon), node tests/widget_check.js (widget)
 ```
 
 Équipements : `manager` (un seul, porte le widget et les sélecteurs), `simple` (radiateur), `ecs`, `tesla`, `clim` (réservé).
@@ -68,18 +70,19 @@ Livré (voir le changelog) :
 - **v0.4 à v0.7** : réserve de nuit (apprise sur les 14 dernières nuits, mode Auto ou manuel), échéance du ballon, mention Discord, onduleur Victron à 0 W pendant la charge Tesla, retour à l'état sûr, robustesse des cycles.
 - **v0.8 à v0.10** : extinction propre d'un équipement que l'on cesse de piloter, priorités Tesla / Batterie revues avec seuil de SOC réglable, jamais d'injection au-delà de l'agressivité de la Tesla (zéro sans Tesla active).
 - **v0.11 à v0.13** : fiabilité du démon, prévisions Solcast pour le ballon, aperçu « si piloté » en direct dans le widget.
+- **v0.14** : curseur de charge de la batterie (jamais sous le choix, monté si la réserve de nuit est en danger), énergie du ballon apprise.
 
 À venir :
 
 - Délestage selon la somme des puissances (abonnement 9 kVA), planning de présence et confort/éco par pièce, ouvertures, widget : barre HC/HP, statistiques.
 - MeteoFull (températures prévues) pour la clim et les radiateurs, coûts HC/HP, panel.
-- Climatisation tri-split (3 chambres, ESP32 CN105).
+- Climatisation tri-split (3 chambres, ESP32 CN105) : conception validée (`docs/superpowers/specs/2026-12-09-clim-design.md`), prochaine version. Ensuite : le soir, « Off » ou « état d'avant » ; apprentissage de la consommation de la clim.
 - **v1.0** : documentation complète, tests sur Jeedom réel, soumission au market.
 
 ## 6. Points ouverts
 
-- Climatisation tri-split : mise en attente à la demande de l'utilisateur.
+- Climatisation tri-split : conçue, à coder après le curseur de charge (radiateurs toujours en dernier, limitation Hoymiles en tout dernier recours).
 - Prévisions : Solcast en place pour le ballon (0.12) ; MeteoFull réservé à la clim et aux radiateurs ; prévision J+1 non utilisée.
 - Plugin teslasmartcharge : dépôt https://github.com/PaTiTan/plugin-teslasmartcharge ; energyManager pilote `set_mode` et `set_priorite_charge` et lit `mode_actuel`. Sondes de teslasmartcharge : habitation = Puissance live EDF (soutirage positif), batterie = SOC et puissance, voiture = puissance live Tesla.
 - Format exact de la réponse « ask » du plugin Discord : à vérifier sur le Jeedom réel (un bouton « Compléter avec EDF » existe en secours).
-- Avant tout déploiement : `php -l` sur chaque fichier, `php tests/engine_test.php`, `php tests/preview_test.php` et `node tests/widget_check.js`. La partie Jeedom (commandes, caches, démon) n'est vérifiable que sur le Jeedom réel : suivre « Vérifier l'aperçu » dans `installation.md`.
+- Avant tout déploiement : `php -l` sur chaque fichier, `php tests/engine_test.php`, `php tests/preview_test.php`, `php tests/charge_test.php` et `node tests/widget_check.js`. La partie Jeedom (commandes, caches, démon) n'est vérifiable que sur le Jeedom réel : suivre « Vérifier l'aperçu » dans `installation.md`.
