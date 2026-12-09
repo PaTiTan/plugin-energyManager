@@ -8,6 +8,9 @@
 		.emw-#uid# .pv rect { stroke:#f5a623 } .emw-#uid# .pv text.val { fill:#f5a623 }
 		.emw-#uid# .grid rect { stroke:#4a90d9 } .emw-#uid# .grid text.val { fill:#4a90d9 }
 		.emw-#uid# .bat rect { stroke:#3ecf63 } .emw-#uid# .bat text.val { fill:#3ecf63 }
+		.emw-#uid# .cl { cursor:pointer } .emw-#uid# .cl rect { fill:#14202b; stroke:#3b556b; stroke-width:1; rx:3 } .emw-#uid# .cl text { font-size:9px; fill:#8fb0c4 }
+		.emw-#uid# .cl.sel rect { stroke:#e8f3fa; stroke-width:2 } .emw-#uid# .cl.eff rect { fill:#3ecf63 } .emw-#uid# .cl.eff text { fill:#0b1620 }
+		.emw-#uid# .node text.chga { font-size:9px; fill:#f5a623; text-anchor:end }
 		.emw-#uid# .house rect { stroke:#4ec9b0 } .emw-#uid# .house text.val { fill:#4ec9b0 }
 		.emw-#uid# .wire { fill:none; stroke:#3b556b; stroke-width:3 }
 		.emw-#uid# .flow { fill:none; stroke-width:4; stroke-dasharray:6 10; opacity:0; }
@@ -57,7 +60,7 @@
 			<g class="node grid" transform="translate(10,95)"><rect width="110" height="60"/><text class="lbl" id="gridl-#uid#" x="55" y="18">⚡ RÉSEAU EDF</text><text class="val" id="grid-#uid#" x="55" y="45">-- W</text></g>
 			<g class="node" transform="translate(210,105)"><rect width="140" height="40"/><text class="lbl" x="70" y="16">MULTIPLUS II</text><text id="inj-#uid#" x="70" y="33" style="font-size:12px">injection 0 W</text></g>
 			<g class="node house" transform="translate(440,95)"><rect width="110" height="60"/><text class="lbl" x="55" y="18">🏠 MAISON</text><text class="val" id="house-#uid#" x="55" y="45">-- W</text></g>
-			<g class="node bat" transform="translate(10,175)"><rect width="200" height="60"/><text class="lbl" x="100" y="18">🔋 BATTERIE 16 kWh</text><text class="val" id="bat-#uid#" x="100" y="45">-- % · -- W</text></g>
+			<g class="node bat" transform="translate(10,175)"><rect width="200" height="60"/><title id="chgt-#uid#"></title><text class="lbl" x="80" y="18">🔋 BATTERIE</text><text class="val" id="bat-#uid#" x="80" y="45">-- % · -- W</text><text class="chga" id="chga-#uid#" x="160" y="56"></text><g class="cl" id="chg-high-#uid#"><rect x="164" y="5" width="30" height="15"/><text x="179" y="16">fond</text></g><g class="cl" id="chg-medium-#uid#"><rect x="164" y="23" width="30" height="15"/><text x="179" y="34">moy.</text></g><g class="cl" id="chg-low-#uid#"><rect x="164" y="41" width="30" height="15"/><text x="179" y="52">faible</text></g></g>
 			<g class="node" transform="translate(300,175)"><rect width="250" height="60"/><text class="lbl" x="125" y="16">LIMITES</text><text id="lim-#uid#" x="125" y="34" style="font-size:12px">Hoymiles -- · charge --</text><text id="lim2-#uid#" x="125" y="51" style="font-size:12px">onduleur --</text></g>
 		</svg>
 		<div class="dec" id="plim-#uid#" style="display:none" title="Ce que le plugin ferait des limites s'il pilotait"></div>
@@ -79,13 +82,15 @@
 			<a class="btn btn-xs btn-default" id="bsoff-#uid#">OFF</a>
 		</div>
 		<div class="dec" id="dec-#uid#"></div>
+		<div class="dec" id="chw-#uid#"></div>
 		<div class="dec" id="rtxt-#uid#"></div>
 	</div>
 	<script>
 		(function () {
 			var uid = '#uid#'
 			var V = { pv: '#pv_val#', grid: '#grid_val#', batt: '#batt_val#', soc: '#soc_val#', house: '#house_val#', inj: '#injection_val#',
-				hoy: '#hoy_limit_val#', chg: '#charge_limit_val#', inv: '#inv_limit_val#', dec: '#decision_val#', sim: '#sim_info_val#', prio: '#tesla_priority_info_val#', tgt: '#batt_target_info_val#', act: '#active_info_val#', thr: '#threshold_info_val#', rsv: '#reserve_info_val#', rauto: '#reserve_auto_info_val#', rtxt: '#reserve_text_val#', plim: '#preview_limits_val#' }
+				hoy: '#hoy_limit_val#', chg: '#charge_limit_val#', inv: '#inv_limit_val#', dec: '#decision_val#', sim: '#sim_info_val#', prio: '#tesla_priority_info_val#', tgt: '#batt_target_info_val#', act: '#active_info_val#', thr: '#threshold_info_val#', rsv: '#reserve_info_val#', rauto: '#reserve_auto_info_val#', rtxt: '#reserve_text_val#', plim: '#preview_limits_val#',
+				chl: '#charge_level_val#', che: '#charge_level_eff_val#', chw: '#charge_level_why_val#' }
 			var consumers = #consumers#
 			var el = function (id) { return document.getElementById(id + '-' + uid) }
 			var num = function (v) { var n = parseFloat(v); return isNaN(n) ? 0 : n }
@@ -136,6 +141,15 @@
 				el('lim').textContent = 'Hoymiles ' + fmt(V.hoy) + ' · charge ' + fmt(V.chg)
 				el('lim2').textContent = 'onduleur ' + fmt(V.inv)
 				el('dec').textContent = V.dec
+				// curseur de charge : cran choisi (sel) et cran appliqué (eff) ; le plugin ne descend jamais sous le choix
+				var lv = { low: 0, medium: 1, high: 2 }
+				var chc = (lv[V.chl] !== undefined) ? V.chl : 'high'
+				var che = (lv[V.che] !== undefined) ? V.che : chc
+				var keys = ['low', 'medium', 'high']
+				keys.forEach(function (k) { el('chg-' + k).setAttribute('class', 'cl' + (k === chc ? ' sel' : '') + (k === che ? ' eff' : '')) })
+				el('chga').textContent = (lv[che] > lv[chc]) ? 'auto ↑' : ''
+				el('chgt').textContent = String(V.chw || '')
+				el('chw').textContent = (String(V.chw || '') !== '') ? 'Charge batterie : ' + V.chw : ''
 				setFlow('fpv', V.pv, false)
 				setFlow('fgrid', V.grid, false)     // soutirage (positif) : du réseau vers la maison ; injection : sens inverse
 				setFlow('fbat', V.batt, false)      // charge : du centre vers la batterie
@@ -173,6 +187,7 @@
 			bind('#house_id#', 'house'); bind('#injection_id#', 'inj'); bind('#hoy_limit_id#', 'hoy'); bind('#inv_limit_id#', 'inv'); bind('#charge_limit_id#', 'chg')
 			bind('#active_info_id#', 'act'); bind('#threshold_info_id#', 'thr'); bind('#reserve_info_id#', 'rsv'); bind('#reserve_auto_info_id#', 'rauto'); bind('#reserve_text_id#', 'rtxt'); bind('#decision_id#', 'dec'); bind('#sim_info_id#', 'sim'); bind('#tesla_priority_info_id#', 'prio'); bind('#batt_target_info_id#', 'tgt')
 			bind('#preview_limits_id#', 'plim')
+			bind('#charge_level_id#', 'chl'); bind('#charge_level_eff_id#', 'che'); bind('#charge_level_why_id#', 'chw')
 			consumers.forEach(function (c, i) {
 				hook(c.power_id, function (o) { consumers[i].power = num(val(o)); schedule() })
 				hook(c.piloted_id, function (o) { consumers[i].piloted = (String(val(o)) !== '0') ? 1 : 0; schedule() })
@@ -182,6 +197,7 @@
 			var act = function (id, cmdId) { el(id).onclick = function () { jeedom.cmd.execute({ id: cmdId }) } }
 			act('bpt', '#prio_tesla_id#'); act('bpb', '#prio_battery_id#'); act('b95', '#target_95_id#'); act('b100', '#target_100_id#')
 			act('bson', '#sim_on_id#'); act('bsoff', '#sim_off_id#')
+			act('chg-low', '#charge_low_id#'); act('chg-medium', '#charge_medium_id#'); act('chg-high', '#charge_high_id#')
 			el('rauto').onclick = function () { jeedom.cmd.execute({ id: (String(V.rauto) !== '0') ? '#reserve_auto_off_id#' : '#reserve_auto_on_id#' }) }
 			el('thr').oninput = function () { V.thr = this.value; el('thrv').textContent = Math.round(num(this.value)) + ' %' }
 			el('rsv').oninput = function () { V.rsv = this.value; el('rsvv').textContent = Math.round(num(this.value)) + ' %' }

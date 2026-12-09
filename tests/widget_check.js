@@ -16,6 +16,10 @@ function scriptOf (version) {
 	return m ? m[1] : ''
 }
 
+function jsStr (v) {
+	return JSON.stringify(String(v)).slice(1, -1).replace(/'/g, '\\u0027').replace(/</g, '\\u003C').replace(/>/g, '\\u003E').replace(/&/g, '\\u0026')
+}
+
 // Exécute le script du widget dans un faux DOM et renvoie les éléments créés.
 function run (code, vals, consumers) {
 	const els = {}
@@ -28,7 +32,8 @@ function run (code, vals, consumers) {
 	}
 	const src = code.replace(/#consumers#/g, JSON.stringify(consumers)).replace(/#([a-z0-9_]+)#/g, (all, k) => {
 		if (k === 'uid') { return 'u1' }
-		if (Object.prototype.hasOwnProperty.call(vals, k)) { return vals[k] }
+		// les valeurs _val passent par jsStr() côté PHP : json_encode avec JSON_HEX_APOS/QUOT/TAG/AMP, sans les guillemets
+		if (Object.prototype.hasOwnProperty.call(vals, k)) { return jsStr(vals[k]) }
 		return /_id$/.test(k) ? '0' : ''
 	})
 	const document = { getElementById: el, activeElement: null }
@@ -70,6 +75,17 @@ for (const version of ['dashboard', 'mobile']) {
 	check(version + ' : limites affichées interrupteur rouge', (d['plim-u1'] || none).textContent.indexOf('Si piloté : Hoymiles → 3200 W') === 0 && (d['plim-u1'] || none).style.display !== 'none')
 	d = run(code, Object.assign({}, base, { preview_limits_val: 'Hoymiles inchangé' }), [])
 	check(version + ' : limites masquées quand le pilotage agit', d['plim-u1'] !== undefined && d['plim-u1'].style.display === 'none')
+
+	// curseur de charge de la batterie
+	const html = fs.readFileSync(path.join(__dirname, '..', 'core', 'template', version, 'energyManager.html'), 'utf8')
+	check(version + ' : W1 plus de « 16 kWh »', html.indexOf('16 kWh') === -1)
+	const cls = (e) => (e && e.getAttribute('class')) || ''
+	d = run(code, Object.assign({}, base, { charge_level_val: 'low', charge_level_eff_val: 'low', charge_level_why_val: 'faible (1000 W) : choix de l\'utilisateur' }), [])
+	check(version + ' : W2 choix = appliqué', / sel/.test(cls(d['chg-low-u1'])) && / eff/.test(cls(d['chg-low-u1'])) && !/ eff/.test(cls(d['chg-high-u1'])) && (d['chga-u1'] || {}).textContent === '')
+	d = run(code, Object.assign({}, base, { charge_level_val: 'low', charge_level_eff_val: 'high', charge_level_why_val: 'auto ↑ à fond : faible insuffisante : 51 % prévus à 19h00 < 55 %' }), [])
+	check(version + ' : W3 monté par le plugin', / sel/.test(cls(d['chg-low-u1'])) && / eff/.test(cls(d['chg-high-u1'])) && ((d['chga-u1'] || {}).textContent || '').indexOf('auto ↑') !== -1)
+	check(version + ' : W4 raison affichée', ((d['chw-u1'] || {}).textContent || '') === 'Charge batterie : auto ↑ à fond : faible insuffisante : 51 % prévus à 19h00 < 55 %')
+	check(version + ' : W5 raison en texte, pas en HTML', d['chw-u1'] !== undefined && d['chw-u1'].innerHTML === '')
 }
 check('dashboard et mobile identiques', scriptOf('dashboard').replace(/\s+/g, ' ') === scriptOf('mobile').replace(/\s+/g, ' '))
 
