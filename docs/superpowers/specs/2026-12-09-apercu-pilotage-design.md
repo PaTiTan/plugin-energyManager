@@ -9,9 +9,9 @@ Le but est d'observer le plugin toute une journée dans les conditions réelles,
 ## Objectifs
 
 - Un encadré « Si piloté » dans la case de chaque équipement qui **n'est pas réellement commandé**, mis à jour à chaque cycle du démon.
-- Cela couvre les deux voyants :
-  - **interrupteur général rouge** : aperçu dans toutes les cases, plus les limites (Hoymiles, charge batterie, onduleur Victron) ;
-  - **voyant d'un équipement rouge**, avec le reste piloté pour de vrai : aperçu dans la case de cet équipement.
+- Cela couvre les deux voyants, chacun répondant à « que se passerait-il si je basculais **ce** voyant au vert ? » :
+  - **interrupteur général rouge** : aperçu dans les cases **vertes** et sur les limites (Hoymiles, charge batterie, onduleur Victron), avec seulement les équipements verts, puisque ce sont les seuls que le plugin pilotera réellement ;
+  - **voyant d'un équipement rouge** : aperçu dans sa case, avec les équipements verts **plus lui seul**. Les autres équipements rouges ne comptent pas.
 - L'aperçu dit ce que le vrai pilotage ferait **avec ses délais** (stabilisation de 30 s, 30 s de soutirage avant délestage, un démarrage par cycle, surplus écrêté par la limite Hoymiles…).
 - Les ordres que le plugin **ne donnerait pas** sont expliqués aussi (« resterait éteint : pièce à 21 °C ≥ 20 °C »). Ce sont souvent eux qu'on veut corriger.
 - Une ligne de journal à chaque changement d'avis, pour relire la journée le soir.
@@ -53,16 +53,21 @@ Une case affiche l'encadré quand son équipement **n'est pas réellement comman
 
 *Mon choix : le mode simulation est traité comme l'interrupteur rouge, puisque rien n'est commandé. L'utilisateur y verra l'aperçu partout au lieu de devoir lire le journal.*
 
-Le calcul fantôme tourne à chaque cycle dès qu'au moins une case est concernée. Sinon, il ne tourne pas, ses commandes sont vidées et sa mémoire est remise à zéro.
+Il y a deux sortes de calculs fantômes, chacun répondant à « que se passerait-il si je basculais ce voyant au vert ? » :
+
+- **Passe de base** : équipements **verts seulement**, interrupteur supposé vert. Calculée quand l'interrupteur est rouge ou la simulation active. Elle alimente les cases vertes et l'aperçu des limites.
+- **Une passe par équipement rouge** : équipements verts **plus cet équipement seul**, interrupteur supposé vert. Calculée dès que son voyant est rouge, quelle que soit la position de l'interrupteur. Elle n'alimente que la case de cet équipement. Les autres rouges sont absents, car le plugin ne les pilotera pas (décision de l'utilisateur).
+
+Nombre de passes par cycle : 1 + nombre d'équipements rouges au plus. Le moteur est pur et rapide, et le parc compte une dizaine d'équipements. Une passe qui n'est plus nécessaire ne tourne plus ; ses commandes sont vidées et sa mémoire est supprimée.
 
 ### Le calcul fantôme (`energyManager.class.php`)
 
-Dans `runCycle()`, y compris dans la branche « interrupteur rouge » qui aujourd'hui sort tôt :
+Dans `runCycle()`, y compris dans la branche « interrupteur rouge » qui aujourd'hui sort tôt, pour chaque passe :
 
 1. On reprend la photo `$state` déjà construite (mesures, prévisions, limites, configuration). Aucune relecture.
-2. `equips` = **tous** les équipements (`all_equips`), comme s'ils étaient pilotés.
-3. **Tesla non pilotée** : `releaseEquipment()` l'a mise sur « Non actif », que le moteur lit comme `mode = off`. Pour l'aperçu, on la traite comme `engageEquipment()` la laisserait : `tesla_mode = 'Stand-By'`, `mode = 'auto'`, `active = false`, `plug_handled = false`. L'aperçu peut ainsi dire « passerait en Solaire (voiture branchée) ». *Une Tesla mise sur « Non actif » par l'utilisateur lui-même n'est pas distinguable : le même traitement s'applique, et c'est acceptable puisqu'on demande « si je l'activais ».*
-4. **Mémoire propre** : cache `energyManager::mem_preview`, distinct de `energyManager::mem`. Pour éviter le clignotement, elle ne garde **que les minuteries qui mesurent la situation** : `inj_since`, `imp_since`, `inj_any_since`, `tesla_prev_w`, `tesla_off_since`, `ecs_edf`. Elle ne garde jamais les traces des ordres imaginaires : `last_start` et `last_hoy_write` repartent de 0 à chaque cycle, donc l'aperçu répond toujours à « si j'activais maintenant ». `hoy_hidden` est repris de la mémoire réelle quand le vrai pilotage agit (interrupteur vert **et** simulation coupée) : le surplus masqué par la vraie limite existe vraiment. Sinon il vaut 0, car en simulation il ne trace que des réductions imaginaires. `ecs_edf` est gardé : il n'a d'effet que si le ballon chauffe réellement, et il évite un va-et-vient. *Mon choix, principe à respecter ; la liste exacte des champs est à revalider si le moteur en ajoute.*
+2. `equips` = les équipements de la passe (voir ci-dessus), comme s'ils étaient pilotés.
+3. **Tesla rouge** (dans sa propre passe) : `releaseEquipment()` l'a mise sur « Non actif », que le moteur lit comme `mode = off`. Pour l'aperçu, on la traite comme `engageEquipment()` la laisserait : `tesla_mode = 'Stand-By'`, `mode = 'auto'`, `active = false`, `plug_handled = false`. L'aperçu peut ainsi dire « passerait en Solaire (voiture branchée) ». *Une Tesla mise sur « Non actif » par l'utilisateur lui-même n'est pas distinguable : le même traitement s'applique, et c'est acceptable puisqu'on demande « si je l'activais ».*
+4. **Mémoire propre à chaque passe** : caches `energyManager::mem_preview::base` et `energyManager::mem_preview::<id>`, distincts de `energyManager::mem`. Pour éviter le clignotement, elle ne garde **que les minuteries qui mesurent la situation** : `inj_since`, `imp_since`, `inj_any_since`, `tesla_prev_w`, `tesla_off_since`, `ecs_edf`. Elle ne garde jamais les traces des ordres imaginaires : `last_start` et `last_hoy_write` repartent de 0 à chaque cycle, donc l'aperçu répond toujours à « si j'activais maintenant ». `hoy_hidden` est repris de la mémoire réelle quand le vrai pilotage agit (interrupteur vert **et** simulation coupée) : le surplus masqué par la vraie limite existe vraiment. Sinon il vaut 0, car en simulation il ne trace que des réductions imaginaires. `ecs_edf` est gardé : il n'a d'effet que si le ballon chauffe réellement, et il évite un va-et-vient. *Mon choix, principe à respecter ; la liste exacte des champs est à revalider si le moteur en ajoute.*
 5. `energyManagerEngine::decide($previewState)`. Ses `actions` et `alerts` sont **ignorées** : seules `info` et la mémoire filtrée sont gardées. Pas de `ecsThermostatWatch`, `ecsAsk`, `syncTesla*`, `checkFeedback` ni `handleAlerts` pour l'aperçu.
 6. Recopie dans les commandes (voir plus bas), puis journal.
 
@@ -94,7 +99,7 @@ Les textes réutilisent les raisons déjà produites par le moteur, sans le nom 
 ### Commandes Jeedom
 
 - **Chaque équipement consommateur** : info texte `preview` (« Aperçu si piloté »), créée dans `postSave()`. Valeur lisible telle quelle dans Jeedom (scénarios, historique) : `ALLUMERAIT — surplus 1 450 W ≥ 1 000 W : …`. Mots de tête fixes : ALLUMERAIT, COUPERAIT, ATTENDRAIT, RESTERAIT ALLUMÉ, RESTERAIT ÉTEINT, TESLA, —. Valeur vide quand l'équipement est réellement commandé.
-- **Gestionnaire** : info texte `preview_limits` (« Aperçu des limites »). Elle est remplie seulement quand l'interrupteur est rouge ou la simulation active, à partir des actions `hoymiles`, `charge_limit` et `inv_limit` de l'aperçu, ainsi que de la priorité et du seuil qui seraient envoyés à teslasmartcharge. Exemple : « Hoymiles → 3 200 W (injection 900 W > budget 500 W) · charge → 0 W (priorité Tesla) · onduleur inchangé ». Sinon elle est vide.
+- **Gestionnaire** : info texte `preview_limits` (« Aperçu des limites »). Elle est remplie seulement quand l'interrupteur est rouge ou la simulation active, à partir des actions `hoymiles`, `charge_limit` et `inv_limit` de la **passe de base**, ainsi que de la priorité et du seuil qui seraient envoyés à teslasmartcharge. Exemple : « Hoymiles → 3 200 W (injection 900 W > budget 500 W) · charge → 0 W (priorité Tesla) · onduleur inchangé ». Sinon elle est vide.
 - Recopie avec `checkAndUpdateCmd` (pas d'événement si rien ne change).
 
 ### Journal
@@ -133,12 +138,13 @@ Version **0.13.0** : `info.json`, changelog, `index.md` (section « Aperçu si p
 
 - Fonction voulue telle que reformulée ; périmètre : **les deux voyants** (interrupteur général et voyant de chaque équipement).
 - Approche : calcul fantôme dans le démon.
+- L'aperçu ne compte que les équipements verts, les seuls que le plugin pilotera réellement. Un équipement rouge est montré « s'il était activé seul » (verts + lui).
+- Le reste de la conception est validé.
 
-## Mes choix (à vérifier)
+## Mes choix (validés par l'utilisateur)
 
 - Le mode simulation affiche l'aperçu comme l'interrupteur rouge.
 - Pas d'encadré sur les cases vertes réellement pilotées. L'effet d'un équipement en aperçu sur les autres n'est pas montré.
-- Plusieurs voyants rouges : l'aperçu les suppose tous activés en même temps.
 - Mémoire de l'aperçu : seulement les minuteries de situation, jamais les traces des ordres imaginaires (anti-clignotement).
 - Une Tesla en « Non actif » est vue comme en « Stand-By » dans l'aperçu.
 - Journal seulement aux changements de verdict.
