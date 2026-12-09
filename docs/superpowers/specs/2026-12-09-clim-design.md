@@ -55,7 +55,7 @@ Le type « Climatisation » remplace l'entrée réservée « tri-split (à venir
 - **Équipement global** (case à cocher) : « la puissance mesurée est celle de l'unité extérieure, commune à toutes les clims cochées ». Cochée : les clims cochées forment **un groupe** (même unité extérieure) ; leur puissance n'est comptée qu'une fois et leur mode est commun. Décochée : la clim est seule, avec sa propre puissance.
 - **Confort ++** : 0 à 10 °C, curseur, défaut 5 °C. Aussi exposé en commandes Jeedom (info + action curseur) pour le régler depuis un scénario ou le dashboard.
 - **Garde-fous**, affichés et réglables : consigne maximale en Chaud **26 °C**, minimale en Froid **20 °C**.
-- **Priorité** 1 à 3, même liste que les radiateurs, défaut **1** (les radiateurs restent à 2 par défaut).
+- **Priorité** 1 à 3 entre clims, défaut **1** (les clims passent toujours avant les radiateurs, voir plus bas).
 
 ### Mode : saison et mi-saison
 
@@ -91,11 +91,12 @@ Une clim est considérée **allumée** quand son info Mode n'est pas `off` (la p
 
 ### Priorités avec les radiateurs
 
-Clims et radiateurs sont classés ensemble par priorité (1 avant 2 avant 3 ; à priorité égale, les clims d'abord puisqu'elles sont plus efficaces). Le ballon reste toujours en premier.
+Règle de l'utilisateur : **consommer le surplus d'abord ; limiter les micro-onduleurs Hoymiles (AhoyDTU) seulement en tout dernier recours**, quand plus aucun consommateur ne peut le prendre. Les **radiateurs**, gros consommateurs à puissance connue, sont **toujours en dernier** : ils servent à ne jamais donner de puissance à EDF quand tout le reste est servi.
 
-- Un radiateur **moins prioritaire** que des clims actives ne démarre que si toutes ces clims sont à leur plafond (elles ne peuvent plus absorber).
-- Un radiateur **plus prioritaire** démarre selon la logique actuelle ; les clims ne montent qu'avec le surplus qui reste.
-- Délestage : les consommateurs les moins prioritaires d'abord (un radiateur de priorité 2 est coupé avant qu'une clim de priorité 1 ne baisse).
+Ordre de service du surplus : ballon → batterie et Tesla (règles actuelles) → **clims** → **radiateurs** → limitation Hoymiles. La priorité 1 à 3 classe les clims entre elles, et les radiateurs entre eux ; elle ne fait jamais passer un radiateur avant une clim.
+
+- Un radiateur ne démarre que si toutes les clims pilotées (voyant vert, ESP en ligne, journée démarrée) sont à leur plafond, ou s'il n'y en a aucune.
+- Délestage : les radiateurs d'abord, puis les clims (la moins prioritaire baisse en premier).
 - Un seul geste qui consomme plus par cycle : soit un radiateur démarre, soit une clim monte d'un pas, jamais les deux (sinon le même surplus serait compté deux fois). La règle existante « un démarrage par cycle, 30 s de stabilisation » s'applique aussi à la montée d'une clim.
 
 ### Interventions et sécurité
@@ -136,7 +137,7 @@ Marge clim 200 W, délai de démarrage 10 min, délai d'arrêt 30 min, intervall
 
 ### Tests
 
-Module clim : démarrage après 10 min au-dessus du talon + marge (pas avant), nuage de moins de 30 min sans arrêt, arrêt du soir (consigne d'origine puis Off), montée sur surplus, baisse sur soutirage, retour au repos au-delà de 1 000 W, plafond et garde-fous, un pas toutes les 4 min par groupe, ordre de priorité entre splits, Tesla prioritaire, radiateur moins prioritaire bloqué tant que les clims ne sont pas au plafond, mi-saison selon le commutateur, conflit de mode, ESP hors ligne, split touché, température inconnue, split déjà allumé le matin. Aperçu : nouveaux verdicts. Widget : case clim, puissance de groupe affichée une fois, commutateur en mi-saison.
+Module clim : démarrage après 10 min au-dessus du talon + marge (pas avant), nuage de moins de 30 min sans arrêt, arrêt du soir (consigne d'origine puis Off), montée sur surplus, baisse sur soutirage, retour au repos au-delà de 1 000 W, plafond et garde-fous, un pas toutes les 4 min par groupe, ordre de priorité entre splits, Tesla prioritaire, radiateur bloqué tant que les clims pilotées ne sont pas au plafond, délestage des radiateurs avant les clims, mi-saison selon le commutateur, conflit de mode, ESP hors ligne, split touché, température inconnue, split déjà allumé le matin. Aperçu : nouveaux verdicts. Widget : case clim, puissance de groupe affichée une fois, commutateur en mi-saison.
 
 ### Documentation et version
 
@@ -155,15 +156,18 @@ Version suivante après celle du curseur de batterie. Changelog, `index.md` (sec
 - **ESP hors ligne** : désactivé, non activable, utilisateur prévenu.
 - Un ordre de priorité entre consommateurs (hors ballon).
 - Ordre des travaux : conception clim, puis conception du curseur de batterie, **code du curseur de batterie en premier**.
+- **La fiabilité avant tout.**
+- **Radiateurs toujours en dernier** (après les clims) ; **limitation Hoymiles en tout dernier recours**, seulement quand aucun consommateur ne peut prendre le surplus.
+- Les choix ci-dessous sont acceptés pour le moment.
 
-## Mes choix (à vérifier)
+## Mes choix (acceptés par l'utilisateur pour le moment)
 
 - Régulation pas à pas sur le surplus mesuré, au lieu d'un apprentissage préalable.
 - Consigne de repos = pièce − 1 °C (Chaud) / + 1 °C (Froid) : la clim coupe son compresseur sans s'arrêter. *À vérifier sur la clim réelle.*
 - Décisions sur la **sonde Jeedom** (celle que l'ESP reçoit) ; la sonde de la clim est seulement affichée.
 - Délais : 10 min au-dessus du seuil pour démarrer, 30 min en dessous pour arrêter, un pas de 0,5 °C toutes les 4 min par groupe ; marge 200 W ; montée dès 200 W de surplus perdu ; retour au repos au-delà de 1 000 W de soutirage.
 - Garde-fous par défaut : 26 °C en Chaud, 20 °C en Froid. Confort ++ par défaut : 5 °C.
-- Priorité par défaut des clims : 1 ; à priorité égale, les clims avant les radiateurs.
+- Priorité par défaut des clims : 1.
 - Un split déjà allumé le matin est traité comme une intervention manuelle.
 - Au retour en ligne d'un ESP, le voyant reste rouge jusqu'à ce que l'utilisateur le réactive.
 - Conflit de mode dans le groupe : les autres splits ne sont pas allumés.
