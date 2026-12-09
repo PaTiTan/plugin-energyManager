@@ -122,6 +122,8 @@ function em_val_row($key, $label, $default, $help = '', $unit = '') {
 		<?php em_cmd_row('cmd_soc_min_fb', '{{Retour : SOC mini (réservé, pas encore utilisé)}}'); ?>
 		<?php em_val_row('soc_min', '{{SOC mini de base}}', '10', '{{Doit tenir jusqu\'au lever du soleil.}}', '%'); ?>
 		<?php em_val_row('charge_max', '{{Charge batterie maximale}}', '3680', '', 'W'); ?>
+		<?php em_val_row('charge_medium', '{{Charge batterie « moyenne »}}', '2500', '{{Niveau « moyenne » du curseur de charge du widget (« à fond » = charge maximale).}}', 'W'); ?>
+		<?php em_val_row('charge_low', '{{Charge batterie « faible »}}', '1000', '{{Niveau « faible » du curseur de charge du widget. Le plugin ne descend jamais sous le choix du curseur.}}', 'W'); ?>
 		<?php em_val_row('inv_max', '{{Puissance onduleur maximale}}', '4000', '', 'W'); ?>
 		<div class="form-group">
 			<label class="col-md-4 control-label">{{Cible de charge de la batterie}}</label>

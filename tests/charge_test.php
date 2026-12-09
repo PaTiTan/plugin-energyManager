@@ -70,6 +70,20 @@ check('E6b sinon calcul physique', abs(energyManagerEngine::ecsNeed(ecs(array('w
 $plan = energyManagerEngine::ecsForecastPlan(array_merge(ecs(), array('need_kwh' => 1.5)), energyManagerEngine::DEFAULTS, base(array('forecast_hourly' => array_fill(0, 24, 1.0))));
 check('E7 plan Solcast du ballon sur le besoin appris', abs($plan['need_kwh'] - 1.5) < 0.01);
 
+// E8-E11. Énergie du jour du ballon (cumul pendant les chauffes)
+$z = energyManagerEngine::ecsEnergyStep(array(), 1000000, '20261209', 2300, 20, 45);
+check('E8 premier relevé : rien de cumulé, départ noté', $z['kwh'] == 0 && $z['t0'] == 45 && $z['d'] === '20261209' && $z['t'] == 1000000);
+$z = energyManagerEngine::ecsEnergyStep($z, 1000060, '20261209', 2300, 20, 46);
+check('E9 60 s à 2300 W : 0,0383 kWh, départ inchangé', abs($z['kwh'] - 2300 * 60 / 3600000) < 0.0001 && $z['t0'] == 45);
+$z2 = energyManagerEngine::ecsEnergyStep($z, 1000060 + 900, '20261209', 2300, 20, 50);
+check('E10 trou de 15 min : compté 120 s au plus', abs($z2['kwh'] - $z['kwh'] - 2300 * 120 / 3600000) < 0.0001);
+$z3 = energyManagerEngine::ecsEnergyStep($z2, 1000060 + 960, '20261209', 5, 20, 50);
+check('E10b sous le seuil : rien ajouté (délestage)', $z3['kwh'] == $z2['kwh']);
+$z4 = energyManagerEngine::ecsEnergyStep($z3, 1000060 + 1020, '20261210', 2300, 20, 30);
+check('E11 nouveau jour : repart de zéro', $z4['kwh'] == 0 && $z4['t0'] == 30 && $z4['d'] === '20261210');
+$z5 = energyManagerEngine::ecsEnergyStep(array('d' => '20261209', 'kwh' => 1.0, 't0' => null, 't' => 1000000), 1000030, '20261209', 2300, 20, null);
+check('E11b sans sonde d\'eau : cumul quand même', $z5['kwh'] > 1.0 && $z5['t0'] === null);
+
 // K. Niveau de charge de la batterie
 $morning = array_fill(0, 24, 0.0); foreach (array(9, 10, 11, 12) as $h) { $morning[$h] = 4.0; } foreach (array(13, 14, 15, 16, 17, 18) as $h) { $morning[$h] = 0.3; }
 $sunny = array_fill(0, 24, 0.0); for ($h = 9; $h <= 18; $h++) { $sunny[$h] = 4.0; }
