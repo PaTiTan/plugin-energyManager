@@ -496,6 +496,9 @@ check('batterie inconnue : aucune libération de la limite', find_action($r, 'ho
 $r = energyManagerEngine::decide(base(array('soc' => 40, 'forecast_kwh' => 5, 'equips' => array(ecs(array('done_today' => true, 'water_temp' => 55))))));
 check('ballon chaud et terminé : SOC projeté 54 %', $r['info']['night_projected'] == 54);
 
+// avis par équipement (info['equips']) : utilisé par l'aperçu « si piloté »
+$v = function ($r, $id) { return isset($r['info']['equips'][$id]) ? $r['info']['equips'][$id] : array('verdict' => '?', 'text' => ''); };
+
 // 37. Prévision Solcast : plan du ballon en HC d'après-midi (besoin 200 L de 45 à 60 °C = 3,49 kWh, 2,3 kW => 91 min)
 // 37a. soleil prévu suffisant : on attend, pas d'EDF ; plan affiché avec l'heure limite (16h00 - 91 min = 14h28)
 $h = array_fill(0, 24, 0); $h[14] = 4.0; $h[15] = 4.0;
@@ -504,6 +507,7 @@ $st = array('minute' => 840, 'pv' => 100, 'batt' => 0, 'hc_afternoon' => true, '
 $r = energyManagerEngine::decide(base($st));
 check('Solcast suffisant : pas de chauffe EDF', find_action($r, 'equip', array('id' => 50, 'cmd' => 'on')) === null);
 check('Solcast suffisant : plan affiché avec heure limite', strpos($r['info']['ecs_plan'], 'EDF au plus tard à 14h28') !== false);
+check('avis : ballon attend le soleil', $v($r, 50)['verdict'] === 'keep_off' && strpos($v($r, 50)['text'], 'soleil') !== false);
 // 37b. soleil prévu insuffisant : EDF tout de suite
 $h2 = array_fill(0, 24, 0); $h2[14] = 0.5; $h2[15] = 0.5;
 $r = energyManagerEngine::decide(base(array_merge($st, array('forecast_kwh' => 1, 'forecast_low_kwh' => 1, 'forecast_hourly' => $h2))));
@@ -533,6 +537,50 @@ check('ballon lancé sur EDF : mémorisé', isset($r['mem']['ecs_edf']['50']));
 // 37h. le matin, hors HC : le plan est déjà affiché
 $r = energyManagerEngine::decide(base(array_merge($st, array('minute' => 600, 'hc_afternoon' => false))));
 check('plan affiché le matin', strpos($r['info']['ecs_plan'], 'soleil prévu') !== false);
+
+// 40. Avis par équipement (aperçu « si piloté »)
+$teslaPlug = array('id' => 90, 'type' => 'tesla', 'name' => 'Tesla', 'mode' => 'auto', 'active' => false, 'plugged' => true, 'plug_handled' => false,
+	'tesla_mode' => 'Stand-By', 'power_real' => 0, 'power_theo' => 7000, 'priority' => 1);
+// 40a. surplus suffisant : on
+$r = energyManagerEngine::decide(base(array('grid' => -1450, 'equips' => array(rad(1)))));
+check('avis : allumerait', $v($r, 1)['verdict'] === 'on' && strpos($v($r, 1)['text'], 'surplus 1450 W ≥ 700 W') !== false);
+// 40b. surplus insuffisant : wait, sans le nom
+$r = energyManagerEngine::decide(base(array('grid' => -300, 'equips' => array(rad(1)))));
+check('avis : attendrait', $v($r, 1)['verdict'] === 'wait' && strpos($v($r, 1)['text'], 'surplus 300 W < 700 W') !== false && strpos($v($r, 1)['text'], 'Radiateur 1') === false);
+// 40c. stabilisation
+$r = energyManagerEngine::decide(base(array('grid' => -1450, 'equips' => array(rad(1)), 'mem' => array('last_start' => 1000000 - 10))));
+check('avis : stabilisation', $v($r, 1)['verdict'] === 'wait' && strpos($v($r, 1)['text'], 'stabilisation') !== false);
+// 40d. un démarrage par cycle : le second attend le prochain cycle
+$r = energyManagerEngine::decide(base(array('grid' => -3000, 'equips' => array(rad(1), rad(2)))));
+check('avis : second démarrage au prochain cycle', $v($r, 1)['verdict'] === 'on' && $v($r, 2)['verdict'] === 'wait' && strpos($v($r, 2)['text'], 'prochain cycle') !== false);
+// 40e. délestage
+$r = energyManagerEngine::decide(base(array('grid' => 400, 'equips' => array(rad(1, array('is_on' => true, 'power_real' => 1000))), 'mem' => array('imp_since' => 1000000 - 60))));
+check('avis : couperait (délestage)', $v($r, 1)['verdict'] === 'off' && strpos($v($r, 1)['text'], 'délestage') !== false);
+// 40f. pièce chaude : keep_off avec la raison
+$r = energyManagerEngine::decide(base(array('grid' => -1450, 'equips' => array(rad(1, array('temp' => 23))))));
+check('avis : resterait éteint', $v($r, 1)['verdict'] === 'keep_off' && strpos($v($r, 1)['text'], '23 °C ≥ 22 °C') !== false);
+// 40g. allumé et encore utile : keep_on
+$r = energyManagerEngine::decide(base(array('grid' => 0, 'equips' => array(rad(1, array('is_on' => true, 'power_real' => 1000))))));
+check('avis : resterait allumé', $v($r, 1)['verdict'] === 'keep_on' && strpos($v($r, 1)['text'], 'pièce à 18') !== false);
+// 40h. données périmées : none pour chaque équipement
+$r = energyManagerEngine::decide(base(array('stale' => array('grid'), 'equips' => array(rad(1), ecs()))));
+check('avis : sécurité', $v($r, 1)['verdict'] === 'none' && $v($r, 50)['verdict'] === 'none' && strpos($v($r, 1)['text'], 'obsolètes') !== false);
+// 40i. Tesla branchée en Stand-By : passerait en Solaire
+$r = energyManagerEngine::decide(base(array('equips' => array($teslaPlug))));
+check('avis Tesla : passerait en Solaire', $v($r, 90)['verdict'] === 'tesla' && strpos($v($r, 90)['text'], 'Solaire') !== false);
+// 40j. Tesla en charge : onduleur à 0 W
+$r = energyManagerEngine::decide(base(array('equips' => array($teslaCharge))));
+check('avis Tesla : onduleur à 0 W', strpos($v($r, 91)['text'], 'onduleur') !== false);
+// 40k. Tesla prioritaire qui monte : le radiateur attend, la Tesla le dit
+$r = energyManagerEngine::decide(base(array('grid' => -1200, 'cfg' => array('tesla_priority' => 'tesla'), 'equips' => array($teslaSolaire, rad(1)), 'mem' => array('inj_any_since' => 1000000 - 30))));
+check('avis : radiateur retenu par la Tesla', $v($r, 1)['verdict'] === 'wait' && strpos($v($r, 1)['text'], 'priorité Tesla') !== false);
+check('avis Tesla : retient les autres', strpos($v($r, 90)['text'], 'attendent') !== false);
+// 40l. Tesla débranchée
+$r = energyManagerEngine::decide(base(array('equips' => array(array_merge($teslaPlug, array('plugged' => false))))));
+check('avis Tesla : débranchée', strpos($v($r, 90)['text'], 'débranchée') !== false && find_action($r, 'tesla_mode') === null);
+// 40m. clim réservée
+$r = energyManagerEngine::decide(base(array('equips' => array(array('id' => 70, 'type' => 'clim', 'name' => 'Clim', 'mode' => 'auto', 'is_on' => false, 'power_real' => 0, 'power_theo' => 2000, 'priority' => 2)))));
+check('avis : clim pas encore pilotée', $v($r, 70)['verdict'] === 'none');
 
 // 25. Plages d'heures creuses (texte du sélecteur)
 $slots = energyManagerEngine::parseSlots('00:50-06:50;14:20-16:20');
