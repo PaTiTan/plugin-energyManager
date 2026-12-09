@@ -61,6 +61,7 @@ check('P5 mémoire filtrée', !isset($m2['last_start']) && !isset($m2['last_hoy_
 check('P5 pas de stabilisation fantôme', $r2['info']['equips'][1]['verdict'] === 'on');
 check('P5b hoy_hidden réel seulement si le pilotage agit', energyManagerPreview::mem(array(), array('hoy_hidden' => 800), true)['hoy_hidden'] == 800
 	&& energyManagerPreview::mem(array('hoy_hidden' => 800), array('hoy_hidden' => 800), false)['hoy_hidden'] == 0);
+check('P5d minuteries du curseur gardées', energyManagerPreview::mem(array('charge_auto' => 'high', 'charge_down_since' => 5), array(), false)['charge_auto'] === 'high');
 check('P5c minuteries de situation gardées', energyManagerPreview::mem(array('imp_since' => 999970, 'last_start' => 999990), array(), false) == array('imp_since' => 999970, 'hoy_hidden' => 0.0));
 
 // P6. Tesla rouge « Non actif »

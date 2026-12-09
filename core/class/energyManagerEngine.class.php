@@ -69,6 +69,11 @@ class energyManagerEngine {
 		'evening'           => 1140,  // minute du jour (19 h) : le soir, quand la production passe sous le talon
 		'talon'             => 400,   // W - consommation de base de la maison
 		'batt_kwh'          => 16,    // kWh - capacité de la batterie
+		'charge_low'        => 1000,  // W - curseur de charge « faible »
+		'charge_medium'     => 2500,  // W - curseur de charge « moyenne » (« à fond » = charge_max)
+		'charge_choice'     => 'high', // choix de l'utilisateur : low, medium ou high (jamais de niveau inférieur appliqué)
+		'charge_margin'     => 5,     // points de SOC ajoutés à la réserve de nuit pour choisir le niveau
+		'charge_down_delay' => 1800,  // s - durée pendant laquelle un niveau inférieur doit suffire avant de redescendre
 	);
 
 	/**
@@ -90,6 +95,7 @@ class energyManagerEngine {
 		$cfg = array_merge(self::DEFAULTS, $cfgIn);
 		$mem = array_merge(array(
 			'inj_since' => 0, 'imp_since' => 0, 'inj_any_since' => 0, 'last_start' => 0, 'last_hoy_write' => 0, 'hoy_hidden' => 0, 'tesla_prev_w' => 0, 'tesla_off_since' => 0,
+			'charge_auto' => 'low', 'charge_down_since' => 0,
 		), isset($s['mem']) ? $s['mem'] : array());
 		$out = array('actions' => array(), 'alerts' => array(), 'info' => array(), 'mem' => $mem);
 		$now = (int) $s['now'];
@@ -216,8 +222,13 @@ class energyManagerEngine {
 		$waiting = array();
 
 		/* ---------- 3. Limite de charge batterie ---------- */
-		$newCharge = $cfg['charge_max'];
-		$reasonCharge = 'charge libre';
+		// niveau du curseur (faible / moyenne / à fond) : jamais sous le choix de l'utilisateur, monté si la réserve de nuit est en danger
+		$cl = self::chargeLevel($s, $cfg, $equips, $mem);
+		$mem['charge_auto'] = $cl['mem']['charge_auto'];
+		$mem['charge_down_since'] = $cl['mem']['charge_down_since'];
+		unset($cl['mem']);
+		$newCharge = $cl['watts'];
+		$reasonCharge = 'niveau de charge ' . $cl['why'];
 		// Priorité Tesla : la batterie ne se charge pas du tout, la Tesla prend toute la puissance disponible. Cela tant que la Tesla est en mode
 		// solaire (branchée) et qu'elle a de la place : si elle est pleine ou arrêtée par teslasmartcharge, la batterie reprend la charge.
 		// Priorité Batterie (sous le seuil de SOC) : la batterie se charge à pleine puissance, la Tesla ne prend que le reste.
@@ -544,6 +555,7 @@ class energyManagerEngine {
 			'decision'  => $decision,
 			'waiting'   => $waiting,
 			'equips'    => $avis,
+			'charge_level' => $cl,
 		);
 		$out['mem'] = $mem;
 		return $out;
@@ -714,6 +726,129 @@ class energyManagerEngine {
 		return ($n % 2) ? (float) $values[intdiv($n, 2)] : ((float) $values[$n / 2 - 1] + (float) $values[$n / 2]) / 2;
 	}
 
+	/** Rapport scénario pessimiste / normal de Solcast (« J+0 avec plus de nuages » / « J+0 »), borné à [0 ; 1] ; 1 s'il est inconnu. */
+	private static function cloudRatio(array $s) {
+		$normal = isset($s['forecast_kwh']) ? $s['forecast_kwh'] : null;
+		$low = isset($s['forecast_low_kwh']) ? $s['forecast_low_kwh'] : null;
+		return (is_numeric($normal) && is_numeric($low) && (float) $normal > 0) ? min(1.0, max(0.0, (float) $low / (float) $normal)) : 1.0;
+	}
+
+	/**
+	 * SOC prévu à l'heure du soir si la batterie charge au plus à $levelW, d'après la prévision Solcast horaire pessimiste.
+	 * Heure par heure (au prorata de l'heure en cours) : net = soleil - talon ; le ballon est servi d'abord (puissance théorique,
+	 * dans la limite de son besoin restant) ; la batterie prend min(net, niveau), ou fournit le manque quand le net est négatif.
+	 * @return float|null null sans prévision horaire
+	 */
+	public static function projectEvening(array $s, array $cfg, array $equips, $levelW) {
+		if (!isset($s['forecast_hourly']) || !is_array($s['forecast_hourly'])) {
+			return null;
+		}
+		$minute = isset($s['minute']) ? (int) $s['minute'] : 0;
+		$end = (int) $cfg['evening'];
+		$ratio = self::cloudRatio($s);
+		$cap = max(1.0, (float) $cfg['batt_kwh']);
+		$target = (float) $cfg['batt_target'];
+		$soc = (float) $s['soc'];
+		$ecs = array();
+		foreach ($equips as $e) {
+			if ($e['type'] !== 'ecs' || $e['mode'] !== 'auto' || !empty($e['force_edf'])) {
+				continue;
+			}
+			$wt = (isset($e['water_temp']) && is_numeric($e['water_temp'])) ? (float) $e['water_temp'] : 20.0;
+			if (!empty($e['done_today']) && $wt >= (isset($e['min_temp']) ? (float) $e['min_temp'] : 50)) {
+				continue; // déjà chaud pour la journée
+			}
+			$ecs[] = array('kw' => max(0.0, (float) $e['power_theo']) / 1000, 'need' => self::ecsNeed($e, $cfg));
+		}
+		for ($h = (int) floor($minute / 60); $h < 24 && $h * 60 < $end; $h++) {
+			$overlap = min($end, ($h + 1) * 60) - max($minute, $h * 60);
+			if ($overlap <= 0) {
+				continue;
+			}
+			$frac = $overlap / 60;
+			$v = isset($s['forecast_hourly'][$h]) ? $s['forecast_hourly'][$h] : null;
+			$net = (is_numeric($v) ? (float) $v * $ratio * $frac : 0.0) - (float) $cfg['talon'] / 1000 * $frac;
+			foreach ($ecs as $i => $b) {
+				if ($net <= 0) {
+					break;
+				}
+				$take = min($net, $b['kw'] * $frac, $b['need']);
+				$ecs[$i]['need'] -= $take;
+				$net -= $take;
+			}
+			$bat = ($net > 0) ? min($net, (float) $levelW / 1000 * $frac) : $net;
+			$soc = min($target, $soc + $bat / $cap * 100);
+		}
+		return $soc;
+	}
+
+	/**
+	 * Niveau de charge de la batterie : max(choix de l'utilisateur, niveau automatique). Le niveau automatique est le plus faible
+	 * qui atteint la réserve de nuit + marge à l'heure du soir ; il monte tout de suite et ne redescend qu'après charge_down_delay.
+	 * @return array choice, auto, level, watts, why, mem (charge_auto, charge_down_since)
+	 */
+	public static function chargeLevel(array $s, array $cfg, array $equips, array $mem) {
+		$watts = array('low' => (float) $cfg['charge_low'], 'medium' => (float) $cfg['charge_medium'], 'high' => (float) $cfg['charge_max']);
+		$order = array('low' => 0, 'medium' => 1, 'high' => 2);
+		$names = array('low' => 'faible', 'medium' => 'moyenne', 'high' => 'à fond');
+		$choice = (is_string($cfg['charge_choice']) && isset($watts[$cfg['charge_choice']])) ? $cfg['charge_choice'] : 'high';
+		$now = (int) $s['now'];
+		$minute = isset($s['minute']) ? (int) $s['minute'] : 0;
+		$goal = (float) $cfg['night_reserve'] + (float) $cfg['charge_margin'];
+		$at = ' à ' . self::hm((int) $cfg['evening']);
+
+		$needWhy = '';
+		if ($minute >= (int) $cfg['evening'] || (float) $s['soc'] >= (float) $cfg['batt_target']) {
+			$needed = 'low';
+		} elseif (!isset($s['forecast_hourly']) || !is_array($s['forecast_hourly'])) {
+			$needed = 'high';
+			$needWhy = 'pas de prévision : à fond par sécurité';
+		} else {
+			$needed = null;
+			$last = null;
+			foreach ($watts as $lv => $w) {
+				$p = self::projectEvening($s, $cfg, $equips, $w);
+				if ($p >= $goal) {
+					$needed = $lv;
+					break;
+				}
+				$last = array($lv, $p);
+			}
+			if ($needed === null) {
+				$needed = 'high';
+				$needWhy = 'aucun niveau n\'atteint ' . round($goal) . ' %' . $at . ' (' . round($last[1]) . ' % prévus à fond) : à fond';
+			} elseif ($last !== null) {
+				$needWhy = $names[$last[0]] . ' insuffisante : ' . round($last[1]) . ' % prévus' . $at . ' < ' . round($goal) . ' %';
+			}
+		}
+
+		// stabilité : on monte tout de suite, on ne redescend qu'après charge_down_delay sans interruption
+		$auto = (isset($mem['charge_auto']) && is_string($mem['charge_auto']) && isset($order[$mem['charge_auto']])) ? $mem['charge_auto'] : 'low';
+		$down = isset($mem['charge_down_since']) ? (int) $mem['charge_down_since'] : 0;
+		if ($order[$needed] >= $order[$auto]) {
+			$auto = $needed;
+			$down = 0;
+		} else {
+			if ($down === 0) {
+				$down = $now;
+			}
+			if ($now - $down >= (int) $cfg['charge_down_delay']) {
+				$auto = $needed;
+				$down = 0;
+			}
+		}
+		$level = ($order[$auto] > $order[$choice]) ? $auto : $choice;
+		if ($level === $choice) {
+			$why = $names[$choice] . ' (' . round($watts[$choice]) . ' W) : choix de l\'utilisateur';
+		} elseif ($auto !== $needed) {
+			$why = 'auto ↑ ' . $names[$level] . ' : maintenu avant de redescendre (' . $names[$order[$needed] > $order[$choice] ? $needed : $choice] . ' suffit depuis ' . round(($now - $down) / 60) . ' min)';
+		} else {
+			$why = 'auto ↑ ' . $names[$level] . ' : ' . $needWhy;
+		}
+		return array('choice' => $choice, 'auto' => $auto, 'level' => $level, 'watts' => $watts[$level], 'why' => $why,
+			'mem' => array('charge_auto' => $auto, 'charge_down_since' => $down));
+	}
+
 	/**
 	 * Plan du ballon d'après la prévision solaire horaire (Solcast).
 	 * Soleil attendu = prévision horaire de maintenant à l'échéance, ramenée au scénario pessimiste
@@ -740,10 +875,7 @@ class energyManagerEngine {
 				$sun += (float) $v * $overlap / 60;
 			}
 		}
-		$normal = isset($s['forecast_kwh']) ? $s['forecast_kwh'] : null;
-		$low = isset($s['forecast_low_kwh']) ? $s['forecast_low_kwh'] : null;
-		$ratio = (is_numeric($normal) && is_numeric($low) && (float) $normal > 0) ? min(1.0, max(0.0, (float) $low / (float) $normal)) : 1.0;
-		$sun = max(0.0, $sun * $ratio - (float) $cfg['talon'] * max(0, $end - $minute) / 60 / 1000);
+		$sun = max(0.0, $sun * self::cloudRatio($s) - (float) $cfg['talon'] * max(0, $end - $minute) / 60 / 1000);
 
 		$hcEnd = (isset($s['hc_afternoon_end']) && is_numeric($s['hc_afternoon_end'])) ? (int) $s['hc_afternoon_end'] : $end;
 		$power = max(0.001, (isset($e['power_theo']) ? (float) $e['power_theo'] : 0) / 1000);
