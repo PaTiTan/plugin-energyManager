@@ -21,9 +21,11 @@ cd /var/www/html/plugins/energyManager
 find . -name "*.php" -exec php -l {} \;
 php tests/engine_test.php
 php tests/preview_test.php
+php tests/charge_test.php
+php tests/jeedom_rules_test.php
 ```
 
-Attendu : « No syntax errors detected » pour chaque fichier, puis deux fois `Tous les tests passent.`
+Attendu : « No syntax errors detected » pour chaque fichier, puis quatre fois `Tous les tests passent.`
 Si Node est installé, `node tests/widget_check.js` vérifie aussi le script du widget (attendu : `widget OK`).
 Si une ligne est en erreur, envoyez-la : c'est le premier contrôle du code.
 

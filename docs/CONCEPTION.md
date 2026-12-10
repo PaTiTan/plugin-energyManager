@@ -47,7 +47,7 @@ core/ajax/     simulateur (moteur sur valeurs saisies)
 core/template/ widget powerFlow (dashboard + mobile)
 desktop/       page des équipements, simulateur, JS, CSS
 docs/          documentation utilisateur (fr_FR) et ce document
-tests/         php tests/engine_test.php (moteur), php tests/preview_test.php (aperçu), php tests/charge_test.php (curseur, ballon), node tests/widget_check.js (widget)
+tests/         php tests/engine_test.php (moteur), php tests/preview_test.php (aperçu), php tests/charge_test.php (curseur, ballon), php tests/jeedom_rules_test.php (règles Jeedom), node tests/widget_check.js (widget)
 ```
 
 Équipements : `manager` (un seul, porte le widget et les sélecteurs), `simple` (radiateur), `ecs`, `tesla`, `clim` (réservé).
@@ -85,4 +85,4 @@ Livré (voir le changelog) :
 - Prévisions : Solcast en place pour le ballon (0.12) ; MeteoFull réservé à la clim et aux radiateurs ; prévision J+1 non utilisée.
 - Plugin teslasmartcharge : dépôt https://github.com/PaTiTan/plugin-teslasmartcharge ; energyManager pilote `set_mode` et `set_priorite_charge` et lit `mode_actuel`. Sondes de teslasmartcharge : habitation = Puissance live EDF (soutirage positif), batterie = SOC et puissance, voiture = puissance live Tesla.
 - Format exact de la réponse « ask » du plugin Discord : à vérifier sur le Jeedom réel (un bouton « Compléter avec EDF » existe en secours).
-- Avant tout déploiement : `php -l` sur chaque fichier, `php tests/engine_test.php`, `php tests/preview_test.php`, `php tests/charge_test.php` et `node tests/widget_check.js`. La partie Jeedom (commandes, caches, démon) n'est vérifiable que sur le Jeedom réel : suivre « Vérifier l'aperçu » dans `installation.md`.
+- Avant tout déploiement : `php -l` sur chaque fichier, `php tests/engine_test.php`, `php tests/preview_test.php`, `php tests/charge_test.php`, `php tests/jeedom_rules_test.php` et `node tests/widget_check.js`. La partie Jeedom (commandes, caches, démon) n'est vérifiable que sur le Jeedom réel : suivre « Vérifier l'aperçu » dans `installation.md`.
