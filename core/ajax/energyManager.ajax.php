@@ -25,10 +25,27 @@ try {
 
 	ajax::init();
 
+	/* Équipement clim : commandes retrouvées sur l'équipement jMQTT choisi (rôle => libellé, trouvée, nom de la commande). */
+	if (init('action') == 'clim_detect') {
+		$det = energyManager::climCommandsById((int) init('eqlogic'));
+		$out = array();
+		foreach (energyManagerClim::ROLES as $role => $def) {
+			$found = isset($det['cmds'][$role]);
+			$out[$role] = array(
+				'label' => $def['label'], 'found' => $found, 'required' => $def['required'],
+				'name' => $found ? $det['cmds'][$role]->getHumanName() : '',
+			);
+		}
+		ajax::success($out);
+	}
+
 	/* Simulateur : configuration réelle du plugin (équipements, paramètres), valeurs de départ neutres. */
 	if (init('action') == 'sim_init') {
 		$equips = array();
 		foreach (energyManager::buildEquips(time(), 0, null) as $e) {
+			if ($e['type'] === 'clim') {
+				continue; // le simulateur ne gère pas les clims
+			}
 			$e['is_on'] = false;
 			$e['power_real'] = 0;
 			if ($e['type'] === 'ecs') {
