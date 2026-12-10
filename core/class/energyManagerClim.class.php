@@ -140,6 +140,7 @@ class energyManagerClim {
 	/**
 	 * Plafond de consigne atteignable.
 	 * Chaud : min(origine + confort, maxi chaud, 31) ; Froid : max(origine - confort, mini froid, 16) ; au demi-degré.
+	 * Le garde-fou est arrondi vers l'intérieur (demi-degré inférieur en Chaud, supérieur en Froid) : jamais au-delà.
 	 * @param float $origin consigne d'origine (celle de l'utilisateur)
 	 * @param string $mode 'heat' ou 'cool'
 	 * @param float $comfort écart de confort maximal accepté
@@ -148,9 +149,9 @@ class energyManagerClim {
 	 */
 	public static function ceiling($origin, $mode, $comfort, $maxHeat, $minCool) {
 		if ($mode === 'heat') {
-			$v = min(((float) $origin) + $comfort, $maxHeat, self::SETPOINT_MAX);
+			$v = min(((float) $origin) + $comfort, self::floor05($maxHeat), self::SETPOINT_MAX);
 		} else {
-			$v = max(((float) $origin) - $comfort, $minCool, self::SETPOINT_MIN);
+			$v = max(((float) $origin) - $comfort, self::ceil05($minCool), self::SETPOINT_MIN);
 		}
 		return self::round05($v);
 	}
@@ -171,6 +172,7 @@ class energyManagerClim {
 	 */
 	public static function decide(array $clims, array $ctx, array $mem) {
 		$now = (int) $ctx['now'];
+		$sim = !empty($ctx['simulation']);
 		$mem = self::normalize($mem, $now);
 		$actions = array();
 		$avis = array();
@@ -327,7 +329,7 @@ class energyManagerClim {
 			if ($gs['stopped']) {
 				continue;
 			}
-			$sp = self::currentSetpoint($c, $mem['splits'][$id], $now);
+			$sp = self::currentSetpoint($c, $mem['splits'][$id], $now, $sim);
 			if ($sp === null) {
 				continue;
 			}
@@ -353,11 +355,7 @@ class energyManagerClim {
 					}
 					$ms = $mem['splits'][$k['id']];
 					$mode = $ms['mode'];
-					$room = self::room($k['c']);
-					// Plancher : consigne de repos ; sonde inconnue → la borne de l'ESP (16 en Chaud, 31 en Froid),
-					// la baisse reste possible.
-					$floor = ($room !== null) ? self::restFor($room, $mode, $k['c'])
-						: (($mode === 'heat') ? (float) self::SETPOINT_MIN : (float) self::SETPOINT_MAX);
+					$floor = self::floorFor($k['c'], $mode);
 					if (!self::lower($floor, $k['sp'], $mode)) {
 						continue;
 					}
@@ -441,7 +439,7 @@ class energyManagerClim {
 				$default = array('verdict' => 'manual', 'text' => 'réglage manuel');
 			} elseif ($ms !== null) {
 				$mode = $ms['mode'];
-				$sp = self::currentSetpoint($c, $ms, $now);
+				$sp = self::currentSetpoint($c, $ms, $now, $sim);
 				$room = self::room($c);
 				if ($sp !== null && !self::lower($sp, $ceiling, $mode)) {
 					$st = 'ceiling';
@@ -456,7 +454,7 @@ class energyManagerClim {
 					$text .= ' ; température de la pièce inconnue ou périmée : pas de montée';
 				}
 				$default = array('verdict' => 'keep_on', 'text' => $text);
-				if ($gs['started'] && !$gs['stopped'] && self::canRise($c, $ms, $now)) {
+				if ($gs['started'] && !$gs['stopped'] && self::canRise($c, $ms, $now, $sim)) {
 					$radAllowed = false;
 				}
 			} else {
@@ -518,7 +516,7 @@ class energyManagerClim {
 				continue;
 			}
 			if ($ours) {
-				if (self::canRise($c, $mem['splits'][$id], $now)) {
+				if (self::canRise($c, $mem['splits'][$id], $now, !empty($ctx['simulation']))) {
 					return true;
 				}
 				continue;
@@ -528,6 +526,34 @@ class energyManagerClim {
 			$opposite = ($mode === 'heat') ? 'cool' : 'heat';
 			if (self::room($c) !== null && isset($c['setpoint']) && is_numeric($c['setpoint'])
 				&& !in_array($opposite, self::groupModes($clims, $ctx, $c['group']), true)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * Une clim allumée par le plugin peut-elle encore baisser ? (sans effet : utilisée par le délestage du moteur,
+	 * qui ne coupe pas le ballon tant que les clims peuvent rendre de la puissance)
+	 * Vrai si un split allumé par le plugin, en ligne et pilotable, d'un groupe non arrêté, a une consigne connue
+	 * au-dessus de son plancher (même plancher que la baisse de decide()).
+	 */
+	public static function canLower(array $clims, array $ctx, array $mem) {
+		$now = (int) $ctx['now'];
+		$sim = !empty($ctx['simulation']);
+		$mem = self::normalize($mem, $now);
+		foreach ($clims as $c) {
+			$id = (int) $c['id'];
+			if (!self::usable($c) || !self::isOurs($mem, $id)) {
+				continue;
+			}
+			$gs = self::groupState($mem, $c['group']);
+			if ($gs['stopped']) {
+				continue;
+			}
+			$ms = $mem['splits'][$id];
+			$sp = self::currentSetpoint($c, $ms, $now, $sim);
+			if ($sp !== null && self::lower(self::floorFor($c, $ms['mode']), $sp, $ms['mode'])) {
 				return true;
 			}
 		}
@@ -576,9 +602,18 @@ class energyManagerClim {
 	/** Réglage lu dans $ctx['cfg'], valeur de secours sinon. */
 	private static function cfg(array $ctx, $key) {
 		if (isset($ctx['cfg'][$key]) && is_numeric($ctx['cfg'][$key])) {
-			return (float) $ctx['cfg'][$key];
+			$v = (float) $ctx['cfg'][$key];
+		} else {
+			$v = (float) self::CFG_FALLBACK[$key];
 		}
-		return (float) self::CFG_FALLBACK[$key];
+		// réglages saisis par l'utilisateur, remis dans des bornes sûres : pas de 0,5 à 2 °C (au demi-degré), seuils et délais positifs
+		if ($key === 'clim_step') {
+			return self::bound(self::round05($v), 0.5, 2);
+		}
+		if (in_array($key, array('clim_up_w', 'clim_rest_import', 'clim_start_delay', 'clim_stop_delay', 'clim_step_interval'), true)) {
+			return max(0.0, $v);
+		}
+		return $v;
 	}
 
 	/** Le split est-il pilotable dans ce cycle ? (ESP en ligne, commandes trouvées) */
@@ -598,10 +633,14 @@ class energyManagerClim {
 
 	/**
 	 * Consigne actuelle du split : la dernière envoyée tant que l'écho de l'ESP peut manquer, la consigne lue sinon.
+	 * En simulation, rien n'est envoyé : la dernière consigne simulée fait foi tant qu'elle existe (sinon la régulation
+	 * repartirait chaque fois de la consigne physique, inchangée).
+	 * @param bool $sim mode simulation
 	 * @return float|null
 	 */
-	private static function currentSetpoint(array $c, array $ms, $now) {
-		if (isset($ms['sent'], $ms['sent_at']) && $now - (int) $ms['sent_at'] < self::ECHO_DELAY) {
+	private static function currentSetpoint(array $c, array $ms, $now, $sim = false) {
+		if (isset($ms['sent']) && is_numeric($ms['sent'])
+			&& ($sim || (isset($ms['sent_at']) && $now - (int) $ms['sent_at'] < self::ECHO_DELAY))) {
 			return (float) $ms['sent'];
 		}
 		return (isset($c['setpoint']) && is_numeric($c['setpoint'])) ? (float) $c['setpoint'] : null;
@@ -613,12 +652,24 @@ class energyManagerClim {
 	}
 
 	/** Le split allumé par le plugin peut-il encore monter ? (sonde connue, consigne sous le plafond) */
-	private static function canRise(array $c, array $ms, $now) {
+	private static function canRise(array $c, array $ms, $now, $sim = false) {
 		if (!self::usable($c) || self::room($c) === null) {
 			return false;
 		}
-		$sp = self::currentSetpoint($c, $ms, $now);
+		$sp = self::currentSetpoint($c, $ms, $now, $sim);
 		return $sp !== null && self::lower($sp, (float) $ms['ceiling'], $ms['mode']);
+	}
+
+	/**
+	 * Plancher de la baisse : consigne de repos ; sonde inconnue → la borne de l'ESP (16 en Chaud, 31 en Froid),
+	 * la baisse reste possible.
+	 */
+	private static function floorFor(array $c, $mode) {
+		$room = self::room($c);
+		if ($room !== null) {
+			return self::restFor($room, $mode, $c);
+		}
+		return ($mode === 'heat') ? (float) self::SETPOINT_MIN : (float) self::SETPOINT_MAX;
 	}
 
 	/** Plafond du split, borné à [16 ; 31]. */

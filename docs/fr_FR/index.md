@@ -80,7 +80,7 @@ Chaque voyant répond à « que se passerait-il si je le basculais au vert ? » 
 
 Une clim chauffe (ou refroidit) 3 à 4 fois plus qu'un radiateur pour le même kWh : c'est le meilleur endroit où ranger le soleil de la journée. Le plugin ne commande que le **mode** (Chaud, Froid, Off) et la **consigne**. C'est la clim (Inverter) qui choisit sa puissance : la **consigne est le robinet**. Plus elle s'écarte de la température de la pièce, plus la clim consomme.
 
-**Ordre de service du surplus** : ballon, batterie et Tesla (règles habituelles), **clims**, **radiateurs**, et enfin la limitation des micro-onduleurs Hoymiles, en tout dernier recours. La priorité 1 à 3 classe les clims entre elles, jamais un radiateur avant une clim. Un pas de consigne **ne libère rien** sur la limite Hoymiles : la batterie fait tampon (elle charge moins fort) pendant que l'Inverter réagit, ce qui prend plusieurs minutes.
+**Ordre de service du surplus** : ballon, batterie et Tesla (règles habituelles), **clims**, **radiateurs**, et enfin la limitation des micro-onduleurs Hoymiles, en tout dernier recours. La priorité 1 à 3 classe les clims entre elles, jamais un radiateur avant une clim. Un pas de consigne **ne libère rien** sur la limite Hoymiles : la batterie fait tampon (elle charge moins fort) pendant que l'Inverter réagit, ce qui prend plusieurs minutes. Au soutirage EDF, l'ordre s'inverse : les radiateurs sont délestés d'abord, puis les clims baissent leur consigne pas à pas ; le ballon n'est coupé que lorsque les clims allumées par le plugin sont revenues à leur consigne de repos.
 
 ### Équipement
 
@@ -91,7 +91,7 @@ Un équipement par split. Vous ne choisissez que **l'équipement jMQTT du split*
 | Mode Chaud / Froid / Off (actions) | `…/mode/command` (`heat`, `cool`, `off`) |
 | Consigne (curseur, 16 à 31 °C) | `…/target_temperature/command` |
 | Mode (info) | `…/mode/state` |
-| Consigne état (info) | `…/target_temperature/state` |
+| Consigne lue (info) | `…/target_temperature/state` |
 | Température pièce Jeedom (info, **sonde de décision**) | `…/room_temp_jeedom/state` |
 | Disponibilité (info) | `…/status` |
 | Température clim (info, facultative, affichée seulement) | `…/current_temperature/state` |
@@ -129,7 +129,7 @@ Une clim est « allumée » quand son info Mode n'est pas `off`. Une clim dont l
 
 - **Quelqu'un règle la clim à la main** : si le mode ou la consigne lus diffèrent de ce que le plugin a envoyé pendant plus de **2 min** (délai d'écho de l'ESP), le voyant passe au **rouge**, sans aucun ordre. Une ligne dans le journal, une notification par jour. Le soir, la clim n'est pas coupée. Un mode `heat_cool`, `dry` ou `fan_only` compte comme un réglage manuel. **En simulation, aucun ordre n'étant envoyé, un réglage manuel est seulement écrit dans le journal** (ligne `[SIMULATION]`) : le voyant ne change pas.
 - **Clim déjà allumée au démarrage du matin** : considérée comme utilisée par quelqu'un, traitée comme une intervention manuelle.
-- **ESP hors ligne** : aucun ordre, voyant au rouge, **impossible de le remettre au vert** tant que l'ESP est hors ligne. Une alerte au passage hors ligne, puis une info au retour : « vérifiez la clim : elle peut être restée allumée ; réactivez le voyant ». Le voyant reste rouge : c'est à vous de le remettre au vert.
+- **ESP hors ligne** (ou commandes du split introuvables) : aucun ordre, voyant au rouge, **impossible de le remettre au vert** tant que l'ESP est hors ligne. Le plugin garde la consigne d'origine du split. Au retour, si c'est lui qui avait allumé la clim (et hors simulation), il remet la consigne d'origine puis l'éteint, et le dit : « ESP de nouveau en ligne ; remise à sa consigne d'origine et éteinte. Réactivez le voyant pour la piloter. » Sinon, l'info est : « vérifiez la clim : elle peut être restée allumée ; réactivez le voyant ». Le voyant reste rouge : c'est à vous de le remettre au vert.
 - **Voyant mis au rouge par vous** : si le plugin a allumé le split, consigne d'origine puis Off, comme le soir.
 - **Interrupteur général au rouge, ou simulation activée en pleine journée** : une dernière fois, consigne d'origine puis Off sur les splits allumés par le plugin (sinon une clim resterait toute la nuit à une consigne de « confort ++ »). Au passage de la simulation au réel, les splits démarrés **seulement en simulation** sont redémarrés normalement.
 - **Conflit de mode** : si un split du groupe tourne dans le mode opposé (réglé à la main), les autres ne sont pas allumés et l'aperçu le dit.
@@ -140,11 +140,11 @@ Communes : Puissance, Statut, Mode, Dernière décision, Aperçu si piloté, Pil
 
 - **Confort** (info) et **Définir le confort** (curseur de 0 à 10 °C) ;
 - **Mode de mi-saison** (info), **Mi-saison Chaud** et **Mi-saison Froid** (actions) ;
-- **Consigne** (celle que le plugin vise), **Température pièce** (la sonde de décision), **Consigne d'origine**, **Plafond** (plafond du jour).
+- **Consigne** (la consigne lue sur la clim, pas celle que le plugin vise), **Température pièce** (la sonde de décision), **Consigne d'origine**, **Plafond** (plafond du jour).
 
 ### Aperçu et widget
 
-L'aperçu « si piloté » ajoute les mots **MONTERAIT** (consigne vers X °C), **BAISSERAIT** et **RÉGLÉE À LA MAIN**, en plus d'ALLUMERAIT, COUPERAIT, RESTERAIT… Exemple : « MONTERAIT : consigne 21,5 °C (plafond 23) : 600 W perdus ». La case clim du widget montre le mode, la consigne et la pièce (« Chaud 21,5 °C · pièce 19,3 °C »), le voyant et, en mi-saison, le commutateur Chaud / Froid. La puissance d'un groupe n'est affichée que sur sa première case (« unité ext. 850 W »), les autres indiquant « puissance commune ». Le simulateur ne gère pas les clims.
+L'aperçu « si piloté » ajoute les mots **MONTERAIT** (consigne vers X °C), **BAISSERAIT** et **RÉGLÉE À LA MAIN**, en plus d'ALLUMERAIT, COUPERAIT, RESTERAIT… Exemple : « MONTERAIT — consigne 21,5 °C (plafond 23) : 600 W perdus ». En simulation, l'encadré **Si piloté** d'une clim recalcule la journée comme si elle n'était pas encore allumée : il montre ALLUMERAIT ou RESTERAIT… ; les pas de régulation (montée, baisse) se lisent dans les lignes `[SIMULATION]` du journal, où le plugin part de la dernière consigne simulée. La case clim du widget montre le mode, la consigne et la pièce (« Chaud 21,5 °C · pièce 19,3 °C »), le voyant et, en mi-saison, le commutateur Chaud / Froid. La puissance d'un groupe n'est affichée que sur sa première case (« unité ext. 850 W »), les autres indiquant « puissance commune ». Le simulateur ne gère pas les clims.
 
 ## Simulateur
 

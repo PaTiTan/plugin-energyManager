@@ -613,6 +613,12 @@ check('un geste par cycle : ballon puis clim', find_action($r, 'equip', array('i
 $mi = array_merge($m, array('imp_since' => 1000000 - 60));
 $r = energyManagerEngine::decide(base(array('grid' => 400, 'season' => 'heat', 'equips' => array(rad(1, array('is_on' => true)), climEq(7, array('mode_read' => 'heat', 'setpoint' => 21))), 'mem' => $mi)));
 check('délestage : radiateur coupé, clim inchangée', find_action($r, 'equip', array('id' => 1, 'cmd' => 'off')) !== null && find_action($r, 'clim_setpoint') === null);
+// délestage : le ballon passe avant les clims, il n'est pas coupé tant qu'une clim allumée par le plugin peut baisser
+$r = energyManagerEngine::decide(base(array('grid' => 400, 'season' => 'heat', 'equips' => array(ecs(array('is_on' => true)), climEq(7, array('mode_read' => 'heat', 'setpoint' => 21))), 'mem' => $mi)));
+check('délestage : ballon gardé, la clim baisse d\'abord', find_action($r, 'equip', array('id' => 50, 'cmd' => 'off')) === null
+	&& find_action($r, 'clim_setpoint', array('id' => 7, 'value' => 20.5)) !== null);
+$r = energyManagerEngine::decide(base(array('grid' => 400, 'season' => 'heat', 'equips' => array(ecs(array('is_on' => true)), climEq(7, array('mode_read' => 'heat', 'setpoint' => 18.5))), 'mem' => $mi)));
+check('délestage : clim au repos, le ballon est coupé', find_action($r, 'equip', array('id' => 50, 'cmd' => 'off')) !== null);
 // la clim compte comme consommateur pour le curseur de charge
 $r = energyManagerEngine::decide(base(array('grid' => -500, 'season' => 'heat', 'cfg' => array('charge_choice' => 'low'), 'equips' => array(climEq(7, array('mode_read' => 'heat', 'setpoint' => 20))), 'mem' => $m)));
 check('curseur : une clim sous son plafond est un consommateur', strpos($r['info']['charge_level']['why'], 'aucun autre consommateur') === false);

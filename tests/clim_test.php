@@ -47,6 +47,8 @@ check('plafond Chaud 18 + 5 = 23', energyManagerClim::ceiling(18, 'heat', 5, 26,
 check('plafond Chaud borné au garde-fou 26', energyManagerClim::ceiling(24, 'heat', 5, 26, 20) == 26.0);
 check('plafond Froid 26 - 5 borné à 20 → 21', energyManagerClim::ceiling(26, 'cool', 5, 26, 20) == 21.0);
 check('plafond Froid borné au garde-fou 20', energyManagerClim::ceiling(23, 'cool', 5, 26, 20) == 20.0);
+check('plafond Chaud : garde-fou 25,8 → 25,5 (jamais au-delà)', energyManagerClim::ceiling(24, 'heat', 5, 25.8, 20) == 25.5);
+check('plafond Froid : garde-fou 20,2 → 20,5 (jamais en deçà)', energyManagerClim::ceiling(23, 'cool', 5, 26, 20.2) == 20.5);
 check('ceil05(19,3) = 19,5', energyManagerClim::ceil05(19.3) == 19.5);
 check('floor05(27,2) = 27', energyManagerClim::floor05(27.2) == 27.0);
 
@@ -184,6 +186,28 @@ $nos = $day; $nos['splits'][1]['origin'] = 21;
 $r = energyManagerClim::decide(array(clim(1, array('mode_read' => 'heat', 'setpoint' => 21, 'room_temp' => null))),
 	ctx(array('now' => 1001000, 'import' => 400, 'imp_since' => 1001000 - 30)), $nos);
 check('sonde inconnue : baisse de 0,5 possible', count($r['actions']) === 1 && find_action($r, 'clim_setpoint', array('id' => 1, 'value' => 20.5)) !== null);
+
+// simulation : la dernière consigne simulée fait foi (la consigne physique ne bouge pas)
+$r = energyManagerClim::decide(array($on), ctx(array('now' => 1001000, 'injection' => 600, 'simulation' => true)), $day);
+check('simulation : premier pas → 20', find_action($r, 'clim_setpoint', array('value' => 20.0)) !== null);
+$r1 = $r['mem'];
+$r = energyManagerClim::decide(array($on), ctx(array('now' => 1001000 + 240, 'injection' => 600, 'simulation' => true)), $r1);
+check('simulation : second pas 4 min plus tard → 20,5 (plus haut)', find_action($r, 'clim_setpoint', array('value' => 20.5)) !== null);
+$r = energyManagerClim::decide(array($on), ctx(array('now' => 1001000 + 240, 'injection' => 600)), $r1);
+check('réel : après l\'écho, la consigne lue fait foi → 20 de nouveau', find_action($r, 'clim_setpoint', array('value' => 20.0)) !== null);
+
+// réglages bornés : pas de 0,5 à 2 °C
+$cfgBase = ctx()['cfg'];
+$r = energyManagerClim::decide(array($up), ctx(array('now' => 1001000, 'injection' => 600, 'cfg' => array_merge($cfgBase, array('clim_step' => 5)))), $day);
+check('pas de 5 °C borné à 2 : 20 → 22', find_action($r, 'clim_setpoint', array('value' => 22.0)) !== null);
+$r = energyManagerClim::decide(array($up), ctx(array('now' => 1001000, 'injection' => 600, 'cfg' => array_merge($cfgBase, array('clim_step' => 0)))), $day);
+check('pas de 0 °C borné à 0,5 : 20 → 20,5', find_action($r, 'clim_setpoint', array('value' => 20.5)) !== null);
+
+// canLower : une clim allumée par le plugin au-dessus de son plancher peut encore baisser
+check('canLower : 21 au-dessus du repos 18,5', energyManagerClim::canLower(array(clim(1, array('mode_read' => 'heat', 'setpoint' => 21))), ctx(array('now' => 1001000)), $day));
+check('canLower : au repos, non', !energyManagerClim::canLower(array(clim(1, array('mode_read' => 'heat', 'setpoint' => 18.5))), ctx(array('now' => 1001000)), $day));
+check('canLower : pas allumée par le plugin, non', !energyManagerClim::canLower(array(clim(1, array('mode_read' => 'heat', 'setpoint' => 21))), ctx(array('now' => 1001000)), array()));
+check('canLower : hors ligne, non', !energyManagerClim::canLower(array(clim(1, array('mode_read' => 'heat', 'setpoint' => 21, 'online' => false))), ctx(array('now' => 1001000)), $day));
 
 /* ---------------------------------------------------------------------------------------
  * Intervention manuelle : écart entre ce qui est lu et ce qui a été envoyé (Review Focus 1)

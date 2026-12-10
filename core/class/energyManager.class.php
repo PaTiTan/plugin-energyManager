@@ -300,6 +300,7 @@ class energyManager extends eqLogic {
 			}
 			// clims : saison (Chaud / Froid / mi-saison) et modes lus de tous les splits de chaque groupe (voyant rouge compris)
 			$state['season'] = self::season();
+			$state['simulation'] = $simulation; // clims : en simulation, la dernière consigne simulée fait foi (régulation visible)
 			$state['clim_group_modes'] = self::climGroupModes($state['all_equips']);
 			$active = ((int) self::cfg('pilot_active', 1) === 1);
 			try {
@@ -489,6 +490,8 @@ class energyManager extends eqLogic {
 				$off->execCmd();
 				log::add('energyManager', 'info', $name . ' non piloté : mis à OFF.');
 			} elseif ($type === 'clim') {
+				// voyant mis au rouge par l'utilisateur : la mémoire gardée d'un passage automatique au rouge est oubliée
+				cache::set('energyManager::clim_hold::' . $_eq->getId(), '');
 				if ($sim) {
 					log::add('energyManager', 'info', '[SIMULATION] ' . $name . ' non piloté : consigne d\'origine puis Off si le plugin l\'a allumé (non envoyé).');
 					return;
@@ -766,15 +769,17 @@ class energyManager extends eqLogic {
 
 	/**
 	 * Un split : consigne d'origine puis Off.
+	 * @param array|null $_sent dernier ordre réellement exécuté (null : lu dans clim_sent)
 	 * @return bool true si le split peut être oublié (remis en état, supprimé, ou jamais réellement commandé)
 	 */
-	private static function restoreClim($_id, array $_ms, $_reason) {
+	private static function restoreClim($_id, array $_ms, $_reason, $_sent = null) {
 		$eq = eqLogic::byId($_id);
 		if (!is_object($eq)) {
 			return true; // équipement supprimé : plus rien à remettre en état
 		}
 		$name = $eq->getName();
-		$sent = self::cacheJson('energyManager::clim_sent::' . $_id);
+		// dernier ordre exécuté : celui gardé avec la mémoire du split (clim_hold) s'il est fourni, sinon clim_sent
+		$sent = is_array($_sent) ? $_sent : self::cacheJson('energyManager::clim_sent::' . $_id);
 		if (!isset($sent['t'])) {
 			// allumé seulement en simulation (aucun ordre réellement exécuté) : rien à remettre en état
 			log::add('energyManager', 'info', $name . ' : aucun ordre réellement envoyé, rien à remettre en état.');
@@ -1029,9 +1034,14 @@ class energyManager extends eqLogic {
 			throw new Exception($_eq->getName() . ' : ESP hors ligne : réactivation impossible');
 		}
 		if ((int) $_eq->getConfiguration('piloted', 1) !== 1) {
-			// seulement au passage rouge → vert : un split déjà vert garde son dernier ordre (remise en état du soir)
+			// seulement au passage rouge → vert : un split déjà vert garde son dernier ordre (remise en état du soir).
+			// Mémoire gardée d'un passage automatique au rouge pas encore traitée : remise en état d'abord (hors simulation),
+			// sinon le split allumé par le plugin serait vu « déjà allumé » et repasserait au rouge.
+			self::climHoldRestore($_eq, ((int) self::cfg('simulation', 1) === 1));
+			cache::set('energyManager::clim_hold::' . $_eq->getId(), '');
 			self::climForget($_eq->getId());
-			cache::set('energyManager::clim_manual::' . $_eq->getId(), '');
+			cache::set('energyManager::clim_manual::real::' . $_eq->getId(), '');
+			cache::set('energyManager::clim_manual::sim::' . $_eq->getId(), '');
 		}
 	}
 
@@ -1149,7 +1159,15 @@ class energyManager extends eqLogic {
 			if (!is_object($eq)) {
 				continue;
 			}
-			if (!self::climMissingWatch($eq, $e, $_now) || !self::climOnlineWatch($eq, $e, $_now) || !$e['piloted']) {
+			if (!self::climMissingWatch($eq, $e, $_now) || !self::climOnlineWatch($eq, $e, $_now, $_simulation)) {
+				continue;
+			}
+			if (!$e['piloted']) {
+				// split rouge de nouveau joignable (commandes retrouvées, ou nouvel essai après un échec) : remise en état
+				// d'une mémoire gardée lors d'un passage automatique au rouge
+				if (self::climHoldRestore($eq, $_simulation)) {
+					self::notify('info', $eq->getName() . ' : split de nouveau joignable ; remise à sa consigne d\'origine et éteinte. Réactivez le voyant pour la piloter.');
+				}
 				continue;
 			}
 			$why = isset($manual[(int) $e['id']]) ? $manual[(int) $e['id']] : null;
@@ -1170,12 +1188,78 @@ class energyManager extends eqLogic {
 	/**
 	 * Voyant de la clim mis au rouge par le plugin, sans aucun ordre. Le dernier ordre mémorisé est oublié :
 	 * sinon, au retour au vert, l'écart avec ce vieil ordre ferait aussitôt repasser le voyant au rouge.
+	 * @param bool $_hold passage automatique pour ESP hors ligne ou commandes manquantes : la mémoire du split (consigne
+	 *                    d'origine...) et son dernier ordre sont gardés dans clim_hold avant que le moteur ne l'oublie, pour
+	 *                    le remettre en état au retour ; réglage manuel : rien n'est gardé
 	 */
-	private static function climRed($_eq) {
+	private static function climRed($_eq, $_hold = false) {
+		if ($_hold) {
+			self::climHoldSave($_eq->getId());
+		} else {
+			cache::set('energyManager::clim_hold::' . $_eq->getId(), '');
+		}
 		$_eq->setConfiguration('piloted', 0);
 		$_eq->save(true);
 		$_eq->checkAndUpdateCmd('piloted_info', 0);
 		self::climForget($_eq->getId());
+	}
+
+	/**
+	 * Garde la mémoire d'un split allumé par le plugin (origine, mode) et son dernier ordre réellement exécuté
+	 * (clim_sent) dans energyManager::clim_hold::<id>. Rien à garder : la clé est vidée.
+	 */
+	private static function climHoldSave($_id) {
+		$k = 'energyManager::clim_hold::' . $_id;
+		$mem = self::cacheJson('energyManager::mem');
+		$ms = (isset($mem['clim']['splits'][$_id]) && is_array($mem['clim']['splits'][$_id])) ? $mem['clim']['splits'][$_id] : null;
+		if ($ms === null || empty($ms['on_by_us'])) {
+			cache::set($k, '');
+			return;
+		}
+		$hold = array(
+			'ms' => array(
+				'origin' => isset($ms['origin']) ? $ms['origin'] : null,
+				'mode' => isset($ms['mode']) ? $ms['mode'] : null,
+				'on_by_us' => 1,
+			),
+			'sent' => self::cacheJson('energyManager::clim_sent::' . $_id),
+		);
+		cache::set($k, json_encode($hold));
+	}
+
+	/**
+	 * Remise en état d'un split gardé dans clim_hold (voyant rouge, ESP en ligne, commandes présentes) :
+	 * si le plugin l'avait allumé avec un ordre réellement exécuté et hors simulation, consigne d'origine puis Off.
+	 * La clé est vidée après une remise en état réussie, ou quand il n'y a rien à remettre en état (en simulation :
+	 * journal seulement). Après un échec elle est gardée (nouvel essai au cycle suivant). Ne lève jamais d'exception.
+	 * @return bool true si la consigne d'origine et l'Off ont été envoyés
+	 */
+	private static function climHoldRestore($_eq, $_simulation) {
+		$k = 'energyManager::clim_hold::' . $_eq->getId();
+		try {
+			$hold = self::cacheJson($k);
+			if (count($hold) === 0) {
+				return false;
+			}
+			$ms = (isset($hold['ms']) && is_array($hold['ms'])) ? $hold['ms'] : array();
+			$sent = (isset($hold['sent']) && is_array($hold['sent'])) ? $hold['sent'] : array();
+			if (empty($ms['on_by_us']) || !isset($sent['t'])) {
+				cache::set($k, ''); // pas allumé par le plugin, ou jamais réellement commandé : rien à remettre en état
+				return false;
+			}
+			if ($_simulation) {
+				log::add('energyManager', 'info', '[SIMULATION] ' . $_eq->getName() . ' : de nouveau joignable : consigne d\'origine puis Off (non envoyé).');
+				cache::set($k, '');
+				return false;
+			}
+			if (self::restoreClim((int) $_eq->getId(), $ms, 'de nouveau joignable : consigne d\'origine puis Off', $sent)) {
+				cache::set($k, '');
+				return true;
+			}
+		} catch (Throwable $e) {
+			log::add('energyManager', 'error', 'Remise en état de ' . $_eq->getName() . ' : ' . $e->getMessage() . ' (' . basename($e->getFile()) . ':' . $e->getLine() . ')');
+		}
+		return false;
 	}
 
 	/** Oublie le dernier ordre envoyé au split et la minuterie d'écart. */
@@ -1200,7 +1284,7 @@ class energyManager extends eqLogic {
 			return false;
 		}
 		$list = implode(', ', is_array($_e['missing']) ? $_e['missing'] : array());
-		self::climRed($_eq);
+		self::climRed($_eq, true);
 		if ((string) cache::byKey($k)->getValue('') !== $list) {
 			cache::set($k, $list);
 			self::notify('critical', $_eq->getName() . ' : commandes du split introuvables (' . $list . ') : voyant mis au rouge, la clim n\'est plus pilotée.');
@@ -1211,20 +1295,26 @@ class energyManager extends eqLogic {
 	/**
 	 * ESP hors ligne : un split vert passe au rouge (même en simulation : aucun ordre en jeu), alerte au passage hors ligne ;
 	 * au retour en ligne, un avis (une fois) : le voyant reste rouge, c'est l'utilisateur qui le remet au vert.
+	 * Au retour en ligne, un split que le plugin avait allumé (mémoire gardée dans clim_hold) est d'abord remis à sa
+	 * consigne d'origine puis éteint (hors simulation) : il ne reste pas en confort toute la nuit.
 	 * @return bool true si l'ESP est en ligne
 	 */
-	private static function climOnlineWatch($_eq, array $_e, $_now) {
+	private static function climOnlineWatch($_eq, array $_e, $_now, $_simulation = false) {
 		$k = 'energyManager::clim_offline::' . $_e['id'];
 		$was = ((int) cache::byKey($k)->getValue(0) === 1);
 		if (!empty($_e['online'])) {
 			if ($was) {
 				cache::set($k, 0);
-				self::notify('info', $_eq->getName() . ' : ESP de nouveau en ligne : vérifiez la clim : elle peut être restée allumée ; réactivez le voyant');
+				if (self::climHoldRestore($_eq, $_simulation)) {
+					self::notify('info', $_eq->getName() . ' : ESP de nouveau en ligne ; remise à sa consigne d\'origine et éteinte. Réactivez le voyant pour la piloter.');
+				} else {
+					self::notify('info', $_eq->getName() . ' : ESP de nouveau en ligne : vérifiez la clim : elle peut être restée allumée ; réactivez le voyant');
+				}
 			}
 			return true;
 		}
 		if ($_e['piloted']) {
-			self::climRed($_eq);
+			self::climRed($_eq, true);
 			cache::set($k, 1);
 			self::sendAlert('clim_offline_' . $_e['id'], 'critical', $_eq->getName() . ' : ESP hors ligne : voyant mis au rouge, aucun ordre envoyé.', $_now);
 		}
@@ -1263,7 +1353,8 @@ class energyManager extends eqLogic {
 		if (!$_simulation) {
 			self::climRed($_eq);
 		}
-		$k = 'energyManager::clim_manual::' . $_eq->getId();
+		// clé du jour distincte en simulation et en réel : un avis simulé n'empêche pas l'avis réel du même jour
+		$k = 'energyManager::clim_manual::' . ($_simulation ? 'sim' : 'real') . '::' . $_eq->getId();
 		if ((string) cache::byKey($k)->getValue('') === date('Ymd', $_now)) {
 			return;
 		}
