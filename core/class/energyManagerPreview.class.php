@@ -30,6 +30,7 @@ class energyManagerPreview {
 	const LABELS = array(
 		'on' => 'ALLUMERAIT', 'off' => 'COUPERAIT', 'wait' => 'ATTENDRAIT',
 		'keep_on' => 'RESTERAIT ALLUMÉ', 'keep_off' => 'RESTERAIT ÉTEINT', 'tesla' => 'TESLA', 'none' => '—',
+			'up' => 'MONTERAIT', 'down' => 'BAISSERAIT', 'manual' => 'RÉGLÉE À LA MAIN',
 	);
 
 	/**
@@ -95,6 +96,17 @@ class energyManagerPreview {
 			if (array_key_exists($k, $previewMem)) {
 				$out[$k] = $previewMem[$k];
 			}
+		}
+		// Clims : on garde seulement les minuteries de situation (jour, passage au-dessus / en dessous du seuil) ;
+		// les groupes lancés et les consignes d'origine (ordres imaginaires) sont oubliés, sinon l'aperçu croirait avoir déjà agi.
+		if (isset($previewMem['clim']) && is_array($previewMem['clim'])) {
+			$clim = array();
+			foreach (array('day', 'above_since', 'below_since') as $k) {
+				if (array_key_exists($k, $previewMem['clim'])) {
+					$clim[$k] = $previewMem['clim'][$k];
+				}
+			}
+			$out['clim'] = $clim;
 		}
 		$out['hoy_hidden'] = ($realActs && isset($realMem['hoy_hidden']) && is_numeric($realMem['hoy_hidden'])) ? (float) $realMem['hoy_hidden'] : 0.0;
 		return $out;

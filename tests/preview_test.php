@@ -115,5 +115,13 @@ $l3 = energyManagerPreview::logLines($l2['last'], $avis, $names, 'Hoymiles → 3
 check('L3 changement de verdict et de limites', $l3['lines'] === array('[APERÇU] Radiateur 1 : ATTENDRAIT — surplus 300 W < 700 W', '[APERÇU] Limites : Hoymiles → 3200 W (x)'));
 check('L4 sans aperçu des limites : rien', energyManagerPreview::logLines(array(), array(), $names, '', '')['lines'] === array());
 
+// M. clims : libellés et mémoire de l'aperçu
+check('libellé MONTERAIT', energyManagerPreview::line(array('verdict' => 'up', 'text' => 'consigne 21,5 °C (plafond 23) : 600 W perdus')) === 'MONTERAIT — consigne 21,5 °C (plafond 23) : 600 W perdus');
+check('libellé BAISSERAIT', strpos(energyManagerPreview::line(array('verdict' => 'down', 'text' => 'x')), 'BAISSERAIT') === 0);
+$pm = energyManagerPreview::mem(array('clim' => array('day' => '20261210', 'above_since' => 5, 'below_since' => 0,
+	'groups' => array('g' => array('started' => 1)), 'splits' => array(7 => array('origin' => 18)))), array(), false);
+check('mémoire de l\'aperçu : minuteries clim gardées', $pm['clim']['above_since'] === 5);
+check('mémoire de l\'aperçu : ordres imaginaires oubliés', !isset($pm['clim']['groups']) && !isset($pm['clim']['splits']));
+
 echo PHP_EOL . ($fail === 0 ? 'Tous les tests passent.' : $fail . ' test(s) en échec.') . PHP_EOL;
 exit($fail === 0 ? 0 : 1);
