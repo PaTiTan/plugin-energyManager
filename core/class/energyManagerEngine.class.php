@@ -15,6 +15,8 @@
  * along with Jeedom. If not, see <http://www.gnu.org/licenses/>.
  */
 
+require_once __DIR__ . '/energyManagerClim.class.php';
+
 /**
  * Moteur de décision d'Energy Manager.
  *
@@ -74,6 +76,13 @@ class energyManagerEngine {
 		'charge_choice'     => 'high', // choix de l'utilisateur : low, medium ou high (jamais de niveau inférieur appliqué)
 		'charge_margin'     => 5,     // points de SOC ajoutés à la réserve de nuit pour choisir le niveau
 		'charge_down_delay' => 1800,  // s - durée pendant laquelle un niveau inférieur doit suffire avant de redescendre
+		'clim_margin'       => 200,   // W - production au-dessus du talon pour la journée des clims (seuil = talon + marge)
+		'clim_start_delay'  => 600,   // s - production au-dessus du seuil depuis ce délai : allumage du matin
+		'clim_stop_delay'   => 1800,  // s - production sous le seuil depuis ce délai : arrêt du soir
+		'clim_step_interval'=> 240,   // s - délai mini entre deux pas de consigne d'un même groupe
+		'clim_step'         => 0.5,   // °C - pas de consigne
+		'clim_up_w'         => 200,   // W - surplus perdu (injection + écrêté) qui fait monter la consigne d'un pas
+		'clim_rest_import'  => 1000,  // W - soutirage au-delà duquel la clim revient directement à sa consigne de repos
 	);
 
 	/**
@@ -81,7 +90,8 @@ class energyManagerEngine {
 	 *   now (timestamp), minute (minute du jour 0-1439), grid, pv, soc, batt, house,
 	 *   stale (liste de clés de mesures périmées), cfg (surcharges de DEFAULTS),
 	 *   hoy_limit (limite actuelle), charge_limit (limite actuelle),
-	 *   hc (bool, heure creuse en cours), equips (liste), mem (mémoire précédente)
+	 *   hc (bool, heure creuse en cours), equips (liste), mem (mémoire précédente),
+	 *   season ('heat'|'cool'|'off', saison des clims), clim_group_modes (groupe => modes lus de tous ses splits)
 	 * @return array actions, alerts, info, mem
 	 */
 	public static function decide(array $s) {
@@ -221,6 +231,30 @@ class energyManagerEngine {
 		$s['_potential'] = $ecsAvail;
 		$waiting = array();
 
+		// Climatisations confiées au moteur (module energyManagerClim) : contexte commun au curseur de charge et à la section 4.
+		// started, last_start et rad_shed sont complétés juste avant l'appel du module (après le ballon et le délestage).
+		$clims = array();
+		$climNames = array();
+		foreach ($equips as $e) {
+			if ($e['type'] === 'clim') {
+				$clims[] = $e;
+				$climNames[$e['id']] = isset($e['name']) ? $e['name'] : 'Clim ' . $e['id'];
+			}
+		}
+		$climMem = (isset($mem['clim']) && is_array($mem['clim'])) ? $mem['clim'] : array();
+		$climCtx = array(
+			'now' => $now, 'pv' => $pv, 'injection' => $injection, 'import' => $import,
+			'hoy_hidden' => (float) $mem['hoy_hidden'], 'imp_since' => (int) $mem['imp_since'],
+			'tesla_holds' => $teslaHolds, 'started' => false, 'last_start' => (int) $mem['last_start'], 'rad_shed' => false,
+			'season' => (isset($s['season']) && in_array($s['season'], array('heat', 'cool', 'off'), true)) ? $s['season'] : 'off',
+			'cfg' => $cfg,
+		);
+		if (isset($s['clim_group_modes']) && is_array($s['clim_group_modes'])) {
+			$climCtx['group_modes'] = $s['clim_group_modes'];
+		}
+		// Le module n'est appelé que s'il y a des clims ou une mémoire de clim (un split retiré doit être oublié).
+		$climRun = (count($clims) > 0 || count($climMem) > 0);
+
 		/* ---------- 3. Limite de charge batterie ---------- */
 		// niveau du curseur (faible / moyenne / à fond) : jamais sous le choix de l'utilisateur, monté si la réserve de nuit est en danger
 		$cl = self::chargeLevel($s, $cfg, $equips, $mem);
@@ -239,12 +273,16 @@ class energyManagerEngine {
 					continue;
 				}
 				if ($e['type'] === 'clim') {
-					continue; // pas encore pilotée
+					continue; // comptées ensemble ci-dessous, par le module des clims
 				}
 				$w = self::wants($e, $cfg, $s, $daytime, $pv);
 				if ($w['want'] && $w['source'] === 'solar') {
 					$othersWant = true;
 				}
+			}
+			// une clim qui peut encore prendre du surplus (à allumer, ou sous son plafond) est un consommateur
+			if (!$othersWant && count($clims) > 0 && energyManagerClim::wantsMore($clims, $climCtx, $climMem)) {
+				$othersWant = true;
 			}
 			if (!$othersWant) {
 				$cl['level'] = 'high';
@@ -278,6 +316,7 @@ class energyManagerEngine {
 		$started = false;
 		$startedPower = 0.0;     // puissance des consommateurs solaires démarrés dans ce cycle : elle est libérée sur la limite Hoymiles
 		$wantsPending = false;   // un consommateur voudrait démarrer mais attend
+		$radShed = false;        // un radiateur coupé par le délestage dans ce cycle : les clims ne baissent pas en même temps
 		$avis = array();         // avis par équipement (aperçu « si piloté ») : verdict + raison, sans le nom de l'équipement
 		$cands = array();
 		// ballon lancé sur EDF en HC d'après-midi : mémorisé, il y reste jusqu'au thermostat (pas de va-et-vient quand le plan se recalcule)
@@ -326,6 +365,9 @@ class energyManagerEngine {
 					$out['actions'][] = array('type' => 'equip', 'id' => $e['id'], 'cmd' => 'off',
 						'reason' => $daytime ? 'soutirage EDF de ' . round($import) . ' W : délestage' : 'plus de production solaire');
 					$avis[$e['id']] = array('verdict' => 'off', 'text' => end($out['actions'])['reason']);
+					if ($e['type'] === 'simple') {
+						$radShed = true;
+					}
 					if ($daytime) {
 						break; // un seul par cycle quand c'est du délestage
 					}
@@ -345,8 +387,48 @@ class energyManagerEngine {
 			}
 		}
 
-		// 4c. démarrage : forcés et besoins EDF autorisés d'abord, puis surplus solaire
+		// 4c. démarrage : forcés et besoins EDF autorisés d'abord, puis surplus solaire.
+		// Ordre de service : le ballon, puis les clims (module energyManagerClim), puis les radiateurs. Un seul geste qui consomme
+		// plus par cycle : un démarrage OU un pas de clim vers le haut. Les radiateurs attendent tant qu'une clim est sous son plafond.
+		$seq = array();
 		foreach ($cands as $e) {
+			if ($e['type'] === 'ecs') {
+				$seq[] = $e;
+			}
+		}
+		$seq[] = array('type' => '_clim'); // repère : passage des clims, entre le ballon et les radiateurs
+		foreach ($cands as $e) {
+			if ($e['type'] !== 'ecs') {
+				$seq[] = $e;
+			}
+		}
+		$climRes = null;
+		$radAllowed = true;
+		foreach ($seq as $e) {
+			if ($e['type'] === '_clim') {
+				if (!$climRun) {
+					continue;
+				}
+				$climCtx['started'] = $started;
+				$climCtx['last_start'] = (int) $mem['last_start'];
+				$climCtx['rad_shed'] = $radShed;
+				$climRes = energyManagerClim::decide($clims, $climCtx, $climMem);
+				foreach ($climRes['actions'] as $a) {
+					$out['actions'][] = $a;
+				}
+				foreach ($climRes['avis'] as $id => $a) {
+					$avis[$id] = $a;
+				}
+				// un pas vers le haut compte comme le démarrage du cycle, sans rien libérer sur la limite Hoymiles
+				// (pas de startedPower : la batterie fait tampon pendant que l'Inverter réagit)
+				if ($climRes['stepped_up']) {
+					$started = true;
+					$mem['last_start'] = $now;
+				}
+				$radAllowed = (bool) $climRes['rad_allowed'];
+				$mem['clim'] = $climRes['mem'];
+				continue;
+			}
 			if ($e['is_on'] || !$e['_want'] || self::alreadyOff($out['actions'], $e['id'])) {
 				continue;
 			}
@@ -358,6 +440,13 @@ class energyManagerEngine {
 			// solaire : un seul démarrage par cycle, et seulement si le surplus le justifie
 			// le ballon est prioritaire : il n'attend ni la Tesla ni la batterie (sous réserve de la réserve de nuit)
 			$isEcs = ($e['type'] === 'ecs');
+			if (!$isEcs && !$radAllowed) {
+				$wantsPending = true;
+				$txt = 'les climatisations passent d\'abord (consigne sous leur plafond)';
+				$waiting[] = $e['name'] . ' attend : ' . $txt;
+				$avis[$e['id']] = array('verdict' => 'wait', 'text' => $txt);
+				continue;
+			}
 			if ($started || ($teslaHolds && !$isEcs)) {
 				$wantsPending = true;
 				$txt = $started ? 'le prochain cycle (un démarrage à la fois)' : 'que la Tesla monte en puissance (priorité Tesla)';
@@ -508,11 +597,9 @@ class energyManagerEngine {
 			$out['actions'][] = array('type' => 'inv_limit', 'value' => round($wantInv), 'reason' => $reasonInv);
 		}
 
-		// avis de la Tesla (teslasmartcharge régule seul) et de la climatisation (pas encore pilotée)
+		// avis de la Tesla (teslasmartcharge régule seul) ; ceux des clims viennent du module (section 4)
 		foreach ($equips as $e) {
-			if ($e['type'] === 'clim') {
-				$avis[$e['id']] = array('verdict' => 'none', 'text' => 'climatisation : pas encore pilotée');
-			} elseif ($e['type'] === 'tesla') {
+			if ($e['type'] === 'tesla') {
 				$avis[$e['id']] = array('verdict' => 'tesla', 'text' => self::teslaAvis($e, $out['actions'], $cfg, $prioEff, $teslaEq, $teslaRoom, $teslaHolds));
 			}
 		}
@@ -543,7 +630,7 @@ class energyManagerEngine {
 		}
 
 		/* ---------- 7. Informations de synthèse ---------- */
-		$decision = count($out['actions']) ? self::summarize($out['actions']) : 'Aucune action (injection ' . round($injection) . ' W, soutirage ' . round($import) . ' W, SOC ' . round($soc) . ' %)';
+		$decision = count($out['actions']) ? self::summarize($out['actions'], $climNames) :'Aucune action (injection ' . round($injection) . ' W, soutirage ' . round($import) . ' W, SOC ' . round($soc) . ' %)';
 		if (count($waiting)) {
 			$decision .= ' — ' . implode(' ; ', $waiting);
 		}
@@ -581,6 +668,8 @@ class energyManagerEngine {
 			'waiting'   => $waiting,
 			'equips'    => $avis,
 			'charge_level' => $cl,
+			'clim' => ($climRes !== null) ? $climRes['state'] : array(),
+			'clim_events' => ($climRes !== null) ? $climRes['events'] : array(),
 		);
 		$out['mem'] = $mem;
 		return $out;
@@ -998,9 +1087,21 @@ class energyManagerEngine {
 		return false;
 	}
 
-	private static function summarize(array $actions) {
+	/**
+	 * Résumé des actions du cycle. Les ordres de clim portent le nom du split (leur raison ne le dit pas),
+	 * et la consigne suivie du mode (même raison) n'apparaît qu'une fois.
+	 * @param array $climNames id => nom des clims
+	 */
+	private static function summarize(array $actions, array $climNames = array()) {
 		$t = array();
 		foreach ($actions as $a) {
+			if ($a['type'] === 'clim_setpoint' || $a['type'] === 'clim_mode') {
+				$txt = (isset($climNames[$a['id']]) ? $climNames[$a['id']] : 'Clim ' . $a['id']) . ' : ' . $a['reason'];
+				if (!in_array($txt, $t, true)) {
+					$t[] = $txt;
+				}
+				continue;
+			}
 			$t[] = $a['reason'];
 		}
 		return implode(' | ', $t);
