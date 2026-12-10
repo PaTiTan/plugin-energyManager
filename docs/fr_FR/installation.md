@@ -23,9 +23,10 @@ php tests/engine_test.php
 php tests/preview_test.php
 php tests/charge_test.php
 php tests/jeedom_rules_test.php
+php tests/clim_test.php
 ```
 
-Attendu : « No syntax errors detected » pour chaque fichier, puis quatre fois `Tous les tests passent.`
+Attendu : « No syntax errors detected » pour chaque fichier, puis cinq fois `Tous les tests passent.`
 Si Node est installé, `node tests/widget_check.js` vérifie aussi le script du widget (attendu : `widget OK`).
 Si une ligne est en erreur, envoyez-la : c'est le premier contrôle du code.
 
@@ -53,6 +54,16 @@ Sur la page du plugin, bloc **Démon** : cliquez **Démarrer** et activez la ges
 - **Ballon d'eau chaude** : ON/OFF, puissance mesurée, température de l'eau, minimum 50 °C par défaut (réglable).
 - **Tesla** : les commandes de teslasmartcharge `set_mode` (Définir Mode) et `set_priorite_charge` (Définir Priorité), l'info `mode_actuel` (Mode Actuel) et la puissance de charge. energyManager devient le seul décideur du mode et de la priorité : il lit le mode que teslasmartcharge choisit lui-même (Stand-By si débranchée, cible atteinte).
 
+### Les climatisations
+
+Une clim est un équipement par split, relié à Jeedom par jMQTT (ESP32 en ESPHome, liaison CN105). Le plugin règle le mode et la consigne.
+
+1. **Ajouter** puis le type **Climatisation**.
+2. Choisissez **l'équipement jMQTT du split** (bouton de sélection). Le plugin retrouve lui-même ses commandes par leur topic.
+3. **Lisez le tableau de détection** affiché sur la page : chaque commande attendue (mode Chaud / Froid / Off, consigne, mode et consigne lus, température pièce Jeedom, disponibilité, et en option température clim et puissance) doit y être trouvée. **S'il en manque une obligatoire**, la clim n'est pas pilotable : corrigez les topics du modèle jMQTT (`…/mode/command`, `…/target_temperature/command`, `…/mode/state`, `…/target_temperature/state`, `…/room_temp_jeedom/state`, `…/status`).
+4. Réglez le **confort ++** (5 °C), les **garde-fous** (26 °C en Chaud, 20 °C en Froid) et la **priorité**. Pour un tri-split, cochez **Équipement global** sur chacun des trois splits : la puissance de l'unité extérieure sera comptée une fois.
+5. Enregistrez : le **voyant est rouge**. C'est voulu : vous le passerez au vert vous-même, après les essais ci-dessous.
+
 ## 6. Observer en simulation
 
 - Commande **Décision** du Gestionnaire : ce que le plugin ferait à chaque cycle.
@@ -63,6 +74,17 @@ Sur la page du plugin, bloc **Démon** : cliquez **Démarrer** et activez la ges
 - En simulation, chaque case affiche l'encadré **Si piloté** : ce que le plugin ferait de cet équipement, en direct (voir la documentation, « Aperçu si piloté »).
 
 Vérifiez au moins une journée complète : démarrages au bon moment, aucun ordre incohérent, aucune alerte inattendue.
+
+**Avant de passer une clim au vert en réel**, relisez avec elle une journée de journal (niveau Info) en simulation, pas à pas :
+
+1. Voyant de la clim **vert**, **simulation activée** : la case affiche l'encadré **Si piloté**. Le journal ne contient que des lignes `[SIMULATION]` et `[APERÇU]`, aucun ordre n'est envoyé.
+2. **Matin** : après 10 min avec une production au-dessus du talon + 200 W, l'aperçu annonce l'allumage (consigne d'origine, consigne de repos, mode). Sinon, lisez la raison (sonde de pièce inconnue, clim déjà allumée, ESP hors ligne, conflit de mode).
+3. **Journée** : MONTERAIT quand du surplus est perdu, BAISSERAIT au soutirage EDF, jamais plus d'un pas toutes les 4 min par groupe, jamais au-delà du plafond ni des garde-fous. Vérifiez que les radiateurs n'attendent que si une clim peut encore monter.
+4. **Soir** : après 30 min sous le seuil, consigne d'origine puis Off.
+5. Vérifiez aussi la détection d'un réglage manuel : changez la consigne sur la télécommande, le voyant doit passer au rouge au bout de 2 min (aperçu « RÉGLÉE À LA MAIN »). Débranchez l'ESP : alerte, voyant rouge, remise au vert refusée.
+6. Quand tout est cohérent, **désactivez la simulation** avec **une seule clim au vert**. Surveillez la première montée de consigne : l'Inverter met plusieurs minutes à réagir. Passez ensuite les autres au vert.
+
+Le simulateur (page du plugin) ne gère pas les clims.
 
 ## 7. Passer en réel, progressivement
 

@@ -18,6 +18,7 @@ Menu **Plugins → Énergie → Energy Manager → Configuration**.
 - **Hoymiles** : curseur de limitation (ordre et retour). Même recommandation : configurez le retour de limite d'AhoyDTU pour que la limite réellement appliquée soit connue.
 - **Températures** : deux sondes extérieures (la présence des parents est réservée pour une version future).
 - **Tarification** : plages d'heures creuses ajoutées avec le bouton **Ajouter une plage** et un sélecteur d'heure. Le reste du temps est en heures pleines. teslasmartcharge peut reprendre ces plages. Les prix du kWh sont réservés pour une version future.
+- **Climatisations** : marge au-dessus du talon (200 W), délai de démarrage du matin (10 min), délai d'arrêt du soir (30 min), délai entre deux pas de consigne (4 min), pas de consigne (0,5 °C), surplus perdu pour monter d'un pas (200 W), soutirage EDF ramenant la clim au repos (1 000 W). Les délais se saisissent en minutes.
 - **Prévisions** : ID de l'équipement du plugin Solcast (bouton de sélection). Ses commandes sont retrouvées par leur nom (« Prévision J+0 », « Prévision J+0 avec plus de nuages », « Jour 0 entre 14h et 15h »…) : ne pas les renommer. En heure creuse de l'après-midi, le ballon attend le soleil si la prévision pessimiste couvre son besoin avant l'échéance, et bascule sur EDF au plus tard à l'heure qui permet de finir ; le plan est affiché dans l'info « Plan du ballon ». Sans Solcast, une commande donnant les kWh restants du jour peut servir à la réserve de nuit.
 
 ## Équipements
@@ -29,9 +30,10 @@ Chaque consommateur géré est un équipement du plugin.
 | Consommateur simple | Radiateur piloté par un Shelly (ON/OFF), pièce avec sonde, consigne, priorité 1 à 3, capteur d'ouverture |
 | Ballon d'eau chaude | Action prioritaire de la journée : passe avant la batterie et la Tesla dès que le surplus mobilisable (injection + charge batterie + Tesla) atteint 70 % de sa puissance. Il ne passe avant la batterie que si elle gardera la **réserve de nuit** réglée par la jauge ; sinon : injection réelle ou heure creuse. En heure creuse d'après-midi, si le soleil ne suffit pas, EDF le chauffe jusqu'à ce que son thermostat coupe. Non chaud à l'heure limite (16 h) : OFF + alerte Discord. Minimum 50 °C par défaut (réglable). |
 | Tesla | Passe teslasmartcharge en mode Solaire dès que la voiture est branchée (une fois par branchement, détection automatique via le plugin Tesla), et envoie la priorité (voiture ou maison) et le seuil de batterie. Stand-By = voiture débranchée, géré par teslasmartcharge. Réglage d'**agressivité** : Petite (paliers de 500 W), Moyenne (1000 W) ou Grande (2000 W) = puissance libérée à la fois sur la limite des micro-onduleurs une fois la charge en cours (500 W seulement avant le début de la charge). |
+| Climatisation | Un équipement par split (équipement jMQTT de l'ESP32). Le plugin règle le mode et la consigne : voir la section **Climatisation** |
 | Gestionnaire | Un seul : porte le widget powerFlow et les sélecteurs |
 
-Les consommateurs simples (radiateurs, ballon) ont trois modes : **auto**, **forcé ON**, **inactif**. La Tesla n'a que deux modes côté energyManager : **Solaire** (piloté) ou **Non actif** (teslasmartcharge ne fait plus rien ; ce bouton n'arrête pas la charge en cours : pour l'arrêter proprement, passez le voyant de pilotage de la Tesla au rouge, ce qui envoie Stand-By puis Non actif).
+Les consommateurs simples (radiateurs, ballon) ont trois modes : **auto**, **forcé ON**, **inactif**. Une clim n'a pas ces modes : son voyant suffit (voir plus bas). La Tesla n'a que deux modes côté energyManager : **Solaire** (piloté) ou **Non actif** (teslasmartcharge ne fait plus rien ; ce bouton n'arrête pas la charge en cours : pour l'arrêter proprement, passez le voyant de pilotage de la Tesla au rouge, ce qui envoie Stand-By puis Non actif).
 
 ## Widget
 
@@ -71,6 +73,78 @@ Chaque voyant répond à « que se passerait-il si je le basculais au vert ? » 
 - Une Tesla passée au rouge est vue telle qu'elle serait une fois repilotée : Stand-By, puis Solaire au branchement.
 - L'aperçu n'envoie **jamais** rien (ni ordre, ni alerte, ni message à teslasmartcharge) et ne modifie pas la mémoire du vrai pilotage.
 - Chaque changement d'avis est écrit dans le journal avec le préfixe `[APERÇU]` (niveau **Info**). Les textes sont aussi dans les commandes « Aperçu si piloté » (équipements) et « Aperçu des limites » (Gestionnaire), utilisables dans un scénario.
+
+## Climatisation
+
+### Principe
+
+Une clim chauffe (ou refroidit) 3 à 4 fois plus qu'un radiateur pour le même kWh : c'est le meilleur endroit où ranger le soleil de la journée. Le plugin ne commande que le **mode** (Chaud, Froid, Off) et la **consigne**. C'est la clim (Inverter) qui choisit sa puissance : la **consigne est le robinet**. Plus elle s'écarte de la température de la pièce, plus la clim consomme.
+
+**Ordre de service du surplus** : ballon, batterie et Tesla (règles habituelles), **clims**, **radiateurs**, et enfin la limitation des micro-onduleurs Hoymiles, en tout dernier recours. La priorité 1 à 3 classe les clims entre elles, jamais un radiateur avant une clim. Un pas de consigne **ne libère rien** sur la limite Hoymiles : la batterie fait tampon (elle charge moins fort) pendant que l'Inverter réagit, ce qui prend plusieurs minutes.
+
+### Équipement
+
+Un équipement par split. Vous ne choisissez que **l'équipement jMQTT du split** ; le plugin retrouve ses commandes par leur **topic** :
+
+| Commande | Topic |
+|---|---|
+| Mode Chaud / Froid / Off (actions) | `…/mode/command` (`heat`, `cool`, `off`) |
+| Consigne (curseur, 16 à 31 °C) | `…/target_temperature/command` |
+| Mode (info) | `…/mode/state` |
+| Consigne état (info) | `…/target_temperature/state` |
+| Température pièce Jeedom (info, **sonde de décision**) | `…/room_temp_jeedom/state` |
+| Disponibilité (info) | `…/status` |
+| Température clim (info, facultative, affichée seulement) | `…/current_temperature/state` |
+| Puissance (info, facultative) | `…/input_power/state` |
+
+La page de l'équipement affiche ce qui a été trouvé. **S'il manque une commande obligatoire, la clim n'est pas pilotable** : voyant rouge, et remise au vert refusée avec la liste des manquantes.
+
+Réglages de l'équipement :
+
+- **Équipement global** (case à cocher) : la puissance mesurée est celle de l'**unité extérieure**, commune aux splits cochés. Ils forment un groupe : puissance comptée **une seule fois** (sur la première clim du groupe, 0 W sur les autres), mode commun, un seul pas de consigne à la fois. Décochée, la clim est seule avec sa propre puissance.
+- **Confort ++** : de 0 à 10 °C, 5 °C par défaut. C'est l'écart maximal que le plugin s'autorise au-dessus (Chaud) ou au-dessous (Froid) de votre consigne d'origine. Réglable aussi par la commande Confort ++ (scénario, dashboard).
+- **Garde-fous** : consigne maximale en Chaud **26 °C**, minimale en Froid **20 °C**. Aucune consigne n'est envoyée au-delà, ni hors de 16 à 31 °C.
+- **Priorité** de 1 à 3 entre clims (1 par défaut).
+
+Une **nouvelle clim est créée avec son voyant rouge** : vérifiez la détection des commandes, essayez en simulation, puis passez-la au vert vous-même.
+
+### Une journée type
+
+1. **Matin** : la production reste au moins 10 min sans interruption au-dessus du **talon + 200 W**. Pour chaque split vert, en ligne, le plugin mémorise votre **consigne d'origine**, envoie une **consigne de repos** (pièce − 1 °C en Chaud, + 1 °C en Froid : la clim coupe son compresseur sans s'arrêter), puis le mode. La consigne part d'abord pour que la clim ne démarre pas sur une ancienne consigne haute.
+2. **Journée** : régulation par pas de **0,5 °C**, au plus un pas toutes les **4 min** par groupe.
+   - **Monter** vers le plafond quand du surplus est encore perdu : injection + surplus masqué par la limite Hoymiles ≥ **200 W**. Le premier pas depuis le repos va directement à la température de la pièce arrondie au 0,5 °C supérieur + 0,5 °C, pour que la clim démarre vraiment. On monte d'abord la clim la plus prioritaire.
+   - **Baisser** vers le repos quand la maison soutire sur EDF (au-delà du seuil de délestage, après 30 s) : les radiateurs coupent d'abord, puis la clim la moins prioritaire baisse. Au-delà de **1 000 W** de soutirage, elle revient directement au repos.
+   - **Plafond du jour** = consigne d'origine + confort ++ en Chaud (par exemple 18 + 5 = 23 °C), − confort ++ en Froid, figé pour la journée et borné par les garde-fous.
+   - Rien ne monte tant que la Tesla prioritaire monte en puissance, ni tant que la température de la pièce est inconnue ou plus vieille de 30 min (une baisse reste possible).
+   - Un radiateur ne démarre que si toutes les clims pilotées sont à leur plafond. Un seul geste qui consomme plus par cycle : un radiateur démarre **ou** une clim monte, jamais les deux.
+3. **Soir** : production sous le seuil pendant **30 min** sans interruption (un nuage passe en général plus vite) : consigne d'origine remise, puis **Off**, pour chaque split que le plugin a allumé. Il ne rallume pas avant le matin suivant.
+
+Une clim est « allumée » quand son info Mode n'est pas `off`. Une clim dont le voyant est remis au vert en pleine journée suit la même séquence que le matin au cycle suivant.
+
+### Saison et mi-saison
+
+**Chaud** quand la moyenne extérieure sur 24 h est sous 15 °C, **Froid** au-dessus de 24 °C. Entre les deux (mi-saison), un commutateur **Chaud / Froid** sur la case clim du widget choisit le mode ; il est mémorisé et **partagé par tout le groupe** de l'unité extérieure (l'unité ne peut pas chauffer et refroidir à la fois). Hors mi-saison, la case montre le mode imposé par la saison. Une clim non globale a son propre commutateur.
+
+### Interventions et sécurité
+
+- **Quelqu'un règle la clim à la main** : si le mode ou la consigne lus diffèrent de ce que le plugin a envoyé pendant plus de **2 min** (délai d'écho de l'ESP), le voyant passe au **rouge**, sans aucun ordre. Une ligne dans le journal, une notification par jour. Le soir, la clim n'est pas coupée. Un mode `heat_cool`, `dry` ou `fan_only` compte comme un réglage manuel.
+- **Clim déjà allumée au démarrage du matin** : considérée comme utilisée par quelqu'un, traitée comme une intervention manuelle.
+- **ESP hors ligne** : aucun ordre, voyant au rouge, **impossible de le remettre au vert** tant que l'ESP est hors ligne. Une alerte au passage hors ligne, puis une info au retour : « vérifiez la clim : elle peut être restée allumée ; réactivez le voyant ». Le voyant reste rouge : c'est à vous de le remettre au vert.
+- **Voyant mis au rouge par vous** : si le plugin a allumé le split, consigne d'origine puis Off, comme le soir.
+- **Interrupteur général au rouge, ou simulation activée en pleine journée** : une dernière fois, consigne d'origine puis Off sur les splits allumés par le plugin (sinon une clim resterait toute la nuit à une consigne de « confort ++ »). Au passage de la simulation au réel, les splits démarrés **seulement en simulation** sont redémarrés normalement.
+- **Conflit de mode** : si un split du groupe tourne dans le mode opposé (réglé à la main), les autres ne sont pas allumés et l'aperçu le dit.
+
+### Commandes de l'équipement
+
+Communes : Puissance, Statut, Mode, Dernière décision, Aperçu si piloté, Piloté (et Piloté ON / OFF). Pas de Mode auto, Forcé ON ni Inactif. Propres à la clim :
+
+- **Confort ++** (info + curseur) ;
+- **Mi-saison** (info + actions Chaud / Froid) ;
+- **Consigne** (celle que le plugin vise), **Température pièce** (la sonde de décision), **Consigne d'origine**, **Plafond du jour**.
+
+### Aperçu et widget
+
+L'aperçu « si piloté » ajoute les mots **MONTERAIT** (consigne vers X °C), **BAISSERAIT** et **RÉGLÉE À LA MAIN**, en plus d'ALLUMERAIT, COUPERAIT, RESTERAIT… Exemple : « MONTERAIT : consigne 21,5 °C (plafond 23) : 600 W perdus ». La case clim du widget montre le mode, la consigne et la pièce (« Chaud 21,5 °C · pièce 19,3 °C »), le voyant et, en mi-saison, le commutateur Chaud / Froid. La puissance d'un groupe n'est affichée que sur sa première case (« unité ext. 850 W »), les autres indiquant « puissance commune ». Le simulateur ne gère pas les clims.
 
 ## Simulateur
 
