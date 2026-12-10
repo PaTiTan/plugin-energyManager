@@ -35,6 +35,9 @@
 		.emw-#uid# .pvb .pvt { display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden }
 		.emw-#uid# .v-on { color:#3ecf63 } .emw-#uid# .v-off { color:#d9534f } .emw-#uid# .v-wait { color:#f5a623 } .emw-#uid# .v-keep { color:#8fb0c4 } .emw-#uid# .v-tesla { color:#4a90d9 }
 		.emw-#uid# .tile .led { width:12px; height:12px; float:right }
+		.emw-#uid# .tile .clm { font-size:11px; color:#8fb0c4 }
+		.emw-#uid# .tile .mid { margin-top:3px } .emw-#uid# .tile .mid .btn { padding:0 6px }
+		.emw-#uid# .tile .mid .btn.active { background:#4ec9b0; color:#0b1620; border-color:#4ec9b0 }
 		.emw-#uid# .master { font-size:13px; margin-bottom:4px }
 		.emw-#uid# .sim { display:none; background:#d9534f; color:#fff; border-radius:4px; padding:1px 8px; font-size:11px; margin-left:6px }
 	</style>
@@ -90,7 +93,7 @@
 			var uid = '#uid#'
 			var V = { pv: '#pv_val#', grid: '#grid_val#', batt: '#batt_val#', soc: '#soc_val#', house: '#house_val#', inj: '#injection_val#',
 				hoy: '#hoy_limit_val#', chg: '#charge_limit_val#', inv: '#inv_limit_val#', dec: '#decision_val#', sim: '#sim_info_val#', prio: '#tesla_priority_info_val#', tgt: '#batt_target_info_val#', act: '#active_info_val#', thr: '#threshold_info_val#', rsv: '#reserve_info_val#', rauto: '#reserve_auto_info_val#', rtxt: '#reserve_text_val#', plim: '#preview_limits_val#',
-				chl: '#charge_level_val#', che: '#charge_level_eff_val#', chw: '#charge_level_why_val#' }
+				chl: '#charge_level_val#', che: '#charge_level_eff_val#', chw: '#charge_level_why_val#', season: '#season_val#' }
 			var consumers = #consumers#
 			var el = function (id) { return document.getElementById(id + '-' + uid) }
 			var num = function (v) { var n = parseFloat(v); return isNaN(n) ? 0 : n }
@@ -113,7 +116,28 @@
 			}
 			var pendingR = null, lastHtml = ''
 			// aperçu « si piloté » : affiché seulement là où le plugin ne commande pas réellement
-			var head = { 'ALLUMERAIT': 'on', 'COUPERAIT': 'off', 'ATTENDRAIT': 'wait', 'RESTERAIT': 'keep', 'TESLA': 'tesla' }
+			var head = { 'ALLUMERAIT': 'on', 'COUPERAIT': 'off', 'ATTENDRAIT': 'wait', 'RESTERAIT': 'keep', 'TESLA': 'tesla', 'MONTERAIT': 'on', 'BAISSERAIT': 'off', 'RÉGLÉE': 'keep' }
+			// température « 21,5 °C » (virgule, une décimale) ; vide si inconnue
+			var deg = function (v) {
+				if (v === null || v === undefined || v === '') { return '' }
+				var n = parseFloat(v)
+				return isNaN(n) ? '' : n.toFixed(1).replace('.', ',') + ' °C'
+			}
+			// case clim : puissance (celle d'un groupe global sur sa première case seulement), état, mode et consigne, pièce,
+			// commutateur Chaud/Froid en mi-saison (commun aux splits du groupe global)
+			function climBox(c, i) {
+				var cl = c.clim, line = esc(cl.mode || '')
+				if (deg(cl.setpoint) !== '') { line += (line !== '' ? ' ' : '') + deg(cl.setpoint) }
+				if (deg(cl.room) !== '') { line += (line !== '' ? ' · ' : '') + 'pièce ' + deg(cl.room) }
+				var pw = (cl.group === 'global') ? (cl.first ? 'unité ext. ' + Math.round(num(c.power)) + ' W' : 'puissance commune') : Math.round(num(c.power)) + ' W'
+				var h = '<b>' + pw + '</b>' + esc(c.status) + '<div class="clm">' + line + '</div>'
+				if (String(V.season) === 'off') {
+					h += '<div class="mid">' + ['heat', 'cool'].map(function (m) {
+						return '<a class="btn btn-xs btn-default' + (cl.mid === m ? ' active' : '') + '" data-mid="' + m + '" data-c="' + i + '" title="Mode de mi-saison">' + (m === 'heat' ? 'Chaud' : 'Froid') + '</a>'
+					}).join(' ') + '</div>'
+				}
+				return h
+			}
 			function previewBox(c, real) {
 				var t = String(c.preview || '')
 				if ((real && c.piloted) || t === '') { return '' }
@@ -174,9 +198,11 @@
 				pl.textContent = showL ? 'Si piloté : ' + V.plim : ''
 				var html = ''
 				consumers.forEach(function (c, i) {
-					html += '<div class="tile ' + (c.status === 'ON' ? 'on' : '') + (c.piloted ? '' : ' unpiloted') + '">'
+					var isClim = (c.type === 'clim' && c.clim)
+					var on = isClim ? (String(c.clim.mode || '') !== '' && c.clim.mode !== 'Arrêt') : (c.status === 'ON')
+					html += '<div class="tile ' + (on ? 'on' : '') + (c.piloted ? '' : ' unpiloted') + '">'
 						+ '<span class="led ' + (c.piloted ? 'g' : 'r') + '" data-i="' + i + '" title="Piloté par energyManager : cliquer pour changer"></span>'
-						+ esc(c.name) + '<b>' + Math.round(c.power) + ' W</b>' + esc(c.status) + previewBox(c, real) + '</div>'
+						+ esc(c.name) + (isClim ? climBox(c, i) : '<b>' + Math.round(c.power) + ' W</b>' + esc(c.status)) + previewBox(c, real) + '</div>'
 				})
 				if (html !== lastHtml) { document.getElementById('cons-' + uid).innerHTML = html; lastHtml = html }
 			}
@@ -188,11 +214,18 @@
 			bind('#active_info_id#', 'act'); bind('#threshold_info_id#', 'thr'); bind('#reserve_info_id#', 'rsv'); bind('#reserve_auto_info_id#', 'rauto'); bind('#reserve_text_id#', 'rtxt'); bind('#decision_id#', 'dec'); bind('#sim_info_id#', 'sim'); bind('#tesla_priority_info_id#', 'prio'); bind('#batt_target_info_id#', 'tgt')
 			bind('#preview_limits_id#', 'plim')
 			bind('#charge_level_id#', 'chl'); bind('#charge_level_eff_id#', 'che'); bind('#charge_level_why_id#', 'chw')
+			bind('#season_id#', 'season')
 			consumers.forEach(function (c, i) {
 				hook(c.power_id, function (o) { consumers[i].power = num(val(o)); schedule() })
 				hook(c.piloted_id, function (o) { consumers[i].piloted = (String(val(o)) !== '0') ? 1 : 0; schedule() })
 				hook(c.status_id, function (o) { consumers[i].status = val(o); schedule() })
 				hook(c.preview_id, function (o) { consumers[i].preview = String(val(o)); schedule() })
+				if (c.clim) {
+					hook(c.clim.mode_id, function (o) { consumers[i].clim.mode = String(val(o)); schedule() })
+					hook(c.clim.setpoint_id, function (o) { consumers[i].clim.setpoint = val(o); schedule() })
+					hook(c.clim.room_id, function (o) { consumers[i].clim.room = val(o); schedule() })
+					hook(c.clim.mid_id, function (o) { consumers[i].clim.mid = String(val(o)); schedule() })
+				}
 			})
 			var act = function (id, cmdId) { el(id).onclick = function () { jeedom.cmd.execute({ id: cmdId }) } }
 			act('bpt', '#prio_tesla_id#'); act('bpb', '#prio_battery_id#'); act('b95', '#target_95_id#'); act('b100', '#target_100_id#')
@@ -206,7 +239,14 @@
 			el('led').onclick = function () { jeedom.cmd.execute({ id: (String(V.act) !== '0') ? '#active_off_id#' : '#active_on_id#' }) }
 			document.getElementById('cons-' + uid).onclick = function (ev) {
 				var t = ev.target
-				if (!t || !t.getAttribute || t.getAttribute('data-i') === null) { return }
+				if (!t || !t.getAttribute) { return }
+				// commutateur de mi-saison d'une clim
+				if (t.getAttribute('data-mid') !== null) {
+					var k = consumers[parseInt(t.getAttribute('data-c'), 10)]
+					if (k && k.clim) { jeedom.cmd.execute({ id: (t.getAttribute('data-mid') === 'cool') ? k.clim.mid_cool_id : k.clim.mid_heat_id }) }
+					return
+				}
+				if (t.getAttribute('data-i') === null) { return }
 				var c = consumers[parseInt(t.getAttribute('data-i'), 10)]
 				jeedom.cmd.execute({ id: c.piloted ? c.pilot_off_id : c.pilot_on_id })
 			}

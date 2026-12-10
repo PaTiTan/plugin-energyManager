@@ -89,5 +89,19 @@ for (const version of ['dashboard', 'mobile']) {
 }
 check('dashboard et mobile identiques', scriptOf('dashboard').replace(/\s+/g, ' ') === scriptOf('mobile').replace(/\s+/g, ' '))
 
+// case clim : mode et consigne, puissance du groupe une seule fois, commutateur de mi-saison
+const climA = { eq: 7, name: 'Chambre 1', type: 'clim', piloted: 1, power: 850, status: 'Régulation', preview: '', clim: { mode: 'Chaud', setpoint: 21.5, room: 19.3, group: 'global', first: true, mid: 'heat', mid_heat_id: 91, mid_cool_id: 92 } }
+const climB = Object.assign({}, climA, { eq: 8, name: 'Chambre 2', power: 0, clim: Object.assign({}, climA.clim, { first: false }) })
+for (const v of ['dashboard', 'mobile']) {
+	const els = run(scriptOf(v), { season_val: 'off' }, [climA, climB])
+	const html = els['cons-u1'].innerHTML
+	check(v + ' : mode et consigne', html.includes('Chaud 21,5 °C · pièce 19,3 °C'))
+	check(v + ' : puissance du groupe une seule fois', html.includes('unité ext. 850 W') && html.includes('puissance commune'))
+	check(v + ' : commutateur en mi-saison', html.includes('data-mid="cool"'))
+	const els2 = run(scriptOf(v), { season_val: 'heat' }, [climA])
+	check(v + ' : pas de commutateur hors mi-saison', !els2['cons-u1'].innerHTML.includes('data-mid='))
+}
+check('aperçu : MONTERAIT et BAISSERAIT colorés', /'MONTERAIT'\s*:\s*'on'/.test(scriptOf('dashboard')) && /'BAISSERAIT'\s*:\s*'off'/.test(scriptOf('dashboard')))
+
 console.log(fail === 0 ? '\nwidget OK' : '\n' + fail + ' test(s) en échec.')
 process.exit(fail === 0 ? 0 : 1)
