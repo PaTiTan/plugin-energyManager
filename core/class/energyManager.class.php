@@ -737,6 +737,34 @@ class energyManager extends eqLogic {
 	}
 
 	/**
+	 * Passage simulation → réel : retire de mem['clim']['splits'] chaque split sans ordre réellement exécuté
+	 * (pas de clim_sent). Le moteur le voit alors non allumé dans un groupe déjà démarré et refait la séquence
+	 * du matin (consigne d'origine relue, consigne de repos, puis mode). Ne lève jamais d'exception.
+	 */
+	public static function purgeSimClims() {
+		try {
+			$mem = self::cacheJson('energyManager::mem');
+			if (!isset($mem['clim']['splits']) || !is_array($mem['clim']['splits'])) {
+				return;
+			}
+			$changed = false;
+			foreach (array_keys($mem['clim']['splits']) as $id) {
+				$sent = self::cacheJson('energyManager::clim_sent::' . $id);
+				if (!isset($sent['t'])) {
+					unset($mem['clim']['splits'][$id]);
+					$changed = true;
+				}
+			}
+			if ($changed) {
+				cache::set('energyManager::mem', json_encode((object) $mem));
+				log::add('energyManager', 'info', 'Passage en réel : clims allumées seulement en simulation oubliées, elles suivront la séquence du matin.');
+			}
+		} catch (Throwable $e) {
+			log::add('energyManager', 'error', 'Passage en réel des clims : ' . $e->getMessage() . ' (' . basename($e->getFile()) . ':' . $e->getLine() . ')');
+		}
+	}
+
+	/**
 	 * Un split : consigne d'origine puis Off.
 	 * @return bool true si le split peut être oublié (remis en état, supprimé, ou jamais réellement commandé)
 	 */
@@ -2238,6 +2266,10 @@ class energyManagerCmd extends cmd {
 					}
 					break;
 				case 'sim_off':
+					if ((int) energyManager::cfg('simulation', 1) === 1) {
+						// splits « allumés » seulement en simulation : oubliés, le moteur refera la séquence du matin
+						energyManager::purgeSimClims();
+					}
 					config::save('simulation', 0, 'energyManager');
 					$eq->checkAndUpdateCmd('sim_info', 0);
 					break;
