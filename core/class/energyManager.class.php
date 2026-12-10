@@ -801,6 +801,8 @@ class energyManager extends eqLogic {
 				return false;
 			}
 		}
+		// remis en état : rien de périmé ne doit rester (sinon purgeSimClims croirait à un ordre réel plus tard)
+		self::climForget($_id);
 		return true;
 	}
 
@@ -1143,6 +1145,11 @@ class energyManager extends eqLogic {
 				continue;
 			}
 			$why = isset($manual[(int) $e['id']]) ? $manual[(int) $e['id']] : null;
+			// juste après notre propre ordre (Off, remise en état), l'écho de l'ESP peut manquer : pas de « déjà allumée »
+			$lastT = (int) cache::byKey('energyManager::clim_last_t::' . $e['id'])->getValue(0);
+			if ($why !== null && $lastT > 0 && $_now - $lastT < energyManagerClim::ECHO_DELAY) {
+				$why = null;
+			}
 			if ($why === null && !$_simulation && self::climTouchedWatch($e, $_now)) {
 				$why = 'mode ou consigne différents du dernier ordre depuis plus de 2 min';
 			}
@@ -1204,7 +1211,7 @@ class energyManager extends eqLogic {
 		if (!empty($_e['online'])) {
 			if ($was) {
 				cache::set($k, 0);
-				self::notify('info', $_eq->getName() . ' : ESP de nouveau en ligne : réactivez le voyant');
+				self::notify('info', $_eq->getName() . ' : ESP de nouveau en ligne : vérifiez la clim : elle peut être restée allumée ; réactivez le voyant');
 			}
 			return true;
 		}
@@ -1242,7 +1249,7 @@ class energyManager extends eqLogic {
 
 	/**
 	 * Clim réglée à la main : hors simulation, voyant au rouge sans ordre ; journal et notification une fois par jour et par split.
-	 * En simulation, seulement journalisé (le voyant ne change pas).
+	 * En simulation, seulement journalisé une fois par jour (ni notification, ni changement du voyant).
 	 */
 	private static function climManual($_eq, $_why, $_now, $_simulation) {
 		if (!$_simulation) {
@@ -1257,7 +1264,9 @@ class energyManager extends eqLogic {
 			? '[SIMULATION] ' . $_eq->getName() . ' réglée à la main (' . $_why . ') : elle serait mise au rouge (plus pilotée)'
 			: $_eq->getName() . ' réglée à la main (' . $_why . ') : elle n\'est plus pilotée';
 		log::add('energyManager', 'info', $msg);
-		self::notify('info', $msg);
+		if (!$_simulation) {
+			self::notify('info', $msg); // en simulation : journal seulement (ni message Jeedom ni Discord)
+		}
 	}
 
 	/**
@@ -1633,6 +1642,8 @@ class energyManager extends eqLogic {
 		}
 		$sent['t'] = (int) $_now;
 		cache::set($key, json_encode($sent));
+		// heure du dernier ordre, gardée même quand clim_sent est oublié (écho de l'ESP attendu : voir climWatch)
+		cache::set('energyManager::clim_last_t::' . $a['id'], (int) $_now);
 		log::add('energyManager', 'debug', 'Ordre exécuté à ' . self::hms($_now) . ' : ' . $cmd->getHumanName() . ' (' . $eq->getName() . ' → ' . $what . ')');
 		if (isset($a['reason'])) {
 			$eq->checkAndUpdateCmd('last_reason', $a['reason']);
