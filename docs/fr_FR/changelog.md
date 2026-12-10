@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.14.1
+
+- **Correctif** : impossible de créer ou d'enregistrer un équipement depuis la 0.11.0 (« [MySQL] Unknown column 'cfgMemo' in 'INSERT INTO eqLogic' »). Une propriété interne du plugin n'avait pas le préfixe « _ » exigé par Jeedom, qui la prenait pour une colonne de la base. Cela bloquait aussi le réenregistrement des équipements à la mise à jour du plugin : les commandes ajoutées depuis (aperçu « si piloté », curseur de charge…) sont créées par cette mise à jour.
+- Nouveau test `tests/jeedom_rules_test.php` qui refuse toute propriété de ce genre.
+
 ## 0.14.0
 
 - **Curseur de charge de la batterie** à 3 crans dans l'encadré batterie du widget : **faible** (1 000 W), **moyenne** (2 500 W), **à fond** (charge maximale, 3 680 W). Il laisse une part du surplus aux autres consommateurs quand on veut plus de confort.

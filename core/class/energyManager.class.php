@@ -28,12 +28,12 @@ class energyManager extends eqLogic {
 	/* ************************** Configuration ************************* */
 
 	/** Mémo de la configuration du plugin, valable le temps d'un cycle (une seule requête au lieu d'une par paramètre). */
-	private static $cfgMemo = null;
+	private static $_cfgMemo = null; // « _ » obligatoire : sinon Jeedom (DB::save) en fait une colonne MySQL de eqLogic
 
 	/** Lecture d'un paramètre du plugin avec valeur par défaut (même si la clé est vide). */
 	public static function cfg($_key, $_default = '') {
-		if (is_array(self::$cfgMemo)) {
-			$v = array_key_exists($_key, self::$cfgMemo) ? self::$cfgMemo[$_key] : '';
+		if (is_array(self::$_cfgMemo)) {
+			$v = array_key_exists($_key, self::$_cfgMemo) ? self::$_cfgMemo[$_key] : '';
 		} else {
 			$v = config::byKey($_key, 'energyManager', '');
 		}
@@ -42,7 +42,7 @@ class energyManager extends eqLogic {
 
 	/** Charge toute la configuration du plugin en mémoire pour la durée d'un cycle ; false si la lecture est impossible. */
 	private static function loadCfgMemo() {
-		self::$cfgMemo = null;
+		self::$_cfgMemo = null;
 		try {
 			$rows = DB::Prepare('SELECT `key`, `value` FROM `config` WHERE `plugin` = :plugin', array('plugin' => 'energyManager'), DB::FETCH_TYPE_ALL);
 			if (!is_array($rows)) {
@@ -59,7 +59,7 @@ class energyManager extends eqLogic {
 				}
 				$m[$r['key']] = $v;
 			}
-			self::$cfgMemo = $m;
+			self::$_cfgMemo = $m;
 			return true;
 		} catch (Throwable $e) {
 			log::add('energyManager', 'error', 'Lecture de la configuration : ' . $e->getMessage());
@@ -406,7 +406,7 @@ class energyManager extends eqLogic {
 			});
 			return $result;
 		} finally {
-			self::$cfgMemo = null;
+			self::$_cfgMemo = null;
 		}
 	}
 
@@ -599,8 +599,8 @@ class energyManager extends eqLogic {
 				$h[] = round($wh / 1000, 2);
 				$h = array_slice($h, -14);
 				config::save('night_history', implode(';', $h), 'energyManager');
-				if (is_array(self::$cfgMemo)) {
-					self::$cfgMemo['night_history'] = implode(';', $h);
+				if (is_array(self::$_cfgMemo)) {
+					self::$_cfgMemo['night_history'] = implode(';', $h);
 				}
 				log::add('energyManager', 'info', 'Nuit mesurée : ' . round($wh / 1000, 2) . ' kWh sur ' . round($duration / 3600, 1) . ' h. Réserve de nuit : ' . self::reserveText());
 			} else {
@@ -1023,8 +1023,8 @@ class energyManager extends eqLogic {
 		$t1 = (isset($_e['water_temp']) && is_numeric($_e['water_temp'])) ? (float) $_e['water_temp'] : null;
 		$txt = energyManagerEngine::ecsSamplesAdd((string) self::cfg($key, ''), (float) $en['kwh'], $t0, $t1);
 		config::save($key, $txt, 'energyManager');
-		if (is_array(self::$cfgMemo)) {
-			self::$cfgMemo[$key] = $txt;
+		if (is_array(self::$_cfgMemo)) {
+			self::$_cfgMemo[$key] = $txt;
 		}
 		cache::set($k, json_encode(array('d' => date('Ymd', $_now), 'kwh' => 0.0, 't0' => null, 't' => (int) $_now)));
 		log::add('energyManager', 'info', 'Ballon : chauffe complète, ' . round((float) $en['kwh'], 2) . ' kWh'
