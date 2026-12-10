@@ -1976,9 +1976,62 @@ class energyManager extends eqLogic {
 			// lu sur l'équipement, pas dans $_state : une clim a pu passer au rouge pendant ce cycle (climWatch)
 			$eq->checkAndUpdateCmd('piloted_info', ((int) $eq->getConfiguration('piloted', 1) === 1) ? 1 : 0);
 			$eq->checkAndUpdateCmd('power', $e['power_real']);
+			if ($e['type'] === 'clim') {
+				self::mirrorClim($eq, $e, $_state, $_result);
+				continue;
+			}
 			$eq->checkAndUpdateCmd('status', $e['is_on'] ? 'ON' : 'OFF');
 			$eq->checkAndUpdateCmd('mode_info', $e['type'] === 'tesla' ? (string) $e['tesla_mode'] : $eq->getConfiguration('mode', 'auto'));
 		}
+	}
+
+	/** Libellé du mode lu sur un split (heat → Chaud, cool → Froid, off → Arrêt, sinon le mode lu tel quel). */
+	public static function climModeLabel($_mode) {
+		$labels = array('heat' => 'Chaud', 'cool' => 'Froid', 'off' => 'Arrêt');
+		$m = ($_mode === null) ? '' : (string) $_mode;
+		return isset($labels[$m]) ? $labels[$m] : $m;
+	}
+
+	/**
+	 * Recopie d'une clim : état (d'après le moteur, sinon déduit des lectures), mode, consigne, pièce, consigne d'origine, plafond,
+	 * confort et mode de mi-saison. La puissance (celle du groupe sur le premier split) est recopiée par mirror().
+	 */
+	private static function mirrorClim($_eq, array $_e, array $_state, array $_result) {
+		$texts = array('off' => 'Arrêt', 'rest' => 'Au repos', 'regul' => 'Régulation', 'ceiling' => 'Au plafond',
+			'manual' => 'Réglée à la main', 'offline' => 'Hors ligne', 'missing' => 'Commandes manquantes');
+		$id = (int) $_e['id'];
+		$cs = (isset($_result['info']['clim'][$id]) && is_array($_result['info']['clim'][$id])) ? $_result['info']['clim'][$id] : null;
+		if ($cs !== null && isset($cs['state']) && isset($texts[$cs['state']])) {
+			$status = $texts[$cs['state']];
+		} elseif (empty($_e['online'])) {
+			$status = 'Hors ligne';
+		} elseif (empty($_e['cmds_ok'])) {
+			$status = 'Commandes manquantes';
+		} else {
+			// moteur non lancé (interrupteur rouge) : seulement allumée ou non
+			$status = ($_e['mode_read'] !== null && $_e['mode_read'] !== 'off') ? 'En marche' : 'Arrêt';
+		}
+		$_eq->checkAndUpdateCmd('status', $status);
+		$_eq->checkAndUpdateCmd('mode_info', self::climModeLabel($_e['mode_read']));
+		if ($_e['setpoint'] !== null) {
+			$_eq->checkAndUpdateCmd('setpoint', $_e['setpoint']);
+		}
+		if ($_e['room_temp'] !== null) {
+			$_eq->checkAndUpdateCmd('room_temp', $_e['room_temp']);
+		}
+		// consigne d'origine et plafond : connus seulement pour un split allumé par le plugin (moteur, sinon sa mémoire)
+		$split = (isset($_state['mem']['clim']['splits'][$id]) && is_array($_state['mem']['clim']['splits'][$id])) ? $_state['mem']['clim']['splits'][$id] : null;
+		$src = ($cs !== null) ? $cs : $split;
+		$origin = ($src !== null && isset($src['origin'])) ? $src['origin'] : null;
+		$ceiling = ($src !== null && isset($src['ceiling'])) ? $src['ceiling'] : null;
+		if ($origin !== null) {
+			$_eq->checkAndUpdateCmd('origin_setpoint', $origin);
+		}
+		if ($ceiling !== null) {
+			$_eq->checkAndUpdateCmd('ceiling', $ceiling);
+		}
+		$_eq->checkAndUpdateCmd('comfort_info', $_e['comfort']);
+		$_eq->checkAndUpdateCmd('midseason_info', $_e['midseason']);
 	}
 
 	/* ****************** Aperçu « si piloté » ********************* */
@@ -2197,7 +2250,22 @@ class energyManager extends eqLogic {
 			$replace['#' . $l . '_val#'] = (is_object($c) && $c->getType() === 'info') ? self::jsStr($c->execCmd()) : '';
 		}
 		$consumers = array();
-		foreach (eqLogic::byType('energyManager', true) as $eq) {
+		$eqs = eqLogic::byType('energyManager', true);
+		// premier split du groupe global (plus petit id) : c'est lui qui porte la puissance de l'unité extérieure
+		$firstGlobal = null;
+		foreach ($eqs as $eq) {
+			if ($eq->getConfiguration('eqType') === 'clim' && self::climIsGlobal($eq) && ($firstGlobal === null || (int) $eq->getId() < $firstGlobal)) {
+				$firstGlobal = (int) $eq->getId();
+			}
+		}
+		// valeur d'une commande INFO seulement (execCmd() sur une action l'exécuterait)
+		$info = function ($c) {
+			return (is_object($c) && $c->getType() === 'info') ? $c->execCmd() : null;
+		};
+		$cid = function ($c) {
+			return is_object($c) ? $c->getId() : 0;
+		};
+		foreach ($eqs as $eq) {
 			if ($eq->getConfiguration('eqType') === 'manager') {
 				continue;
 			}
@@ -2207,7 +2275,7 @@ class energyManager extends eqLogic {
 			$pon = $eq->getCmd(null, 'pilot_on');
 			$poff = $eq->getCmd(null, 'pilot_off');
 			$pv = $eq->getCmd(null, 'preview');
-			$consumers[] = array(
+			$entry = array(
 				'piloted' => ((int) $eq->getConfiguration('piloted', 1) === 1) ? 1 : 0,
 				'piloted_id' => is_object($pi) ? $pi->getId() : 0,
 				'pilot_on_id' => is_object($pon) ? $pon->getId() : 0,
@@ -2218,6 +2286,29 @@ class energyManager extends eqLogic {
 				// commande INFO seulement (execCmd() sur une action l'exécuterait)
 				'preview_id' => is_object($pv) ? $pv->getId() : 0, 'preview' => (is_object($pv) && $pv->getType() === 'info') ? (string) $pv->execCmd() : '',
 			);
+			if ($eq->getConfiguration('eqType') === 'clim') {
+				$global = self::climIsGlobal($eq);
+				$mo = $eq->getCmd(null, 'mode_info');
+				$sp = $eq->getCmd(null, 'setpoint');
+				$rt = $eq->getCmd(null, 'room_temp');
+				$mi = $eq->getCmd(null, 'midseason_info');
+				$num = function ($v) {
+					return (is_numeric($v)) ? (float) $v : null;
+				};
+				$mid = (string) $info($mi);
+				if ($mid !== 'heat' && $mid !== 'cool') {
+					$mid = ($eq->getConfiguration('clim_midseason', 'heat') === 'cool') ? 'cool' : 'heat';
+				}
+				$entry['clim'] = array(
+					'mode' => (string) $info($mo), 'setpoint' => $num($info($sp)), 'room' => $num($info($rt)),
+					'group' => $global ? 'global' : 'eq' . $eq->getId(),
+					'first' => (!$global || (int) $eq->getId() === $firstGlobal),
+					'mid' => $mid,
+					'mid_heat_id' => $cid($eq->getCmd(null, 'midseason_heat')), 'mid_cool_id' => $cid($eq->getCmd(null, 'midseason_cool')),
+					'mid_id' => $cid($mi), 'mode_id' => $cid($mo), 'setpoint_id' => $cid($sp), 'room_id' => $cid($rt),
+				);
+			}
+			$consumers[] = $entry;
 		}
 		$consumersJson = json_encode($consumers, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_INVALID_UTF8_SUBSTITUTE);
 		$replace['#consumers#'] = ($consumersJson === false) ? '[]' : $consumersJson;
