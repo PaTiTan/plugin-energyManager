@@ -534,6 +534,32 @@ class energyManagerClim {
 		return false;
 	}
 
+	/**
+	 * Quelqu'un a-t-il réglé le split à la main ? Écart entre ce qui est lu et le dernier ordre réellement exécuté :
+	 * mode lu différent du mode envoyé, ou consigne lue à 0,25 °C ou plus de la consigne envoyée (valeur lue inconnue : pas d'écart).
+	 * L'écart compte à partir de max(début de l'écart, heure de l'ordre) : l'écho en retard de l'ESP après notre propre ordre
+	 * ne compte pas, et un nouvel ordre remet la minuterie à zéro. Touché quand l'écart dure au moins $delay secondes.
+	 * @param array $sent array('mode' => string, 'sp' => float|null, 't' => int) dernier ordre exécuté
+	 * @param string|null $modeRead mode lu
+	 * @param float|null $spRead consigne lue
+	 * @param array $watch array('since' => int) début de l'écart observé (0 : pas d'écart)
+	 * @return array array('touched' => bool, 'watch' => array('since' => int))
+	 */
+	public static function touched(array $sent, $modeRead, $spRead, array $watch, $now, $delay) {
+		$now = (int) $now;
+		$modeDiff = ($modeRead !== null && isset($sent['mode']) && (string) $sent['mode'] !== ''
+			&& (string) $modeRead !== (string) $sent['mode']);
+		$spDiff = (isset($sent['sp']) && is_numeric($sent['sp']) && $spRead !== null && is_numeric($spRead)
+			&& abs((float) $spRead - (float) $sent['sp']) >= 0.25);
+		if (!$modeDiff && !$spDiff) {
+			return array('touched' => false, 'watch' => array('since' => 0));
+		}
+		$since = (isset($watch['since']) && (int) $watch['since'] > 0) ? (int) $watch['since'] : $now;
+		$t = isset($sent['t']) ? (int) $sent['t'] : 0;
+		$since = max($since, $t);
+		return array('touched' => ($now - $since >= (int) $delay), 'watch' => array('since' => $since));
+	}
+
 	/** Mémoire remise en forme pour le jour de $now : un nouveau jour remet les groupes à zéro, garde minuteries et splits. */
 	private static function normalize(array $mem, $now) {
 		$day = date('Ymd', (int) $now);
@@ -673,7 +699,7 @@ class energyManagerClim {
 	}
 
 	/** Valeur en °C pour les avis : virgule décimale, sans « ,0 » (23 ; 21,5). */
-	private static function fmt($v) {
+	public static function fmt($v) {
 		$s = number_format((float) $v, 1, ',', '');
 		return (substr($s, -2) === ',0') ? substr($s, 0, -2) : $s;
 	}
