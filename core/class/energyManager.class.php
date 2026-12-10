@@ -2001,35 +2001,32 @@ class energyManager extends eqLogic {
 			'manual' => 'Réglée à la main', 'offline' => 'Hors ligne', 'missing' => 'Commandes manquantes');
 		$id = (int) $_e['id'];
 		$cs = (isset($_result['info']['clim'][$id]) && is_array($_result['info']['clim'][$id])) ? $_result['info']['clim'][$id] : null;
-		if ($cs !== null && isset($cs['state']) && isset($texts[$cs['state']])) {
+		$running = ($_e['mode_read'] !== null && $_e['mode_read'] !== 'off');
+		if ($cs !== null && isset($cs['state']) && isset($texts[$cs['state']]) && !($cs['state'] === 'off' && $running)) {
 			$status = $texts[$cs['state']];
+		} elseif ($cs !== null && isset($cs['state']) && $cs['state'] === 'off' && $running) {
+			// état « off » du moteur mais split allumé (lu) : pas de contradiction affichée
+			$status = 'En marche';
 		} elseif (empty($_e['online'])) {
 			$status = 'Hors ligne';
 		} elseif (empty($_e['cmds_ok'])) {
 			$status = 'Commandes manquantes';
 		} else {
 			// moteur non lancé (interrupteur rouge) : seulement allumée ou non
-			$status = ($_e['mode_read'] !== null && $_e['mode_read'] !== 'off') ? 'En marche' : 'Arrêt';
+			$status = $running ? 'En marche' : 'Arrêt';
 		}
 		$_eq->checkAndUpdateCmd('status', $status);
 		$_eq->checkAndUpdateCmd('mode_info', self::climModeLabel($_e['mode_read']));
-		if ($_e['setpoint'] !== null) {
-			$_eq->checkAndUpdateCmd('setpoint', $_e['setpoint']);
-		}
-		if ($_e['room_temp'] !== null) {
-			$_eq->checkAndUpdateCmd('room_temp', $_e['room_temp']);
-		}
+		// valeur inconnue : vide, pour ne pas afficher un chiffre périmé
+		$_eq->checkAndUpdateCmd('setpoint', ($_e['setpoint'] !== null) ? $_e['setpoint'] : '');
+		$_eq->checkAndUpdateCmd('room_temp', ($_e['room_temp'] !== null) ? $_e['room_temp'] : '');
 		// consigne d'origine et plafond : connus seulement pour un split allumé par le plugin (moteur, sinon sa mémoire)
 		$split = (isset($_state['mem']['clim']['splits'][$id]) && is_array($_state['mem']['clim']['splits'][$id])) ? $_state['mem']['clim']['splits'][$id] : null;
 		$src = ($cs !== null) ? $cs : $split;
 		$origin = ($src !== null && isset($src['origin'])) ? $src['origin'] : null;
 		$ceiling = ($src !== null && isset($src['ceiling'])) ? $src['ceiling'] : null;
-		if ($origin !== null) {
-			$_eq->checkAndUpdateCmd('origin_setpoint', $origin);
-		}
-		if ($ceiling !== null) {
-			$_eq->checkAndUpdateCmd('ceiling', $ceiling);
-		}
+		$_eq->checkAndUpdateCmd('origin_setpoint', ($origin !== null) ? $origin : '');
+		$_eq->checkAndUpdateCmd('ceiling', ($ceiling !== null) ? $ceiling : '');
 		$_eq->checkAndUpdateCmd('comfort_info', $_e['comfort']);
 		$_eq->checkAndUpdateCmd('midseason_info', $_e['midseason']);
 	}
