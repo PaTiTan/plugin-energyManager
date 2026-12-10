@@ -30,7 +30,7 @@ class energyManagerPreview {
 	const LABELS = array(
 		'on' => 'ALLUMERAIT', 'off' => 'COUPERAIT', 'wait' => 'ATTENDRAIT',
 		'keep_on' => 'RESTERAIT ALLUMÉ', 'keep_off' => 'RESTERAIT ÉTEINT', 'tesla' => 'TESLA', 'none' => '—',
-			'up' => 'MONTERAIT', 'down' => 'BAISSERAIT', 'manual' => 'RÉGLÉE À LA MAIN',
+		'up' => 'MONTERAIT', 'down' => 'BAISSERAIT', 'manual' => 'RÉGLÉE À LA MAIN',
 	);
 
 	/**

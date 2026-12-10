@@ -247,6 +247,7 @@ class energyManagerEngine {
 			'hoy_hidden' => (float) $mem['hoy_hidden'], 'imp_since' => (int) $mem['imp_since'],
 			'tesla_holds' => $teslaHolds, 'started' => false, 'last_start' => (int) $mem['last_start'], 'rad_shed' => false,
 			'season' => (isset($s['season']) && in_array($s['season'], array('heat', 'cool', 'off'), true)) ? $s['season'] : 'off',
+			'simulation' => !empty($s['simulation']), // rien n'est envoyé : la dernière consigne simulée fait foi
 			'cfg' => $cfg,
 		);
 		if (isset($s['clim_group_modes']) && is_array($s['clim_group_modes'])) {
@@ -358,10 +359,16 @@ class energyManagerEngine {
 		// prioritaire alimenté en solaire. Pas de délestage tant que la Tesla charge réellement (c'est elle qui régule le soutirage).
 		$shedding = $mem['imp_since'] > 0 && ($now - $mem['imp_since']) >= $cfg['imp_hold'] && !($teslaSolar && $teslaPower >= $cfg['tesla_min_w']);
 		if ($shedding || !$daytime) {
+			// en journée, le ballon passe avant les clims : il n'est pas délesté tant qu'une clim allumée par le plugin peut encore baisser
+			$climsLower = $daytime && count($clims) > 0 && energyManagerClim::canLower($clims, $climCtx, $climMem);
 			$rev = array_reverse($cands);
 			foreach ($rev as $e) {
 				if ($e['is_on'] && $e['mode'] === 'auto' && $e['_source'] === 'solar'
 					&& !self::alreadyOff($out['actions'], $e['id'])) {
+					if ($e['type'] === 'ecs' && $climsLower) {
+						$avis[$e['id']] = array('verdict' => 'keep_on', 'text' => 'soutirage EDF de ' . round($import) . ' W : les climatisations baissent d\'abord');
+						continue;
+					}
 					$out['actions'][] = array('type' => 'equip', 'id' => $e['id'], 'cmd' => 'off',
 						'reason' => $daytime ? 'soutirage EDF de ' . round($import) . ' W : délestage' : 'plus de production solaire');
 					$avis[$e['id']] = array('verdict' => 'off', 'text' => end($out['actions'])['reason']);
@@ -630,7 +637,7 @@ class energyManagerEngine {
 		}
 
 		/* ---------- 7. Informations de synthèse ---------- */
-		$decision = count($out['actions']) ? self::summarize($out['actions'], $climNames) :'Aucune action (injection ' . round($injection) . ' W, soutirage ' . round($import) . ' W, SOC ' . round($soc) . ' %)';
+		$decision = count($out['actions']) ? self::summarize($out['actions'], $climNames) : 'Aucune action (injection ' . round($injection) . ' W, soutirage ' . round($import) . ' W, SOC ' . round($soc) . ' %)';
 		if (count($waiting)) {
 			$decision .= ' — ' . implode(' ; ', $waiting);
 		}
