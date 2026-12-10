@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.15.2
+
+- Widget, case clim : une température de pièce inconnue (sonde absente, ou valeur reçue il y a plus de 30 min) s'affiche « pièce ? » au lieu de « pièce 0,0 °C » (Jeedom lit une info numérique vide comme 0). Même chose pour une consigne inconnue.
+
 ## 0.15.1
 
 - **Correctif : la limite de charge de la batterie était envoyée en watts sur un registre en ampères.** La commande de charge du Victron (registre DVCC 2705) attend un courant maximal en A ; energyManager y écrivait 1000, 2500 ou 3680, lus comme autant d'ampères : le curseur de charge ne limitait rien, et le retour (3680 A, affiché 193 570 W par le widget à 52,6 V) ne correspondait jamais à l'ordre. energyManager convertit désormais les watts en ampères (3680 W → 70 A, 2500 W → 48 A, 1000 W → 19 A) et reconvertit le retour en watts.

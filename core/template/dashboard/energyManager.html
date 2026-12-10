@@ -128,7 +128,8 @@
 			function climBox(c, i) {
 				var cl = c.clim, line = esc(cl.mode || '')
 				if (deg(cl.setpoint) !== '') { line += (line !== '' ? ' ' : '') + deg(cl.setpoint) }
-				if (deg(cl.room) !== '') { line += (line !== '' ? ' · ' : '') + 'pièce ' + deg(cl.room) }
+				// pièce inconnue (sonde absente ou périmée) : « pièce ? », pas un faux 0,0 °C
+				line += (line !== '' ? ' · ' : '') + 'pièce ' + (deg(cl.room) !== '' ? deg(cl.room) : '?')
 				var pw = (cl.group === 'global') ? (cl.first ? 'unité ext. ' + Math.round(num(c.power)) + ' W' : 'puissance commune') : Math.round(num(c.power)) + ' W'
 				var h = '<b>' + pw + '</b>' + esc(c.status) + '<div class="clm">' + line + '</div>'
 				if (String(V.season) === 'off') {

@@ -2147,6 +2147,8 @@ class energyManager extends eqLogic {
 		// valeur inconnue : vide, pour ne pas afficher un chiffre périmé
 		$_eq->checkAndUpdateCmd('setpoint', ($_e['setpoint'] !== null) ? $_e['setpoint'] : '');
 		$_eq->checkAndUpdateCmd('room_temp', ($_e['room_temp'] !== null) ? $_e['room_temp'] : '');
+		// Jeedom lit une info numérique vide comme 0 : le widget saura ainsi qu'elles sont inconnues (pas « 0,0 °C »)
+		cache::set('energyManager::clim_known::' . $_eq->getId(), json_encode(array('setpoint' => $_e['setpoint'] !== null, 'room' => $_e['room_temp'] !== null)));
 		// consigne d'origine et plafond : connus seulement pour un split allumé par le plugin (moteur, sinon sa mémoire)
 		$split = (isset($_state['mem']['clim']['splits'][$id]) && is_array($_state['mem']['clim']['splits'][$id])) ? $_state['mem']['clim']['splits'][$id] : null;
 		$src = ($cs !== null) ? $cs : $split;
@@ -2423,8 +2425,11 @@ class energyManager extends eqLogic {
 				if ($mid !== 'heat' && $mid !== 'cool') {
 					$mid = ($eq->getConfiguration('clim_midseason', 'heat') === 'cool') ? 'cool' : 'heat';
 				}
+				$known = self::cacheJson('energyManager::clim_known::' . $eq->getId());
 				$entry['clim'] = array(
-					'mode' => (string) $info($mo), 'setpoint' => $num($info($sp)), 'room' => $num($info($rt)),
+					'mode' => (string) $info($mo),
+					'setpoint' => (isset($known['setpoint']) && !$known['setpoint']) ? null : $num($info($sp)),
+					'room' => (isset($known['room']) && !$known['room']) ? null : $num($info($rt)),
 					'group' => $global ? 'global' : 'eq' . $eq->getId(),
 					'first' => (!$global || (int) $eq->getId() === $firstGlobal),
 					'mid' => $mid,

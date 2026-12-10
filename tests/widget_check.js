@@ -100,6 +100,9 @@ for (const v of ['dashboard', 'mobile']) {
 	check(v + ' : commutateur en mi-saison', html.includes('data-mid="cool"'))
 	const els2 = run(scriptOf(v), { season_val: 'heat' }, [climA])
 	check(v + ' : pas de commutateur hors mi-saison', !els2['cons-u1'].innerHTML.includes('data-mid='))
+	const climC = Object.assign({}, climA, { clim: Object.assign({}, climA.clim, { mode: 'Arrêt', setpoint: 18, room: null }) })
+	const html3 = run(scriptOf(v), { season_val: 'heat' }, [climC])['cons-u1'].innerHTML
+	check(v + ' : pièce inconnue affichée « ? »', html3.includes('Arrêt 18,0 °C · pièce ?') && !html3.includes('pièce 0,0'))
 }
 check('aperçu : MONTERAIT et BAISSERAIT colorés', /'MONTERAIT'\s*:\s*'on'/.test(scriptOf('dashboard')) && /'BAISSERAIT'\s*:\s*'off'/.test(scriptOf('dashboard')))
 
