@@ -50,6 +50,13 @@ function ecs($over = array()) {
 		'power_real' => 0, 'power_theo' => 2300, 'priority' => 1, 'water_temp' => 40, 'min_temp' => 52, 'done_today' => false,
 	), $over);
 }
+// clim confiée au moteur : même forme que clim() de tests/clim_test.php
+function climEq($id, $over = array()) {
+	return array_merge(array(
+		'id' => $id, 'type' => 'clim', 'piloted' => true, 'name' => 'Clim ' . $id, 'priority' => 1, 'group' => 'g', 'online' => true, 'cmds_ok' => true, 'missing' => array(),
+		'mode_read' => 'off', 'setpoint' => 18, 'room_temp' => 19.3, 'comfort' => 5, 'max_heat' => 26, 'min_cool' => 20, 'midseason' => 'heat',
+	), $over);
+}
 
 // 1. Données périmées : aucune action, alerte critique
 $r = energyManagerEngine::decide(base(array('stale' => array('grid'))));
@@ -578,9 +585,50 @@ check('avis Tesla : retient les autres', strpos($v($r, 90)['text'], 'attendent')
 // 40l. Tesla débranchée
 $r = energyManagerEngine::decide(base(array('equips' => array(array_merge($teslaPlug, array('plugged' => false))))));
 check('avis Tesla : débranchée', strpos($v($r, 90)['text'], 'débranchée') !== false && find_action($r, 'tesla_mode') === null);
-// 40m. clim réservée
-$r = energyManagerEngine::decide(base(array('equips' => array(array('id' => 70, 'type' => 'clim', 'name' => 'Clim', 'mode' => 'auto', 'is_on' => false, 'power_real' => 0, 'power_theo' => 2000, 'priority' => 2)))));
-check('avis : clim pas encore pilotée', $v($r, 70)['verdict'] === 'none');
+// 40m. clim : l'avis vient du module des clims (plus « pas encore pilotée »)
+$r = energyManagerEngine::decide(base(array('season' => 'heat', 'equips' => array(climEq(70)))));
+check('avis : clim pilotée par le module', $v($r, 70)['verdict'] !== 'none' && isset($r['info']['clim'][70]));
+
+// 41. Clims : servies après le ballon, avant les radiateurs
+// radiateur bloqué tant qu'une clim pilotée n'est pas au plafond
+$m = array('clim' => array('day' => date('Ymd', 1000000), 'above_since' => 990000, 'below_since' => 0,
+	'groups' => array('g' => array('started' => 1, 'stopped' => 0, 'last_step' => 0)),
+	'splits' => array(7 => array('origin' => 18, 'ceiling' => 23, 'mode' => 'heat', 'on_by_us' => 1))));
+$r = energyManagerEngine::decide(base(array('grid' => -1500, 'season' => 'heat', 'equips' => array(rad(1), climEq(7, array('mode_read' => 'heat', 'setpoint' => 20))), 'mem' => $m)));
+check('clim avant radiateur : la clim monte', find_action($r, 'clim_setpoint', array('id' => 7)) !== null);
+check('clim avant radiateur : radiateur pas démarré', find_action($r, 'equip', array('id' => 1, 'cmd' => 'on')) === null);
+check('clim avant radiateur : avis du radiateur', $v($r, 1)['verdict'] === 'wait' && strpos($v($r, 1)['text'], 'climatisations passent d\'abord') !== false);
+check('clim avant radiateur : état de la clim transmis', $r['info']['clim'][7]['state'] === 'regul' && $r['mem']['clim']['splits'][7]['sent'] == 20.5);
+$r = energyManagerEngine::decide(base(array('grid' => -1500, 'season' => 'heat', 'equips' => array(rad(1), climEq(7, array('mode_read' => 'heat', 'setpoint' => 23))), 'mem' => $m)));
+check('clim au plafond : le radiateur démarre', find_action($r, 'equip', array('id' => 1, 'cmd' => 'on')) !== null);
+// un pas de clim ne libère rien sur la limite Hoymiles (la batterie fait tampon)
+$mh = array_merge($m, array('hoy_hidden' => 500, 'last_hoy_write' => 0));
+$r = energyManagerEngine::decide(base(array('grid' => 0, 'pv' => 5000, 'batt' => 3680, 'hoy_limit' => 5000, 'season' => 'heat', 'equips' => array(climEq(7, array('mode_read' => 'heat', 'setpoint' => 20))), 'mem' => $mh)));
+check('pas de clim : la clim monte sur le surplus masqué', find_action($r, 'clim_setpoint', array('id' => 7)) !== null);
+check('pas de clim : limite Hoymiles non relevée', find_action($r, 'hoymiles') === null);
+// un seul geste : le ballon démarre, la clim attend
+$r = energyManagerEngine::decide(base(array('grid' => -3000, 'season' => 'heat', 'equips' => array(ecs(), climEq(7, array('mode_read' => 'heat', 'setpoint' => 20))), 'mem' => $m)));
+check('un geste par cycle : ballon puis clim', find_action($r, 'equip', array('id' => 50, 'cmd' => 'on')) !== null && find_action($r, 'clim_setpoint') === null);
+// délestage : radiateur d'abord
+$mi = array_merge($m, array('imp_since' => 1000000 - 60));
+$r = energyManagerEngine::decide(base(array('grid' => 400, 'season' => 'heat', 'equips' => array(rad(1, array('is_on' => true)), climEq(7, array('mode_read' => 'heat', 'setpoint' => 21))), 'mem' => $mi)));
+check('délestage : radiateur coupé, clim inchangée', find_action($r, 'equip', array('id' => 1, 'cmd' => 'off')) !== null && find_action($r, 'clim_setpoint') === null);
+// la clim compte comme consommateur pour le curseur de charge
+$r = energyManagerEngine::decide(base(array('grid' => -500, 'season' => 'heat', 'cfg' => array('charge_choice' => 'low'), 'equips' => array(climEq(7, array('mode_read' => 'heat', 'setpoint' => 20))), 'mem' => $m)));
+check('curseur : une clim sous son plafond est un consommateur', strpos($r['info']['charge_level']['why'], 'aucun autre consommateur') === false);
+// avis transmis
+check('avis de la clim (plus « pas encore pilotée »)', $r['info']['equips'][7]['verdict'] !== 'none');
+// curseur avec prévision (le niveau « faible » suffit) : la clim sous son plafond garde le choix, au plafond la batterie prend tout
+$sunC = array_fill(0, 24, 0.0); for ($h = 9; $h <= 18; $h++) { $sunC[$h] = 4.0; }
+$sc = array('minute' => 540, 'soc' => 30, 'forecast_kwh' => 10, 'forecast_low_kwh' => 10, 'forecast_hourly' => $sunC, 'season' => 'heat',
+	'cfg' => array('night_reserve' => 50, 'charge_choice' => 'low'), 'mem' => $m);
+$r = energyManagerEngine::decide(base(array_merge($sc, array('equips' => array(climEq(7, array('mode_read' => 'heat', 'setpoint' => 20)))))));
+check('curseur (prévision) : clim sous son plafond, le choix « faible » s\'applique', $r['info']['charge_level']['level'] === 'low');
+$r = energyManagerEngine::decide(base(array_merge($sc, array('equips' => array(climEq(7, array('mode_read' => 'heat', 'setpoint' => 23)))))));
+check('curseur (prévision) : clim au plafond, la batterie prend tout', $r['info']['charge_level']['level'] === 'high' && strpos($r['info']['charge_level']['why'], 'aucun autre consommateur') !== false);
+// données périmées : la mémoire des clims est gardée telle quelle
+$r = energyManagerEngine::decide(base(array('stale' => array('grid'), 'season' => 'heat', 'equips' => array(climEq(7)), 'mem' => $m)));
+check('données périmées : mémoire des clims gardée', $r['mem']['clim'] === $m['clim']);
 
 // 25. Plages d'heures creuses (texte du sélecteur)
 $slots = energyManagerEngine::parseSlots('00:50-06:50;14:20-16:20');
