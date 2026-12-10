@@ -185,5 +185,24 @@ $r = energyManagerClim::decide(array(clim(1, array('mode_read' => 'heat', 'setpo
 	ctx(array('now' => 1001000, 'import' => 400, 'imp_since' => 1001000 - 30)), $nos);
 check('sonde inconnue : baisse de 0,5 possible', count($r['actions']) === 1 && find_action($r, 'clim_setpoint', array('id' => 1, 'value' => 20.5)) !== null);
 
+/* ---------------------------------------------------------------------------------------
+ * Intervention manuelle : écart entre ce qui est lu et ce qui a été envoyé (Review Focus 1)
+ * ------------------------------------------------------------------------------------- */
+
+$sent = array('mode' => 'heat', 'sp' => 20.0, 't' => 1000);
+$w = energyManagerClim::touched($sent, 'heat', 19.5, array(), 1010, 120);
+check('écho en retard : pas encore touché', !$w['touched']);
+$w = energyManagerClim::touched($sent, 'heat', 19.5, $w['watch'], 1129, 120);
+check('écart de 1 min 59 : pas touché', !$w['touched']);
+$w = energyManagerClim::touched($sent, 'heat', 19.5, $w['watch'], 1131, 120);
+check('écart de 2 min : touché', $w['touched']);
+$w = energyManagerClim::touched(array('mode' => 'heat', 'sp' => 20.5, 't' => 1125), 'heat', 20.0, array('since' => 1010), 1200, 120);
+check('nouvel ordre : la minuterie repart de l\'ordre', !$w['touched']);
+$w = energyManagerClim::touched($sent, 'heat', 20.0, array('since' => 1010), 1300, 120);
+check('écho arrivé : plus d\'écart', !$w['touched'] && $w['watch']['since'] === 0);
+check('mode changé à la main', energyManagerClim::touched($sent, 'off', 20.0, array('since' => 1000), 1200, 120)['touched']);
+check('écart de 0,2 °C : ignoré', !energyManagerClim::touched($sent, 'heat', 20.2, array('since' => 1000), 1300, 120)['touched']);
+check('mode et consigne lus inconnus : pas d\'écart', !energyManagerClim::touched($sent, null, null, array('since' => 1000), 1300, 120)['touched']);
+
 echo PHP_EOL . ($fail === 0 ? 'Tous les tests passent.' : $fail . ' test(s) en échec.') . PHP_EOL;
 exit($fail === 0 ? 0 : 1);
