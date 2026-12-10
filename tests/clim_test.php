@@ -170,6 +170,20 @@ check('nouveau jour : origine de la veille gardée', $r['mem']['splits'][1]['ori
 // split devenu rouge
 $r = energyManagerClim::decide(array(), ctx(array('now' => 1001000)), $day);
 check('split rouge : oublié par le moteur', !isset($r['mem']['splits'][1]));
+// split resté allumé la veille, groupe jamais démarré aujourd'hui : arrêté après 30 min sous le seuil
+$veille = array('day' => '19700101', 'above_since' => 0, 'below_since' => 0,
+	'groups' => array('g' => array('started' => 1, 'stopped' => 0, 'last_step' => 0)),
+	'splits' => array(1 => array('origin' => 18, 'ceiling' => 23, 'mode' => 'heat', 'on_by_us' => 1)));
+$left = clim(1, array('mode_read' => 'heat', 'setpoint' => 21));
+$r = energyManagerClim::decide(array($left), ctx(array('now' => 1000000, 'pv' => 300)), $veille);
+$r = energyManagerClim::decide(array($left), ctx(array('now' => 1000000 + 1800, 'pv' => 300)), $r['mem']);
+check('resté allumé la veille : consigne d\'origine puis Off', count($r['actions']) === 2 && $r['actions'][0]['type'] === 'clim_setpoint'
+	&& $r['actions'][0]['value'] == 18 && $r['actions'][1]['value'] === 'off' && !isset($r['mem']['splits'][1]));
+// sonde inconnue : la baisse reste possible
+$nos = $day; $nos['splits'][1]['origin'] = 21;
+$r = energyManagerClim::decide(array(clim(1, array('mode_read' => 'heat', 'setpoint' => 21, 'room_temp' => null))),
+	ctx(array('now' => 1001000, 'import' => 400, 'imp_since' => 1001000 - 30)), $nos);
+check('sonde inconnue : baisse de 0,5 possible', count($r['actions']) === 1 && find_action($r, 'clim_setpoint', array('id' => 1, 'value' => 20.5)) !== null);
 
 echo PHP_EOL . ($fail === 0 ? 'Tous les tests passent.' : $fail . ' test(s) en échec.') . PHP_EOL;
 exit($fail === 0 ? 0 : 1);
