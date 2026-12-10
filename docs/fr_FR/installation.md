@@ -61,7 +61,7 @@ Une clim est un équipement par split, relié à Jeedom par jMQTT (ESP32 en ESPH
 1. **Ajouter** puis le type **Climatisation**.
 2. Choisissez **l'équipement jMQTT du split** (bouton de sélection). Le plugin retrouve lui-même ses commandes par leur topic.
 3. **Lisez le tableau de détection** affiché sur la page : chaque commande attendue (mode Chaud / Froid / Off, consigne, mode et consigne lus, température pièce Jeedom, disponibilité, et en option température clim et puissance) doit y être trouvée. **S'il en manque une obligatoire**, la clim n'est pas pilotable : corrigez les topics du modèle jMQTT (`…/mode/command`, `…/target_temperature/command`, `…/mode/state`, `…/target_temperature/state`, `…/room_temp_jeedom/state`, `…/status`).
-4. Réglez le **confort ++** (5 °C), les **garde-fous** (26 °C en Chaud, 20 °C en Froid) et la **priorité**. Pour un tri-split, cochez **Équipement global** sur chacun des trois splits : la puissance de l'unité extérieure sera comptée une fois.
+4. Réglez le **Confort** (5 °C), les **garde-fous** (26 °C en Chaud, 20 °C en Froid) et la **priorité**. La case **Unité extérieure commune** est cochée par défaut : laissez-la cochée sur chacun des trois splits d'un tri-split (la puissance de l'unité extérieure est comptée une fois) et décochez-la pour un split qui a sa propre unité extérieure.
 5. Enregistrez : le **voyant est rouge**. C'est voulu : vous le passerez au vert vous-même, après les essais ci-dessous.
 
 ## 6. Observer en simulation
@@ -81,8 +81,8 @@ Vérifiez au moins une journée complète : démarrages au bon moment, aucun ord
 2. **Matin** : après 10 min avec une production au-dessus du talon + 200 W, l'aperçu annonce l'allumage (consigne d'origine, consigne de repos, mode). Sinon, lisez la raison (sonde de pièce inconnue, clim déjà allumée, ESP hors ligne, conflit de mode).
 3. **Journée** : MONTERAIT quand du surplus est perdu, BAISSERAIT au soutirage EDF, jamais plus d'un pas toutes les 4 min par groupe, jamais au-delà du plafond ni des garde-fous. Vérifiez que les radiateurs n'attendent que si une clim peut encore monter.
 4. **Soir** : après 30 min sous le seuil, consigne d'origine puis Off.
-5. Vérifiez aussi la détection d'un réglage manuel : changez la consigne sur la télécommande, le voyant doit passer au rouge au bout de 2 min (aperçu « RÉGLÉE À LA MAIN »). Débranchez l'ESP : alerte, voyant rouge, remise au vert refusée.
-6. Quand tout est cohérent, **désactivez la simulation** avec **une seule clim au vert**. Surveillez la première montée de consigne : l'Inverter met plusieurs minutes à réagir. Passez ensuite les autres au vert.
+5. Vérifiez la tolérance aux imprévus. **En simulation, aucun ordre n'est envoyé : un réglage manuel sur la télécommande n'est pas détecté comme une intervention** et ne passe pas le voyant au rouge ; il produit seulement une ligne `[SIMULATION]` dans le journal (par exemple « déjà allumée au démarrage du matin »). Le passage au rouge après 2 min d'écart ne se teste donc qu'en réel, sur une clim que le plugin a déjà commandée. Débranchez en revanche l'ESP : même en simulation, alerte, voyant rouge, remise au vert refusée.
+6. Quand tout est cohérent, **désactivez la simulation** avec **une seule clim au vert**. Surveillez la première montée de consigne : l'Inverter met plusieurs minutes à réagir. Une fois que le plugin a commandé cette clim, changez sa consigne à la télécommande : le voyant doit passer au rouge au bout de 2 min, sans ordre. Passez ensuite les autres au vert.
 
 Le simulateur (page du plugin) ne gère pas les clims.
 

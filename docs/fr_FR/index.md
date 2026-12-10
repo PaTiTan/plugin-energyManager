@@ -97,12 +97,12 @@ Un équipement par split. Vous ne choisissez que **l'équipement jMQTT du split*
 | Température clim (info, facultative, affichée seulement) | `…/current_temperature/state` |
 | Puissance (info, facultative) | `…/input_power/state` |
 
-La page de l'équipement affiche ce qui a été trouvé. **S'il manque une commande obligatoire, la clim n'est pas pilotable** : voyant rouge, et remise au vert refusée avec la liste des manquantes.
+La page de l'équipement affiche ce qui a été trouvé (tableau « Commandes retrouvées »). **S'il manque une commande obligatoire, la clim n'est pas pilotable** : voyant rouge, et remise au vert refusée avec la liste des manquantes.
 
 Réglages de l'équipement :
 
-- **Équipement global** (case à cocher) : la puissance mesurée est celle de l'**unité extérieure**, commune aux splits cochés. Ils forment un groupe : puissance comptée **une seule fois** (sur la première clim du groupe, 0 W sur les autres), mode commun, un seul pas de consigne à la fois. Décochée, la clim est seule avec sa propre puissance.
-- **Confort ++** : de 0 à 10 °C, 5 °C par défaut. C'est l'écart maximal que le plugin s'autorise au-dessus (Chaud) ou au-dessous (Froid) de votre consigne d'origine. Réglable aussi par la commande Confort ++ (scénario, dashboard).
+- **Unité extérieure commune** (case à cocher, **cochée par défaut**) : la puissance mesurée est celle de l'**unité extérieure**, commune aux splits cochés. Ils forment un groupe : puissance comptée **une seule fois** (sur la première clim du groupe, 0 W sur les autres), mode commun, un seul pas de consigne à la fois. **Décochez-la pour un split qui a sa propre unité extérieure** : il est seul avec sa propre puissance.
+- **Confort** (« confort ++ » dans ce texte) : de 0 à 10 °C, 5 °C par défaut. C'est l'écart maximal que le plugin s'autorise au-dessus (Chaud) ou au-dessous (Froid) de votre consigne d'origine. Réglable aussi par la commande « Définir le confort » (scénario, dashboard).
 - **Garde-fous** : consigne maximale en Chaud **26 °C**, minimale en Froid **20 °C**. Aucune consigne n'est envoyée au-delà, ni hors de 16 à 31 °C.
 - **Priorité** de 1 à 3 entre clims (1 par défaut).
 
@@ -112,7 +112,7 @@ Une **nouvelle clim est créée avec son voyant rouge** : vérifiez la détectio
 
 1. **Matin** : la production reste au moins 10 min sans interruption au-dessus du **talon + 200 W**. Pour chaque split vert, en ligne, le plugin mémorise votre **consigne d'origine**, envoie une **consigne de repos** (pièce − 1 °C en Chaud, + 1 °C en Froid : la clim coupe son compresseur sans s'arrêter), puis le mode. La consigne part d'abord pour que la clim ne démarre pas sur une ancienne consigne haute.
 2. **Journée** : régulation par pas de **0,5 °C**, au plus un pas toutes les **4 min** par groupe.
-   - **Monter** vers le plafond quand du surplus est encore perdu : injection + surplus masqué par la limite Hoymiles ≥ **200 W**. Le premier pas depuis le repos va directement à la température de la pièce arrondie au 0,5 °C supérieur + 0,5 °C, pour que la clim démarre vraiment. On monte d'abord la clim la plus prioritaire.
+   - **Monter** vers le plafond quand du surplus est encore perdu : injection + surplus masqué par la limite Hoymiles ≥ **200 W**. Le premier pas depuis le repos va directement, en Chaud, à la température de la pièce arrondie au 0,5 °C supérieur + 0,5 °C (en Froid : arrondie au 0,5 °C inférieur − 0,5 °C), pour que la clim démarre vraiment. On monte d'abord la clim la plus prioritaire.
    - **Baisser** vers le repos quand la maison soutire sur EDF (au-delà du seuil de délestage, après 30 s) : les radiateurs coupent d'abord, puis la clim la moins prioritaire baisse. Au-delà de **1 000 W** de soutirage, elle revient directement au repos.
    - **Plafond du jour** = consigne d'origine + confort ++ en Chaud (par exemple 18 + 5 = 23 °C), − confort ++ en Froid, figé pour la journée et borné par les garde-fous.
    - Rien ne monte tant que la Tesla prioritaire monte en puissance, ni tant que la température de la pièce est inconnue ou plus vieille de 30 min (une baisse reste possible).
@@ -127,7 +127,7 @@ Une clim est « allumée » quand son info Mode n'est pas `off`. Une clim dont l
 
 ### Interventions et sécurité
 
-- **Quelqu'un règle la clim à la main** : si le mode ou la consigne lus diffèrent de ce que le plugin a envoyé pendant plus de **2 min** (délai d'écho de l'ESP), le voyant passe au **rouge**, sans aucun ordre. Une ligne dans le journal, une notification par jour. Le soir, la clim n'est pas coupée. Un mode `heat_cool`, `dry` ou `fan_only` compte comme un réglage manuel.
+- **Quelqu'un règle la clim à la main** : si le mode ou la consigne lus diffèrent de ce que le plugin a envoyé pendant plus de **2 min** (délai d'écho de l'ESP), le voyant passe au **rouge**, sans aucun ordre. Une ligne dans le journal, une notification par jour. Le soir, la clim n'est pas coupée. Un mode `heat_cool`, `dry` ou `fan_only` compte comme un réglage manuel. **En simulation, aucun ordre n'étant envoyé, un réglage manuel est seulement écrit dans le journal** (ligne `[SIMULATION]`) : le voyant ne change pas.
 - **Clim déjà allumée au démarrage du matin** : considérée comme utilisée par quelqu'un, traitée comme une intervention manuelle.
 - **ESP hors ligne** : aucun ordre, voyant au rouge, **impossible de le remettre au vert** tant que l'ESP est hors ligne. Une alerte au passage hors ligne, puis une info au retour : « vérifiez la clim : elle peut être restée allumée ; réactivez le voyant ». Le voyant reste rouge : c'est à vous de le remettre au vert.
 - **Voyant mis au rouge par vous** : si le plugin a allumé le split, consigne d'origine puis Off, comme le soir.
@@ -138,9 +138,9 @@ Une clim est « allumée » quand son info Mode n'est pas `off`. Une clim dont l
 
 Communes : Puissance, Statut, Mode, Dernière décision, Aperçu si piloté, Piloté (et Piloté ON / OFF). Pas de Mode auto, Forcé ON ni Inactif. Propres à la clim :
 
-- **Confort ++** (info + curseur) ;
-- **Mi-saison** (info + actions Chaud / Froid) ;
-- **Consigne** (celle que le plugin vise), **Température pièce** (la sonde de décision), **Consigne d'origine**, **Plafond du jour**.
+- **Confort** (info) et **Définir le confort** (curseur de 0 à 10 °C) ;
+- **Mode de mi-saison** (info), **Mi-saison Chaud** et **Mi-saison Froid** (actions) ;
+- **Consigne** (celle que le plugin vise), **Température pièce** (la sonde de décision), **Consigne d'origine**, **Plafond** (plafond du jour).
 
 ### Aperçu et widget
 
