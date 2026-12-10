@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.15.0
+
+- **Pilotage des climatisations réversibles** (un équipement par split, tri-split Mitsubishi avec ESP32 en jMQTT). Le plugin ne commande que le **mode** et la **consigne** ; la clim choisit sa puissance, la consigne sert de « robinet ».
+- **Équipement jMQTT du split** : on ne choisit que lui. Les commandes sont retrouvées par leur topic (mode, consigne, état du mode, état de la consigne, température de pièce Jeedom, température clim, puissance, disponibilité). La page affiche ce qui a été trouvé ; une commande obligatoire manquante rend la clim **non pilotable**. Une nouvelle clim est créée avec son voyant **rouge** : à vous de le passer au vert.
+- **Journée** : le matin, après 10 min avec une production ≥ talon + 200 W, le plugin mémorise la consigne d'origine, envoie une consigne de repos (pièce − 1 °C en Chaud, + 1 °C en Froid) puis le mode. Il monte ensuite la consigne par pas de 0,5 °C (4 min au plus entre deux pas, par groupe) tant que du surplus est perdu, jusqu'au plafond = consigne d'origine ± **confort ++** (5 °C par défaut) et dans les garde-fous (26 °C en Chaud, 20 °C en Froid). Il la baisse dès que la maison soutire sur EDF, et revient directement au repos au-delà de 1 000 W. Le soir, après 30 min sous le seuil : consigne d'origine puis Off, sans redémarrage le même jour.
+- **Ordre de service** : ballon, batterie et Tesla, **clims**, radiateurs, limitation Hoymiles en tout dernier recours. Un radiateur ne démarre que si toutes les clims pilotées sont à leur plafond ; au délestage, les radiateurs coupent avant les clims. Un pas de clim ne libère rien sur la limite Hoymiles : la batterie fait tampon le temps que l'Inverter réagisse.
+- **Saison** : Chaud sous 15 °C de moyenne, Froid au-dessus de 24 °C. En mi-saison, un commutateur **Chaud / Froid** sur la case clim du widget, commun au groupe de l'unité extérieure.
+- **Équipement global** : case à cocher pour les splits qui partagent l'unité extérieure ; sa puissance est comptée une fois (sur la première clim du groupe) et leur mode est commun.
+- **Interventions** : consigne ou mode changés à la main (écart de plus de 2 min avec ce que le plugin a envoyé), ou clim déjà allumée au démarrage du matin : voyant au rouge, aucun ordre, une notification par jour. **ESP hors ligne** : voyant au rouge, impossible à remettre au vert tant qu'il est hors ligne, alerte, puis info au retour (« vérifiez la clim : elle peut être restée allumée ; réactivez le voyant »). Voyant mis au rouge par l'utilisateur, interrupteur général au rouge ou simulation activée en pleine journée : consigne d'origine puis Off, une seule fois, sur les splits allumés par le plugin. Au passage de la simulation au réel, les splits démarrés seulement en simulation sont redémarrés normalement.
+- **Aperçu « si piloté »** : nouveaux mots MONTERAIT, BAISSERAIT et RÉGLÉE À LA MAIN. Journal : lignes `[APERÇU]` et `[SIMULATION]` pour les clims.
+- Nouvelles commandes sur une clim : Confort ++ (info + curseur), Mi-saison (info + actions Chaud / Froid), Consigne, Température pièce, Consigne d'origine, Plafond du jour. Pas de Mode auto, Forcé ON ni Inactif.
+- **Configuration du plugin** : nouvelle section « Climatisations » (marge 200 W, délai de démarrage 10 min, délai d'arrêt 30 min, délai entre pas 4 min, pas 0,5 °C, surplus pour monter 200 W, soutirage de retour au repos 1 000 W).
+- Widget : case clim (mode, consigne, pièce, puissance de groupe affichée une fois, commutateur de mi-saison).
+- Le simulateur ne gère pas les clims.
+- Tests : `tests/clim_test.php`.
+
 ## 0.14.1
 
 - **Correctif** : impossible de créer ou d'enregistrer un équipement depuis la 0.11.0 (« [MySQL] Unknown column 'cfgMemo' in 'INSERT INTO eqLogic' »). Une propriété interne du plugin n'avait pas le préfixe « _ » exigé par Jeedom, qui la prenait pour une colonne de la base. Cela bloquait aussi le réenregistrement des équipements à la mise à jour du plugin : les commandes ajoutées depuis (aperçu « si piloté », curseur de charge…) sont créées par cette mise à jour.

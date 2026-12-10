@@ -829,6 +829,14 @@ class energyManager extends eqLogic {
 			'charge_low' => (float) self::cfg('charge_low', 1000),
 			'charge_medium' => (float) self::cfg('charge_medium', 2500),
 			'charge_choice' => (string) self::cfg('charge_choice', 'high'),
+			// climatisations : délais saisis en minutes, le moteur les lit en secondes
+			'clim_margin' => (float) self::cfg('clim_margin', 200),
+			'clim_start_delay' => (float) self::cfg('clim_start_delay', 10) * 60,
+			'clim_stop_delay' => (float) self::cfg('clim_stop_delay', 30) * 60,
+			'clim_step_interval' => (float) self::cfg('clim_step_interval', 4) * 60,
+			'clim_step' => (float) self::cfg('clim_step', 0.5),
+			'clim_up_w' => (float) self::cfg('clim_up_w', 200),
+			'clim_rest_import' => (float) self::cfg('clim_rest_import', 1000),
 		);
 	}
 
