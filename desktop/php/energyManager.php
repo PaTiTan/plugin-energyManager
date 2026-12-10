@@ -135,7 +135,7 @@ function em_eq_val($key, $label, $default, $unit = '', $help = '') {
 										<option value="simple">{{Consommateur simple (radiateur)}}</option>
 										<option value="ecs">{{Ballon d'eau chaude}}</option>
 										<option value="tesla">{{Tesla (teslasmartcharge)}}</option>
-										<option value="clim">{{Climatisation tri-split (à venir)}}</option>
+										<option value="clim">{{Climatisation (split ESPHome / jMQTT)}}</option>
 										<option value="manager">{{Gestionnaire (widget powerFlow)}}</option>
 									</select>
 								</div>
@@ -206,8 +206,51 @@ function em_eq_val($key, $label, $default, $unit = '', $help = '') {
 								<?php em_eq_val('tesla_power_max', '{{Puissance maximale}}', '7200', 'W', '{{32 A x 230 V environ. La Tesla est considérée comme pleine au-delà de ce seuil moins 500 W.}}'); ?>
 							</div>
 
+							<!-- Climatisation : split ESPHome publié par jMQTT -->
 							<div class="emType emType-clim">
-								<div class="alert alert-info">{{La climatisation tri-split (3 chambres) est en attente : elle sera ajoutée dans une prochaine version.}}</div>
+								<legend><i class="fas fa-snowflake"></i> {{Split ESPHome / jMQTT}}</legend>
+								<div class="form-group emField" data-key="clim_eqlogic">
+									<label class="col-sm-4 control-label">{{Équipement jMQTT du split}} <sup><i class="fas fa-question-circle tooltips" title="{{Les commandes du split sont retrouvées par leur topic (mode, consigne, sonde de la pièce, état de l'ESP...).}}"></i></sup></label>
+									<div class="col-sm-6">
+										<select id="sel_emClimEq" class="eqLogicAttr form-control" data-l1key="configuration" data-l2key="clim_eqlogic">
+											<option value="">{{Aucun}}</option>
+											<?php
+											try {
+												foreach (eqLogic::byType('jMQTT') as $jm) {
+													echo '<option value="' . $jm->getId() . '">' . htmlspecialchars($jm->getHumanName(), ENT_QUOTES, 'UTF-8') . '</option>';
+												}
+											} catch (Throwable $e) {
+											}
+											?>
+										</select>
+									</div>
+								</div>
+								<div class="form-group">
+									<label class="col-sm-4 control-label">{{Commandes retrouvées}}</label>
+									<div class="col-sm-8">
+										<table id="em_clim_detect" class="table table-condensed table-bordered" style="margin-bottom:0"><tbody></tbody></table>
+									</div>
+								</div>
+								<div class="form-group emField" data-key="clim_global">
+									<label class="col-sm-4 control-label">{{Unité extérieure commune}}</label>
+									<div class="col-sm-8">
+										<label class="checkbox-inline"><input type="checkbox" class="eqLogicAttr" data-l1key="configuration" data-l2key="clim_global"/>{{La puissance mesurée est celle de l'unité extérieure, commune à toutes les clims cochées}}</label>
+									</div>
+								</div>
+								<legend><i class="fas fa-thermometer-half"></i> {{Consigne}}</legend>
+								<?php em_eq_val('clim_comfort', '{{Confort}}', '5', '°C', '{{Écart maximal entre la consigne d\'origine et la consigne réglée avec le surplus solaire (0 à 10 °C).}}'); ?>
+								<?php em_eq_val('clim_max_heat', '{{Consigne maximale en Chaud}}', '26', '°C', '{{Garde-fou : en Chaud, la consigne ne dépasse jamais cette valeur.}}'); ?>
+								<?php em_eq_val('clim_min_cool', '{{Consigne minimale en Froid}}', '20', '°C', '{{Garde-fou : en Froid, la consigne ne descend jamais sous cette valeur.}}'); ?>
+								<div class="form-group emField" data-key="clim_priority">
+									<label class="col-sm-4 control-label">{{Priorité de la pièce}} <sup><i class="fas fa-question-circle tooltips" title="{{La pièce la plus prioritaire reçoit le surplus en premier et est baissée en dernier.}}"></i></sup></label>
+									<div class="col-sm-3">
+										<select class="eqLogicAttr form-control" data-l1key="configuration" data-l2key="clim_priority">
+											<option value="1" selected>1 - {{à prioriser}}</option>
+											<option value="2">2</option>
+											<option value="3">3 - {{moins prioritaire}}</option>
+										</select>
+									</div>
+								</div>
 							</div>
 						</div>
 

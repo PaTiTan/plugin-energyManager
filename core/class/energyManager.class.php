@@ -151,8 +151,15 @@ class energyManager extends eqLogic {
 	 * @return array|null array(value, age en secondes) ou null si la commande est absente
 	 */
 	public static function readCmd($_human) {
-		$cmd = self::resolveCmd($_human);
-		if ($cmd === null || $cmd->getType() != 'info') {
+		return self::readCmdObj(self::resolveCmd($_human));
+	}
+
+	/**
+	 * Lit la valeur d'une commande info déjà résolue (objet cmd).
+	 * @return array|null array(value, age en secondes) ou null si la commande est absente ou n'est pas une info
+	 */
+	public static function readCmdObj($cmd) {
+		if (!is_object($cmd) || $cmd->getType() != 'info') {
 			return null;
 		}
 		try {
@@ -291,6 +298,9 @@ class energyManager extends eqLogic {
 					$state['equips'][] = $e;
 				}
 			}
+			// clims : saison (Chaud / Froid / mi-saison) et modes lus de tous les splits de chaque groupe (voyant rouge compris)
+			$state['season'] = self::season();
+			$state['clim_group_modes'] = self::climGroupModes($state['all_equips']);
 			$active = ((int) self::cfg('pilot_active', 1) === 1);
 			try {
 				self::learnNight($state, $now, $minute); // apprentissage de la consommation de nuit (indépendant du pilotage)
@@ -704,9 +714,16 @@ class energyManager extends eqLogic {
 	public static function buildEquips($_now, $_minute, $_hcEnd) {
 		$list = array();
 		$season = self::season();
+		$climPower = array(); // index dans $list => puissance lue sur le split (W) ou null
 		foreach (eqLogic::byType('energyManager', true) as $eq) {
 			$type = $eq->getConfiguration('eqType', 'simple');
 			if ($type === 'manager') {
+				continue;
+			}
+			if ($type === 'clim') {
+				$w = null;
+				$list[] = self::climEquip($eq, $w);
+				$climPower[count($list) - 1] = $w;
 				continue;
 			}
 			// la Tesla a ses propres champs (clés distinctes de celles du ballon et des radiateurs, sinon Jeedom écrase l'un par l'autre)
@@ -796,7 +813,161 @@ class energyManager extends eqLogic {
 			}
 			$list[] = $e;
 		}
+		// Puissance des clims : celle d'un groupe global est la puissance de l'unité extérieure commune ; elle est portée
+		// par le split de plus petit id du groupe (lue sur le premier split qui la donne), 0 W sur les autres.
+		$first = array();
+		$gPow = array();
+		foreach ($climPower as $i => $w) {
+			$g = $list[$i]['group'];
+			$id = (int) $list[$i]['id'];
+			if (!isset($first[$g]) || $id < (int) $list[$first[$g]]['id']) {
+				$first[$g] = $i;
+			}
+			if ($w !== null && (!isset($gPow[$g]) || $id < $gPow[$g]['id'])) {
+				$gPow[$g] = array('id' => $id, 'w' => $w);
+			}
+		}
+		foreach ($climPower as $i => $w) {
+			$g = $list[$i]['group'];
+			$list[$i]['power_real'] = ($first[$g] === $i && isset($gPow[$g])) ? $gPow[$g]['w'] : 0.0;
+		}
 		return $list;
+	}
+
+	/**
+	 * Commandes du split jMQTT d'une clim, retrouvées par leur topic (et la valeur envoyée pour les modes).
+	 * Recalculé à chaque appel (aucune mémoire des ids : un split reconfiguré dans jMQTT est relu au cycle suivant).
+	 * @return array array('ids' => array(rôle => id), 'missing' => string[] libellés des rôles obligatoires introuvables,
+	 *               'cmds' => array(rôle => objet cmd), 'error' => string (vide si l'équipement jMQTT est trouvé))
+	 */
+	public static function climCommands($_eq) {
+		return self::climCommandsById((int) $_eq->getConfiguration('clim_eqlogic', 0));
+	}
+
+	/** Comme climCommands(), à partir de l'id de l'équipement jMQTT (utilisé aussi par la page de l'équipement). */
+	public static function climCommandsById($_jid) {
+		$missingAll = array();
+		foreach (energyManagerClim::ROLES as $def) {
+			if ($def['required']) {
+				$missingAll[] = $def['label'];
+			}
+		}
+		$none = array('ids' => array(), 'missing' => $missingAll, 'cmds' => array(), 'error' => 'équipement jMQTT non choisi ou introuvable');
+		try {
+			$jm = ((int) $_jid > 0) ? eqLogic::byId((int) $_jid) : null;
+			if (!is_object($jm) || $jm->getEqType_name() !== 'jMQTT') {
+				return $none;
+			}
+			$str = function ($v) { return is_scalar($v) ? trim((string) $v) : ''; };
+			$list = array();
+			$byId = array();
+			foreach (cmd::byEqLogicId($jm->getId()) as $c) {
+				if (!is_object($c)) {
+					continue;
+				}
+				$byId[(int) $c->getId()] = $c;
+				$list[] = array(
+					'id' => (int) $c->getId(), 'type' => $str($c->getType()), 'subType' => $str($c->getSubType()),
+					'topic' => $str($c->getConfiguration('topic', '')), 'request' => $str($c->getConfiguration('request', '')),
+				);
+			}
+			$d = energyManagerClim::detect($list);
+			$d['cmds'] = array();
+			foreach ($d['ids'] as $role => $id) {
+				if (isset($byId[$id])) {
+					$d['cmds'][$role] = $byId[$id];
+				}
+			}
+			$d['error'] = '';
+			return $d;
+		} catch (Throwable $e) {
+			log::add('energyManager', 'error', 'Lecture des commandes jMQTT du split (id ' . (int) $_jid . ') : ' . $e->getMessage());
+			return $none;
+		}
+	}
+
+	/**
+	 * Équipement clim pour le moteur (champs attendus par energyManagerClim::decide, plus is_on, power_real, power_theo, mode, unit_temp).
+	 * Ne lève jamais d'exception : en cas de problème, le split est marqué hors ligne avec ses commandes manquantes.
+	 * @param float|null $_power puissance lue sur le split (W), null si absente ; répartie par groupe dans buildEquips()
+	 */
+	private static function climEquip($_eq, &$_power) {
+		$_power = null;
+		$num = function ($k, $d) use ($_eq) {
+			$v = $_eq->getConfiguration($k, '');
+			return is_numeric($v) ? (float) $v : (float) $d;
+		};
+		$g = $_eq->getConfiguration('clim_global', '');
+		$global = ($g === '' || $g === null) ? true : ((int) $g === 1);
+		$prio = (int) $_eq->getConfiguration('clim_priority', 1);
+		$e = array(
+			'id' => $_eq->getId(), 'type' => 'clim', 'name' => $_eq->getName(),
+			'mode' => 'auto',
+			'piloted' => ((int) $_eq->getConfiguration('piloted', 1) === 1),
+			'priority' => ($prio >= 1 && $prio <= 3) ? $prio : 1,
+			'group' => $global ? 'global' : 'eq' . $_eq->getId(),
+			'online' => false, 'cmds_ok' => false, 'missing' => array(), 'cmd_ids' => array(),
+			'mode_read' => null, 'setpoint' => null, 'room_temp' => null, 'unit_temp' => null,
+			'comfort' => max(0.0, min(10.0, $num('clim_comfort', 5))),
+			'max_heat' => $num('clim_max_heat', 26),
+			'min_cool' => $num('clim_min_cool', 20),
+			'midseason' => ($_eq->getConfiguration('clim_midseason', 'heat') === 'cool') ? 'cool' : 'heat',
+			'is_on' => false, 'power_real' => 0.0, 'power_theo' => 0,
+		);
+		try {
+			$cc = self::climCommands($_eq);
+			$e['missing'] = $cc['missing'];
+			$e['cmds_ok'] = (count($cc['missing']) === 0);
+			$e['cmd_ids'] = $cc['ids'];
+			$read = function ($role) use ($cc) {
+				return isset($cc['cmds'][$role]) ? self::readCmdObj($cc['cmds'][$role]) : null;
+			};
+			$fnum = function ($r) {
+				return ($r !== null && is_numeric($r['value'])) ? (float) $r['value'] : null;
+			};
+			$st = $read('status');
+			$e['online'] = ($st !== null && is_scalar($st['value']) && mb_strtolower(trim((string) $st['value'])) === 'online');
+			$m = $read('mode_info');
+			$mv = ($m !== null && is_scalar($m['value'])) ? mb_strtolower(trim((string) $m['value'])) : '';
+			$e['mode_read'] = ($mv === '') ? null : $mv;
+			$e['is_on'] = ($e['mode_read'] !== null && $e['mode_read'] !== 'off');
+			$e['setpoint'] = $fnum($read('setpoint_info'));
+			// sonde de la pièce : inconnue si absente ou plus vieille que 30 min
+			$rt = $read('room_temp');
+			$e['room_temp'] = ($rt !== null && $rt['age'] <= 1800) ? $fnum($rt) : null;
+			$e['unit_temp'] = $fnum($read('unit_temp'));
+			$_power = $fnum($read('power'));
+		} catch (Throwable $ex) {
+			log::add('energyManager', 'error', 'Lecture de la clim ' . $_eq->getName() . ' : ' . $ex->getMessage());
+			$e['online'] = false;
+			$e['cmds_ok'] = false;
+			if (count($e['missing']) === 0) {
+				$e['missing'] = array('lecture impossible');
+			}
+		}
+		return $e;
+	}
+
+	/**
+	 * Modes lus des splits de chaque groupe de clims, voyant rouge compris (un split réglé à la main dans le mode opposé
+	 * empêche d'allumer les autres splits d'un groupe global).
+	 * @return array groupe => string[] modes lus
+	 */
+	public static function climGroupModes(array $_allEquips) {
+		$out = array();
+		foreach ($_allEquips as $e) {
+			if (!isset($e['type']) || $e['type'] !== 'clim') {
+				continue;
+			}
+			$g = (string) $e['group'];
+			if (!isset($out[$g])) {
+				$out[$g] = array();
+			}
+			if (isset($e['mode_read']) && $e['mode_read'] !== null) {
+				$out[$g][] = (string) $e['mode_read'];
+			}
+		}
+		return $out;
 	}
 
 	/**
@@ -1602,6 +1773,28 @@ class energyManager extends eqLogic {
 				$old->remove(); // retirée : Stand-By = voiture débranchée, géré par teslasmartcharge
 			}
 			$this->createCmd('mode_inactive', 'Non actif', 'action', 'other');
+		} elseif ($type === 'clim') {
+			// pas de Mode auto / Forcé ON / Inactif : une clim suit sa journée (voyant vert) ou est laissée à la main (voyant rouge)
+			foreach (array('mode_auto', 'mode_on', 'mode_off') as $lid) {
+				$old = $this->getCmd(null, $lid);
+				if (is_object($old)) {
+					$old->remove();
+				}
+			}
+			$this->createCmd('comfort_info', 'Confort', 'info', 'numeric', '°C');
+			$cs = $this->createCmd('comfort_set', 'Définir le confort', 'action', 'slider');
+			if ($cs->getConfiguration('minValue', '') === '') {
+				$cs->setConfiguration('minValue', 0);
+				$cs->setConfiguration('maxValue', 10);
+				$cs->save();
+			}
+			$this->createCmd('midseason_info', 'Mode de mi-saison', 'info', 'string');
+			$this->createCmd('midseason_heat', 'Mi-saison Chaud', 'action', 'other');
+			$this->createCmd('midseason_cool', 'Mi-saison Froid', 'action', 'other');
+			$this->createCmd('setpoint', 'Consigne', 'info', 'numeric', '°C');
+			$this->createCmd('room_temp', 'Température pièce', 'info', 'numeric', '°C');
+			$this->createCmd('origin_setpoint', 'Consigne d\'origine', 'info', 'numeric', '°C');
+			$this->createCmd('ceiling', 'Plafond', 'info', 'numeric', '°C');
 		} else {
 			$this->createCmd('mode_auto', 'Mode auto', 'action', 'other');
 			$this->createCmd('mode_on', 'Forcé ON', 'action', 'other');
