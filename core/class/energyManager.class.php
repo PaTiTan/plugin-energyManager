@@ -99,7 +99,30 @@ class energyManager extends eqLogic {
 		if (isset($p['t'], $p['value']) && (time() - $fb['age']) < (int) $p['t']) {
 			return (float) $p['value'];
 		}
-		return (float) $fb['value'];
+		$w = self::fbWatts($_name, $fb['value'], $_default);
+		if ($w !== null) {
+			return $w;
+		}
+		// retour hors de la plage possible (unité mal réglée, registre mal décodé) : alerte, et on ne s'y fie pas
+		$unit = self::limitUnit($_name);
+		$labels = array('hoy' => 'limite Hoymiles', 'charge' => 'limite de charge batterie', 'inv' => 'limite onduleur Victron');
+		self::sendAlert('fb_range_' . $_name, 'warning', 'Retour illisible pour la ' . (isset($labels[$_name]) ? $labels[$_name] : $_name) . ' : ' . self::cmdTrace(self::cfg($_fbKey))
+			. ' (attendu entre 0 et ' . $_default . ' W' . ($unit === 'A' ? ', lu en A' : '') . '). Vérifie l\'unité de la commande dans la configuration du plugin.', time());
+		if (isset($p['t'], $p['value'])) {
+			return (float) $p['value']; // un ordre attend déjà sa confirmation : on ne le renvoie pas à chaque cycle
+		}
+		// limite de charge : -1 fait renvoyer une fois l'ordre à la bonne valeur (le moteur ne s'en sert que pour comparer)
+		return ($_name === 'charge') ? -1.0 : self::lastSent($_name, $_default);
+	}
+
+	/** Unité de la commande d'une limite : la charge du Victron peut être en A (registre DVCC 2705), les autres sont en W. */
+	private static function limitUnit($_name) {
+		return ($_name === 'charge' && (string) self::cfg('charge_unit', 'A') === 'A') ? 'A' : 'W';
+	}
+
+	/** Retour d'une limite ramené en W (null s'il est hors de la plage possible). */
+	private static function fbWatts($_name, $_value, $_max) {
+		return energyManagerEngine::limitFbWatts($_value, self::limitUnit($_name), (float) self::cfg('charge_volt', 52.6), $_max);
 	}
 
 	/** Heure lisible (HH:MM:SS) d'un timestamp, pour les journaux. */
@@ -1758,8 +1781,11 @@ class energyManager extends eqLogic {
 		}
 		$fbKey = array('hoy' => 'cmd_hoy_limit_fb', 'charge' => 'cmd_charge_limit_fb', 'inv' => 'cmd_inv_limit_fb');
 		$before = isset($fbKey[$_fbName]) && trim((string) self::cfg($fbKey[$_fbName])) !== '' ? self::cmdTrace(self::cfg($fbKey[$_fbName])) : 'aucun retour configuré';
-		$cmd->execCmd(array('slider' => $_value));
-		log::add('energyManager', 'debug', 'Ordre exécuté à ' . self::hms($_now) . ' : ' . $cmd->getHumanName() . ' ← ' . $_value . ' W ; retour avant l\'ordre : ' . $before);
+		$unit = self::limitUnit($_fbName);
+		$send = energyManagerEngine::chargeCmdValue($_value, $unit, (float) self::cfg('charge_volt', 52.6));
+		$cmd->execCmd(array('slider' => $send));
+		log::add('energyManager', 'debug', 'Ordre exécuté à ' . self::hms($_now) . ' : ' . $cmd->getHumanName() . ' ← ' . $_value . ' W'
+			. ($unit === 'A' ? ' (' . $send . ' A)' : '') . ' ; retour avant l\'ordre : ' . $before);
 		// une confirmation déjà en attente pour la même valeur garde son heure d'envoi (sinon un ordre répété à chaque cycle ne serait jamais vérifié)
 		$prev = self::cacheJson('energyManager::pending::' . $_fbName);
 		$t = (isset($prev['t'], $prev['value']) && abs((float) $prev['value'] - (float) $_value) < 1) ? (int) $prev['t'] : $_now;
@@ -1836,7 +1862,9 @@ class energyManager extends eqLogic {
 				continue; // pas de retour configuré : rien à vérifier
 			}
 			$tol = ($name === 'hoy') ? 100 : 60;
-			$match = is_numeric($fb['value']) && abs((float) $fb['value'] - (float) $p['value']) <= $tol;
+			$maxes = array('hoy' => array('hoy_max', 7600), 'charge' => array('charge_max', 3680), 'inv' => array('inv_max', 4000));
+			$fbW = self::fbWatts($name, $fb['value'], (float) self::cfg($maxes[$name][0], $maxes[$name][1]));
+			$match = $fbW !== null && abs($fbW - (float) $p['value']) <= $tol;
 			// retour relevé avant l'ordre : il ne dit rien de l'ordre. 5 s après l'envoi, on demande une relecture (au plus toutes les 30 s).
 			$staleFb = (time() - $fb['age']) < (int) $p['t'];
 			if (!$match && $staleFb && ($_now - $p['t']) >= 5 && ($_now - (int) (isset($p['refresh']) ? $p['refresh'] : 0)) >= 30) {

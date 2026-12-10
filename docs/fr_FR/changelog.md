@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.15.1
+
+- **Correctif : la limite de charge de la batterie était envoyée en watts sur un registre en ampères.** La commande de charge du Victron (registre DVCC 2705) attend un courant maximal en A ; energyManager y écrivait 1000, 2500 ou 3680, lus comme autant d'ampères : le curseur de charge ne limitait rien, et le retour (3680 A, affiché 193 570 W par le widget à 52,6 V) ne correspondait jamais à l'ordre. energyManager convertit désormais les watts en ampères (3680 W → 70 A, 2500 W → 48 A, 1000 W → 19 A) et reconvertit le retour en watts.
+- **Configuration du plugin** : « Unité de l'ordre et du retour de charge » (ampères par défaut, ou watts) et « Tension de conversion W ↔ A » (52,6 V par défaut).
+- **Retour illisible** (au-dessus du maximum de plus de 10 %) : il est ignoré, avec une alerte qui invite à vérifier l'unité ; pour la charge, l'ordre est renvoyé une fois à la bonne valeur. Un retour négatif (-1 côté Victron, « pas de limite ») vaut le maximum.
+
 ## 0.15.0
 
 - **Pilotage des climatisations réversibles** (un équipement par split, tri-split Mitsubishi avec ESP32 en jMQTT). Le plugin ne commande que le **mode** et la **consigne** ; la clim choisit sa puissance, la consigne sert de « robinet ».

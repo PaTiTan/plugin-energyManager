@@ -129,5 +129,20 @@ check('K14b aucun équipement : à fond', find_action($r, 'charge_limit') === nu
 $r = energyManagerEngine::decide($st(array('forecast_hourly' => $sunny, 'equips' => array(ecs(array('water_temp' => 45))))));
 check('K14c le ballon veut le soleil : le curseur s\'applique', find_action($r, 'charge_limit')['value'] == 1000);
 
+// --- Commande de charge du Victron en ampères (registre DVCC 2705) ---
+check('U1 en W : valeur envoyée telle quelle', energyManagerEngine::chargeCmdValue(2500, 'W', 52.6) == 2500);
+check('U2 en A : 3680 W → 70 A', energyManagerEngine::chargeCmdValue(3680, 'A', 52.6) === 70);
+check('U3 en A : 2500 W → 48 A', energyManagerEngine::chargeCmdValue(2500, 'A', 52.6) === 48);
+check('U4 en A : 1000 W → 19 A', energyManagerEngine::chargeCmdValue(1000, 'A', 52.6) === 19);
+check('U5 en A : 0 W → 0 A', energyManagerEngine::chargeCmdValue(0, 'A', 52.6) === 0);
+check('U6 tension absurde : 52,6 V par défaut', energyManagerEngine::chargeCmdValue(3680, 'A', 0) === 70);
+check('U7 retour 70 A → 3682 W', abs(energyManagerEngine::limitFbWatts(70, 'A', 52.6, 3680) - 3682) < 1);
+check('U8 retour en W inchangé', energyManagerEngine::limitFbWatts(2500, 'W', 52.6, 3680) == 2500);
+check('U9 retour -1 (pas de limite DVCC) = maximum', energyManagerEngine::limitFbWatts(-1, 'A', 52.6, 3680) == 3680);
+check('U10 retour 3680 lu en A (ancien bug) : illisible', energyManagerEngine::limitFbWatts(3680, 'A', 52.6, 3680) === null);
+check('U11 retour 193570 W : illisible', energyManagerEngine::limitFbWatts(193570, 'W', 52.6, 3680) === null);
+check('U12 retour non numérique : illisible', energyManagerEngine::limitFbWatts('', 'W', 52.6, 3680) === null);
+check('U13 retour un peu au-dessus du maximum (arrondi) : accepté', energyManagerEngine::limitFbWatts(3700, 'W', 52.6, 3680) == 3700);
+
 echo PHP_EOL . ($fail === 0 ? 'Tous les tests passent.' : $fail . ' test(s) en échec.') . PHP_EOL;
 exit($fail === 0 ? 0 : 1);

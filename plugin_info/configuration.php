@@ -114,8 +114,18 @@ function em_val_row($key, $label, $default, $help = '', $unit = '') {
 		<?php em_cmd_row('cmd_kwh_discharge', '{{kWh du jour déchargés (batterie) (réservé, pas encore utilisé)}}'); ?>
 
 		<legend><i class="fas fa-car-battery"></i> {{Victron MultiPlus-II (ordres et retours)}}</legend>
-		<?php em_cmd_row('cmd_charge_limit', '{{Ordre : puissance de charge batterie}}', 'action', '{{0 à 3680 W, par pas de 5 A.}}'); ?>
-		<?php em_cmd_row('cmd_charge_limit_fb', '{{Retour : puissance de charge batterie}}'); ?>
+		<?php em_cmd_row('cmd_charge_limit', '{{Ordre : puissance de charge batterie}}', 'action', '{{Courant de charge maximal DVCC (registre 2705, en A), ou puissance en W selon l\'unité ci-dessous.}}'); ?>
+		<?php em_cmd_row('cmd_charge_limit_fb', '{{Retour : puissance de charge batterie}}', 'info', '{{Même unité que l\'ordre.}}'); ?>
+		<div class="form-group">
+			<label class="col-md-4 control-label">{{Unité de l'ordre et du retour de charge}}</label>
+			<div class="col-md-3">
+				<select class="configKey form-control" data-l1key="charge_unit">
+					<option value="A">{{Ampères (registre DVCC du Victron)}}</option>
+					<option value="W">{{Watts}}</option>
+				</select>
+			</div>
+		</div>
+		<?php em_val_row('charge_volt', '{{Tension de conversion W ↔ A}}', '52.6', '{{Tension moyenne de la batterie. Sert seulement si l\'unité est en ampères : 3680 W ÷ 52,6 V = 70 A.}}', 'V'); ?>
 		<?php em_cmd_row('cmd_inv_limit', '{{Ordre : puissance onduleur}}', 'action', '{{0 à 4000 W, par pas de 50 W.}}'); ?>
 		<?php em_cmd_row('cmd_inv_limit_fb', '{{Retour : puissance onduleur}}'); ?>
 		<?php em_cmd_row('cmd_soc_min', '{{Ordre : SOC mini (réservé, pas encore utilisé)}}', 'action', '{{5 à 100 %.}}'); ?>

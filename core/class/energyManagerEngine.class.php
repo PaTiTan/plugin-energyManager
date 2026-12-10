@@ -932,6 +932,37 @@ class energyManagerEngine {
 	 * qui atteint la réserve de nuit + marge à l'heure du soir ; il monte tout de suite et ne redescend qu'après charge_down_delay.
 	 * @return array choice, auto, level, watts, why, mem (charge_auto, charge_down_since)
 	 */
+	/**
+	 * Valeur à écrire sur la commande de charge du Victron pour une limite en W.
+	 * En A (registre DVCC 2705, courant de charge maximal) : conversion avec la tension de la batterie, arrondie à l'ampère.
+	 */
+	public static function chargeCmdValue($watts, $unit, $volt) {
+		if ($unit !== 'A') {
+			return $watts;
+		}
+		$volt = ((float) $volt >= 10) ? (float) $volt : 52.6;
+		return (int) max(0, round((float) $watts / $volt));
+	}
+
+	/**
+	 * Retour d'une limite (Victron, Hoymiles) ramené en W, ou null s'il est illisible :
+	 * non numérique, ou au-dessus du maximum avec une marge de 10 % (unité mal réglée, registre mal décodé).
+	 * Une valeur négative (-1 côté Victron) veut dire « pas de limite » : le maximum.
+	 */
+	public static function limitFbWatts($value, $unit, $volt, $max) {
+		if (!is_numeric($value)) {
+			return null;
+		}
+		$v = (float) $value;
+		if ($v < 0) {
+			return (float) $max;
+		}
+		if ($unit === 'A') {
+			$v = $v * (((float) $volt >= 10) ? (float) $volt : 52.6);
+		}
+		return ($v > (float) $max * 1.1) ? null : $v;
+	}
+
 	public static function chargeLevel(array $s, array $cfg, array $equips, array $mem) {
 		$watts = array('low' => (float) $cfg['charge_low'], 'medium' => (float) $cfg['charge_medium'], 'high' => (float) $cfg['charge_max']);
 		$order = array('low' => 0, 'medium' => 1, 'high' => 2);
