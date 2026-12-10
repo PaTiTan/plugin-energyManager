@@ -213,8 +213,18 @@ class energyManagerClim {
 			$members = self::members($clims, $g);
 
 			// Soir : production sous le seuil depuis assez longtemps → consigne d'origine puis Off.
-			if ($gs['started'] && !$gs['stopped'] && $mem['below_since'] > 0 && $now - $mem['below_since'] >= $stopDelay) {
-				$gs['stopped'] = 1;
+			// Aussi pour un split resté allumé par le plugin un jour précédent (groupe pas démarré aujourd'hui) :
+			// il est arrêté, mais le groupe n'est pas marqué arrêté (le matin suivant peut encore le démarrer).
+			$hasOurs = false;
+			foreach ($members as $c) {
+				if (self::isOurs($mem, (int) $c['id'])) {
+					$hasOurs = true;
+				}
+			}
+			if (($gs['started'] || $hasOurs) && !$gs['stopped'] && $mem['below_since'] > 0 && $now - $mem['below_since'] >= $stopDelay) {
+				if ($gs['started']) {
+					$gs['stopped'] = 1;
+				}
 				foreach ($members as $c) {
 					$id = (int) $c['id'];
 					if (!self::usable($c) || !self::isOurs($mem, $id)) {
@@ -303,7 +313,8 @@ class energyManagerClim {
 			$mem['groups'][$g] = $gs;
 		}
 
-		// Régulation : splits allumés par le plugin, groupe démarré et non arrêté, sans ordre dans ce cycle.
+		// Régulation : splits allumés par le plugin, groupe non arrêté, sans ordre dans ce cycle.
+		// La montée demande un groupe démarré aujourd'hui ; la baisse vaut aussi pour un split resté allumé la veille.
 		$stepInterval = self::cfg($ctx, 'clim_step_interval');
 		$step = self::cfg($ctx, 'clim_step');
 		$cands = array();
@@ -313,14 +324,14 @@ class energyManagerClim {
 				continue;
 			}
 			$gs = self::groupState($mem, $c['group']);
-			if (!$gs['started'] || $gs['stopped']) {
+			if ($gs['stopped']) {
 				continue;
 			}
 			$sp = self::currentSetpoint($c, $mem['splits'][$id], $now);
 			if ($sp === null) {
 				continue;
 			}
-			$cands[] = array('c' => $c, 'id' => $id, 'g' => (string) $c['group'], 'sp' => $sp,
+			$cands[] = array('c' => $c, 'id' => $id, 'g' => (string) $c['group'], 'sp' => $sp, 'started' => !empty($gs['started']),
 				'ready' => ($now - (int) $gs['last_step'] >= $stepInterval));
 		}
 		usort($cands, function ($a, $b) {
@@ -343,9 +354,10 @@ class energyManagerClim {
 					$ms = $mem['splits'][$k['id']];
 					$mode = $ms['mode'];
 					$room = self::room($k['c']);
-					// Plancher : consigne de repos ; sonde inconnue → la consigne d'origine.
+					// Plancher : consigne de repos ; sonde inconnue → la borne de l'ESP (16 en Chaud, 31 en Froid),
+					// la baisse reste possible.
 					$floor = ($room !== null) ? self::restFor($room, $mode, $k['c'])
-						: self::bound(self::round05($ms['origin']), self::SETPOINT_MIN, self::SETPOINT_MAX);
+						: (($mode === 'heat') ? (float) self::SETPOINT_MIN : (float) self::SETPOINT_MAX);
 					if (!self::lower($floor, $k['sp'], $mode)) {
 						continue;
 					}
@@ -375,7 +387,7 @@ class energyManagerClim {
 			// Monter : le split le plus prioritaire sous son plafond, sonde connue.
 			foreach ($cands as $k) {
 				$room = self::room($k['c']);
-				if (!$k['ready'] || $room === null) {
+				if (!$k['started'] || !$k['ready'] || $room === null) {
 					continue;
 				}
 				$ms = $mem['splits'][$k['id']];
