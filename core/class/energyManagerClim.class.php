@@ -19,14 +19,25 @@
  * Pilotage des climatisations réversibles d'Energy Manager.
  *
  * Classe PURE (aucune dépendance à Jeedom) : elle retrouve les commandes jMQTT d'un split
- * à partir de leur topic (et de la valeur envoyée pour les modes), et fournit les petits
- * calculs de consigne (arrondis au demi-degré, consigne de repos, plafond).
+ * à partir de leur topic (et de la valeur envoyée pour les modes), fournit les petits
+ * calculs de consigne (arrondis au demi-degré, consigne de repos, plafond) et décide
+ * de la journée des splits (allumage du matin, régulation de la consigne, arrêt du soir).
  */
 class energyManagerClim {
 
 	/** Consigne mini et maxi acceptée par les splits (°C). */
 	const SETPOINT_MIN = 16;
 	const SETPOINT_MAX = 31;
+
+	/** Délai d'écho de l'ESP (s) : juste après un ordre, la consigne lue peut encore être l'ancienne. */
+	const ECHO_DELAY = 120;
+
+	/** Réglages de secours si le contexte ne les porte pas (les vraies valeurs sont dans energyManagerEngine::DEFAULTS). */
+	const CFG_FALLBACK = array(
+		'clim_margin' => 200, 'clim_start_delay' => 600, 'clim_stop_delay' => 1800, 'clim_step_interval' => 240,
+		'clim_step' => 0.5, 'clim_up_w' => 200, 'clim_rest_import' => 1000,
+		'talon' => 400, 'settle' => 30, 'imp_hold' => 30,
+	);
 
 	/**
 	 * Rôles des commandes d'un split jMQTT.
@@ -107,6 +118,11 @@ class energyManagerClim {
 		return ceil(((float) $v) * 2 - 1e-9) / 2;
 	}
 
+	/** Arrondi au demi-degré inférieur (même marge de 1e-9 que ceil05). */
+	public static function floor05($v) {
+		return floor(((float) $v) * 2 + 1e-9) / 2;
+	}
+
 	/** Borne $v dans [$lo ; $hi]. */
 	public static function bound($v, $lo, $hi) {
 		return (float) max($lo, min($hi, $v));
@@ -137,5 +153,521 @@ class energyManagerClim {
 			$v = max(((float) $origin) - $comfort, $minCool, self::SETPOINT_MIN);
 		}
 		return self::round05($v);
+	}
+
+	/* ------------------------------------------------------------------------------------
+	 * Journée et régulation des splits
+	 * ---------------------------------------------------------------------------------- */
+
+	/**
+	 * Décide des ordres du cycle pour les clims confiées au moteur (voyant vert).
+	 *
+	 * @param array $clims splits du cycle : id, name, priority (1-3), group, online, cmds_ok, missing, mode_read,
+	 *                     setpoint, room_temp (null si inconnue ou périmée), comfort, max_heat, min_cool, midseason
+	 * @param array $ctx   now, pv, injection, import, hoy_hidden, imp_since, tesla_holds, started, last_start,
+	 *                     rad_shed, season ('heat'|'cool'|'off'), group_modes (groupe => modes lus), cfg
+	 * @param array $mem   mémoire du module (day, above_since, below_since, groups, splits)
+	 * @return array actions, avis, events, state, stepped_up, rad_allowed, wants_more, mem
+	 */
+	public static function decide(array $clims, array $ctx, array $mem) {
+		$now = (int) $ctx['now'];
+		$mem = self::normalize($mem, $now);
+		$actions = array();
+		$avis = array();
+		$events = array();
+		$touched = array(); // splits ayant déjà reçu une consigne dans ce cycle
+		$manual = array();
+		$steppedUp = false;
+
+		// Splits qui ne sont plus confiés au moteur : oubliés.
+		$byId = array();
+		foreach ($clims as $c) {
+			$byId[(int) $c['id']] = $c;
+		}
+		foreach (array_keys($mem['splits']) as $id) {
+			if (!isset($byId[(int) $id])) {
+				unset($mem['splits'][$id]);
+			}
+		}
+
+		// Minuteries matin / soir, communes à tous les groupes.
+		$pv = isset($ctx['pv']) ? (float) $ctx['pv'] : 0.0;
+		$threshold = self::cfg($ctx, 'talon') + self::cfg($ctx, 'clim_margin');
+		if ($pv >= $threshold) {
+			if ($mem['above_since'] <= 0) {
+				$mem['above_since'] = $now;
+			}
+			$mem['below_since'] = 0;
+		} else {
+			if ($mem['below_since'] <= 0) {
+				$mem['below_since'] = $now;
+			}
+			$mem['above_since'] = 0;
+		}
+		$startDelay = self::cfg($ctx, 'clim_start_delay');
+		$stopDelay = self::cfg($ctx, 'clim_stop_delay');
+
+		foreach (self::groupNames($clims) as $g) {
+			$gs = self::groupState($mem, $g);
+			$mode = self::groupMode($clims, $ctx, $g);
+			$members = self::members($clims, $g);
+
+			// Soir : production sous le seuil depuis assez longtemps → consigne d'origine puis Off.
+			if ($gs['started'] && !$gs['stopped'] && $mem['below_since'] > 0 && $now - $mem['below_since'] >= $stopDelay) {
+				$gs['stopped'] = 1;
+				foreach ($members as $c) {
+					$id = (int) $c['id'];
+					if (!self::usable($c) || !self::isOurs($mem, $id)) {
+						continue;
+					}
+					$origin = self::bound(self::round05($mem['splits'][$id]['origin']), self::SETPOINT_MIN, self::SETPOINT_MAX);
+					$text = 'soir : consigne d\'origine ' . self::fmt($origin) . ' °C remise, puis Arrêt';
+					$actions[] = array('type' => 'clim_setpoint', 'id' => $id, 'value' => $origin, 'reason' => $text);
+					$actions[] = array('type' => 'clim_mode', 'id' => $id, 'value' => 'off', 'reason' => $text);
+					$avis[$id] = array('verdict' => 'off', 'text' => $text);
+					$touched[$id] = true;
+					unset($mem['splits'][$id]);
+				}
+				$mem['groups'][$g] = $gs;
+				continue;
+			}
+
+			// Matin : production au-dessus du seuil depuis assez longtemps → le groupe démarre.
+			$justStarted = false;
+			if (!$gs['started'] && !$gs['stopped'] && $mem['above_since'] > 0 && $now - $mem['above_since'] >= $startDelay) {
+				$gs['started'] = 1;
+				$gs['last_step'] = $now; // premier pas de régulation après un intervalle complet
+				$justStarted = true;
+			}
+
+			// Groupe démarré : chaque split vert pas encore allumé par le plugin suit la séquence du matin.
+			if ($gs['started'] && !$gs['stopped']) {
+				$opposite = ($mode === 'heat') ? 'cool' : 'heat';
+				$conflict = in_array($opposite, self::groupModes($clims, $ctx, $g), true);
+				foreach ($members as $c) {
+					$id = (int) $c['id'];
+					if (!self::usable($c)) {
+						continue;
+					}
+					$read = (isset($c['mode_read']) && $c['mode_read'] !== null) ? (string) $c['mode_read'] : null;
+					$ours = self::isOurs($mem, $id);
+					if ($ours) {
+						if (!$justStarted || $read !== 'off') {
+							if ($justStarted) {
+								// Nouveau jour, split resté allumé par le plugin : il continue ; plafond recalculé
+								// depuis la consigne d'origine mémorisée (jamais depuis la consigne lue).
+								$ms = $mem['splits'][$id];
+								$mem['splits'][$id]['ceiling'] = self::ceilingFor($ms['origin'], $ms['mode'], $c);
+							}
+							continue;
+						}
+						// Allumé par le plugin mais lu à l'arrêt au démarrage du matin : séquence refaite, origine gardée.
+					} elseif ($read === null) {
+						$avis[$id] = array('verdict' => 'wait', 'text' => 'mode lu inconnu : pas d\'allumage');
+						continue;
+					} elseif ($read !== 'off') {
+						$text = $justStarted ? 'déjà allumée au démarrage du matin' : 'déjà allumée au moment de la démarrer';
+						$events[] = array('type' => 'manual', 'id' => $id, 'reason' => $text);
+						$avis[$id] = array('verdict' => 'manual', 'text' => $text . ' : réglage manuel, non pilotée');
+						$manual[$id] = true;
+						continue;
+					}
+					if ($conflict) {
+						$avis[$id] = array('verdict' => 'wait', 'text' => 'conflit : un split du groupe est en ' . self::modeLabel($opposite) . ' (réglé à la main)');
+						continue;
+					}
+					$room = self::room($c);
+					if ($room === null) {
+						$avis[$id] = array('verdict' => 'wait', 'text' => 'température de la pièce inconnue ou périmée');
+						continue;
+					}
+					if ($ours) {
+						$origin = (float) $mem['splits'][$id]['origin'];
+					} elseif (isset($c['setpoint']) && is_numeric($c['setpoint'])) {
+						$origin = (float) $c['setpoint'];
+					} else {
+						$avis[$id] = array('verdict' => 'wait', 'text' => 'consigne lue inconnue : pas d\'allumage');
+						continue;
+					}
+					$ceiling = self::ceilingFor($origin, $mode, $c);
+					$rest = self::restFor($room, $mode, $c);
+					$text = 'en ' . self::modeLabel($mode) . ', consigne de repos ' . self::fmt($rest) . ' °C (plafond ' . self::fmt($ceiling) . ')';
+					$actions[] = array('type' => 'clim_setpoint', 'id' => $id, 'value' => $rest, 'reason' => $text);
+					$actions[] = array('type' => 'clim_mode', 'id' => $id, 'value' => $mode, 'reason' => $text);
+					$avis[$id] = array('verdict' => 'on', 'text' => $text);
+					$mem['splits'][$id] = array('origin' => $origin, 'ceiling' => $ceiling, 'mode' => $mode, 'on_by_us' => 1,
+						'sent' => $rest, 'sent_at' => $now);
+					$touched[$id] = true;
+				}
+			}
+			$mem['groups'][$g] = $gs;
+		}
+
+		// Régulation : splits allumés par le plugin, groupe démarré et non arrêté, sans ordre dans ce cycle.
+		$stepInterval = self::cfg($ctx, 'clim_step_interval');
+		$step = self::cfg($ctx, 'clim_step');
+		$cands = array();
+		foreach ($clims as $c) {
+			$id = (int) $c['id'];
+			if (!self::usable($c) || isset($touched[$id]) || !self::isOurs($mem, $id)) {
+				continue;
+			}
+			$gs = self::groupState($mem, $c['group']);
+			if (!$gs['started'] || $gs['stopped']) {
+				continue;
+			}
+			$sp = self::currentSetpoint($c, $mem['splits'][$id], $now);
+			if ($sp === null) {
+				continue;
+			}
+			$cands[] = array('c' => $c, 'id' => $id, 'g' => (string) $c['group'], 'sp' => $sp,
+				'ready' => ($now - (int) $gs['last_step'] >= $stepInterval));
+		}
+		usort($cands, function ($a, $b) {
+			$pa = isset($a['c']['priority']) ? (int) $a['c']['priority'] : 1;
+			$pb = isset($b['c']['priority']) ? (int) $b['c']['priority'] : 1;
+			return ($pa !== $pb) ? ($pa - $pb) : ($a['id'] - $b['id']);
+		});
+
+		$done = false;
+		$import = isset($ctx['import']) ? (float) $ctx['import'] : 0.0;
+		$impSince = isset($ctx['imp_since']) ? (int) $ctx['imp_since'] : 0;
+		if ($impSince > 0 && $now - $impSince >= self::cfg($ctx, 'imp_hold')) {
+			// Baisser : le split le moins prioritaire au-dessus du repos.
+			$toRest = $import >= self::cfg($ctx, 'clim_rest_import');
+			if ($toRest || empty($ctx['rad_shed'])) {
+				foreach (array_reverse($cands) as $k) {
+					if (!$toRest && !$k['ready']) {
+						continue;
+					}
+					$ms = $mem['splits'][$k['id']];
+					$mode = $ms['mode'];
+					$room = self::room($k['c']);
+					// Plancher : consigne de repos ; sonde inconnue → la consigne d'origine.
+					$floor = ($room !== null) ? self::restFor($room, $mode, $k['c'])
+						: self::bound(self::round05($ms['origin']), self::SETPOINT_MIN, self::SETPOINT_MAX);
+					if (!self::lower($floor, $k['sp'], $mode)) {
+						continue;
+					}
+					if ($toRest) {
+						$new = $floor;
+						$text = 'retour au repos ' . self::fmt($new) . ' °C : soutirage ' . (int) round($import) . ' W';
+					} else {
+						$new = ($mode === 'heat') ? max(self::round05($k['sp'] - $step), $floor) : min(self::round05($k['sp'] + $step), $floor);
+						$text = 'consigne ' . self::fmt($new) . ' °C (repos ' . self::fmt($floor) . ') : soutirage ' . (int) round($import) . ' W';
+					}
+					$new = self::bound($new, self::SETPOINT_MIN, self::SETPOINT_MAX);
+					$actions[] = array('type' => 'clim_setpoint', 'id' => $k['id'], 'value' => $new, 'reason' => $text);
+					$avis[$k['id']] = array('verdict' => 'down', 'text' => $text);
+					$mem['splits'][$k['id']]['sent'] = $new;
+					$mem['splits'][$k['id']]['sent_at'] = $now;
+					$mem['groups'][$k['g']]['last_step'] = $now;
+					$done = true;
+					break;
+				}
+			}
+		}
+
+		$lost = (isset($ctx['injection']) ? (float) $ctx['injection'] : 0.0) + (isset($ctx['hoy_hidden']) ? (float) $ctx['hoy_hidden'] : 0.0);
+		$lastStart = isset($ctx['last_start']) ? (int) $ctx['last_start'] : 0;
+		if (!$done && $lost >= self::cfg($ctx, 'clim_up_w') && empty($ctx['tesla_holds']) && empty($ctx['started'])
+			&& $now - $lastStart >= self::cfg($ctx, 'settle')) {
+			// Monter : le split le plus prioritaire sous son plafond, sonde connue.
+			foreach ($cands as $k) {
+				$room = self::room($k['c']);
+				if (!$k['ready'] || $room === null) {
+					continue;
+				}
+				$ms = $mem['splits'][$k['id']];
+				$mode = $ms['mode'];
+				$ceiling = (float) $ms['ceiling'];
+				if (!self::lower($k['sp'], $ceiling, $mode)) {
+					continue;
+				}
+				if ($mode === 'heat') {
+					// Depuis le repos : pièce arrondie au 0,5 supérieur + 0,5, pour que la clim démarre vraiment.
+					$new = ($k['sp'] <= $room) ? self::ceil05($room) + 0.5 : self::round05($k['sp'] + $step);
+					$new = min($new, $ceiling);
+				} else {
+					$new = ($k['sp'] >= $room) ? self::floor05($room) - 0.5 : self::round05($k['sp'] - $step);
+					$new = max($new, $ceiling);
+				}
+				$new = self::bound($new, self::SETPOINT_MIN, self::SETPOINT_MAX);
+				if (!self::lower($k['sp'], $new, $mode)) {
+					continue;
+				}
+				$text = 'consigne ' . self::fmt($new) . ' °C (plafond ' . self::fmt($ceiling) . ') : ' . (int) round($lost) . ' W perdus';
+				$actions[] = array('type' => 'clim_setpoint', 'id' => $k['id'], 'value' => $new, 'reason' => $text);
+				$avis[$k['id']] = array('verdict' => 'up', 'text' => $text);
+				$mem['splits'][$k['id']]['sent'] = $new;
+				$mem['splits'][$k['id']]['sent_at'] = $now;
+				$mem['groups'][$k['g']]['last_step'] = $now;
+				$steppedUp = true;
+				break;
+			}
+		}
+
+		// État, avis par défaut et radiateurs autorisés (sur l'état après les ordres du cycle).
+		$state = array();
+		$radAllowed = true;
+		foreach ($clims as $c) {
+			$id = (int) $c['id'];
+			$ms = self::isOurs($mem, $id) ? $mem['splits'][$id] : null;
+			$origin = ($ms !== null) ? (float) $ms['origin'] : null;
+			$ceiling = ($ms !== null) ? (float) $ms['ceiling'] : null;
+			$on = (isset($c['mode_read']) && $c['mode_read'] !== null && $c['mode_read'] !== 'off');
+			$gs = self::groupState($mem, $c['group']);
+			if (empty($c['online'])) {
+				$st = 'offline';
+				$default = array('verdict' => $on ? 'keep_on' : 'keep_off', 'text' => 'ESP hors ligne');
+			} elseif (empty($c['cmds_ok'])) {
+				$st = 'missing';
+				$missing = (isset($c['missing']) && is_array($c['missing'])) ? $c['missing'] : array();
+				$default = array('verdict' => $on ? 'keep_on' : 'keep_off', 'text' => 'commandes introuvables : ' . implode(', ', $missing));
+			} elseif (isset($manual[$id])) {
+				$st = 'manual';
+				$default = array('verdict' => 'manual', 'text' => 'réglage manuel');
+			} elseif ($ms !== null) {
+				$mode = $ms['mode'];
+				$sp = self::currentSetpoint($c, $ms, $now);
+				$room = self::room($c);
+				if ($sp !== null && !self::lower($sp, $ceiling, $mode)) {
+					$st = 'ceiling';
+				} elseif ($sp !== null && $room !== null && !self::lower(self::restFor($room, $mode, $c), $sp, $mode)) {
+					$st = 'rest';
+				} else {
+					$st = 'regul';
+				}
+				$text = 'en ' . self::modeLabel($mode) . ', consigne ' . ($sp !== null ? self::fmt($sp) . ' °C' : 'inconnue')
+					. ' (plafond ' . self::fmt($ceiling) . ')';
+				if ($room === null) {
+					$text .= ' ; température de la pièce inconnue ou périmée : pas de montée';
+				}
+				$default = array('verdict' => 'keep_on', 'text' => $text);
+				if ($gs['started'] && !$gs['stopped'] && self::canRise($c, $ms, $now)) {
+					$radAllowed = false;
+				}
+			} else {
+				$st = 'off';
+				if ($gs['stopped']) {
+					$default = array('verdict' => 'keep_off', 'text' => 'arrêtée pour aujourd\'hui');
+				} elseif ($mem['above_since'] > 0) {
+					$left = (int) ceil(max(0, $startDelay - ($now - $mem['above_since'])) / 60);
+					$default = array('verdict' => 'wait', 'text' => 'démarrage du matin dans ' . $left . ' min');
+				} else {
+					$default = array('verdict' => 'keep_off', 'text' => 'production ' . (int) round($pv) . ' W sous le seuil de ' . (int) round($threshold) . ' W');
+				}
+			}
+			$state[$id] = array('state' => $st, 'origin' => $origin, 'ceiling' => $ceiling);
+			if (!isset($avis[$id])) {
+				$avis[$id] = $default;
+			}
+		}
+
+		return array(
+			'actions' => $actions,
+			'avis' => $avis,
+			'events' => $events,
+			'state' => $state,
+			'stepped_up' => $steppedUp,
+			'rad_allowed' => $radAllowed,
+			'wants_more' => self::wantsMore($clims, $ctx, $mem),
+			'mem' => $mem,
+		);
+	}
+
+	/**
+	 * Une clim peut-elle encore prendre du surplus ? (sans effet : utilisée par le curseur de charge du moteur)
+	 * Vrai si un split en ligne et pilotable, d'un groupe non arrêté : groupe non démarré avec la production
+	 * au-dessus du seuil, ou split allumé par le plugin sous son plafond (sonde connue), ou split à allumer.
+	 */
+	public static function wantsMore(array $clims, array $ctx, array $mem) {
+		$now = (int) $ctx['now'];
+		$mem = self::normalize($mem, $now);
+		$pv = isset($ctx['pv']) ? (float) $ctx['pv'] : 0.0;
+		$threshold = self::cfg($ctx, 'talon') + self::cfg($ctx, 'clim_margin');
+		foreach ($clims as $c) {
+			if (!self::usable($c)) {
+				continue;
+			}
+			$id = (int) $c['id'];
+			$gs = self::groupState($mem, $c['group']);
+			if ($gs['stopped']) {
+				continue;
+			}
+			$ours = self::isOurs($mem, $id);
+			if (!$ours && (!isset($c['mode_read']) || $c['mode_read'] !== 'off')) {
+				continue; // allumée à la main (ou mode inconnu) : pas pour nous
+			}
+			if (!$gs['started']) {
+				if ($pv >= $threshold) {
+					return true;
+				}
+				continue;
+			}
+			if ($ours) {
+				if (self::canRise($c, $mem['splits'][$id], $now)) {
+					return true;
+				}
+				continue;
+			}
+			// Split vert pas encore allumé dans un groupe démarré : il le sera s'il n'y a ni conflit ni sonde inconnue.
+			$mode = self::groupMode($clims, $ctx, $c['group']);
+			$opposite = ($mode === 'heat') ? 'cool' : 'heat';
+			if (self::room($c) !== null && isset($c['setpoint']) && is_numeric($c['setpoint'])
+				&& !in_array($opposite, self::groupModes($clims, $ctx, $c['group']), true)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/** Mémoire remise en forme pour le jour de $now : un nouveau jour remet les groupes à zéro, garde minuteries et splits. */
+	private static function normalize(array $mem, $now) {
+		$day = date('Ymd', (int) $now);
+		$sameDay = isset($mem['day']) && (string) $mem['day'] === $day;
+		return array(
+			'day' => $day,
+			'above_since' => isset($mem['above_since']) ? (int) $mem['above_since'] : 0,
+			'below_since' => isset($mem['below_since']) ? (int) $mem['below_since'] : 0,
+			'groups' => ($sameDay && isset($mem['groups']) && is_array($mem['groups'])) ? $mem['groups'] : array(),
+			'splits' => (isset($mem['splits']) && is_array($mem['splits'])) ? $mem['splits'] : array(),
+		);
+	}
+
+	/** Réglage lu dans $ctx['cfg'], valeur de secours sinon. */
+	private static function cfg(array $ctx, $key) {
+		if (isset($ctx['cfg'][$key]) && is_numeric($ctx['cfg'][$key])) {
+			return (float) $ctx['cfg'][$key];
+		}
+		return (float) self::CFG_FALLBACK[$key];
+	}
+
+	/** Le split est-il pilotable dans ce cycle ? (ESP en ligne, commandes trouvées) */
+	private static function usable(array $c) {
+		return !empty($c['online']) && !empty($c['cmds_ok']);
+	}
+
+	/** Le split a-t-il été allumé par le plugin ? */
+	private static function isOurs(array $mem, $id) {
+		return isset($mem['splits'][$id]) && !empty($mem['splits'][$id]['on_by_us']);
+	}
+
+	/** Température de la pièce, null si inconnue ou périmée. */
+	private static function room(array $c) {
+		return (isset($c['room_temp']) && is_numeric($c['room_temp'])) ? (float) $c['room_temp'] : null;
+	}
+
+	/**
+	 * Consigne actuelle du split : la dernière envoyée tant que l'écho de l'ESP peut manquer, la consigne lue sinon.
+	 * @return float|null
+	 */
+	private static function currentSetpoint(array $c, array $ms, $now) {
+		if (isset($ms['sent'], $ms['sent_at']) && $now - (int) $ms['sent_at'] < self::ECHO_DELAY) {
+			return (float) $ms['sent'];
+		}
+		return (isset($c['setpoint']) && is_numeric($c['setpoint'])) ? (float) $c['setpoint'] : null;
+	}
+
+	/** $a est-il du côté « repos » de $b ? (Chaud : plus bas ; Froid : plus haut) */
+	private static function lower($a, $b, $mode) {
+		return ($mode === 'heat') ? ($a < $b - 1e-6) : ($a > $b + 1e-6);
+	}
+
+	/** Le split allumé par le plugin peut-il encore monter ? (sonde connue, consigne sous le plafond) */
+	private static function canRise(array $c, array $ms, $now) {
+		if (!self::usable($c) || self::room($c) === null) {
+			return false;
+		}
+		$sp = self::currentSetpoint($c, $ms, $now);
+		return $sp !== null && self::lower($sp, (float) $ms['ceiling'], $ms['mode']);
+	}
+
+	/** Plafond du split, borné à [16 ; 31]. */
+	private static function ceilingFor($origin, $mode, array $c) {
+		$comfort = isset($c['comfort']) ? (float) $c['comfort'] : 5.0;
+		$maxHeat = isset($c['max_heat']) ? (float) $c['max_heat'] : 26.0;
+		$minCool = isset($c['min_cool']) ? (float) $c['min_cool'] : 20.0;
+		return self::bound(self::ceiling($origin, $mode, $comfort, $maxHeat, $minCool), self::SETPOINT_MIN, self::SETPOINT_MAX);
+	}
+
+	/** Consigne de repos du split, aussi dans les garde-fous (jamais au-dessus du maxi Chaud, ni sous le mini Froid). */
+	private static function restFor($room, $mode, array $c) {
+		$rest = self::restSetpoint($room, $mode);
+		if ($mode === 'heat') {
+			$maxHeat = isset($c['max_heat']) ? self::floor05($c['max_heat']) : 26.0;
+			$rest = min($rest, $maxHeat);
+		} else {
+			$minCool = isset($c['min_cool']) ? self::ceil05($c['min_cool']) : 20.0;
+			$rest = max($rest, $minCool);
+		}
+		return self::bound($rest, self::SETPOINT_MIN, self::SETPOINT_MAX);
+	}
+
+	/** Groupes présents, dans l'ordre d'apparition. */
+	private static function groupNames(array $clims) {
+		$out = array();
+		foreach ($clims as $c) {
+			$g = (string) $c['group'];
+			if (!in_array($g, $out, true)) {
+				$out[] = $g;
+			}
+		}
+		return $out;
+	}
+
+	/** Splits d'un groupe, par id croissant. */
+	private static function members(array $clims, $g) {
+		$out = array();
+		foreach ($clims as $c) {
+			if ((string) $c['group'] === (string) $g) {
+				$out[] = $c;
+			}
+		}
+		usort($out, function ($a, $b) {
+			return (int) $a['id'] - (int) $b['id'];
+		});
+		return $out;
+	}
+
+	/** Journée d'un groupe (démarré, arrêté, dernier pas). */
+	private static function groupState(array $mem, $g) {
+		$def = array('started' => 0, 'stopped' => 0, 'last_step' => 0);
+		return isset($mem['groups'][$g]) ? array_merge($def, $mem['groups'][$g]) : $def;
+	}
+
+	/** Mode du groupe : celui de la saison, sinon (mi-saison) le commutateur du premier split du groupe. */
+	private static function groupMode(array $clims, array $ctx, $g) {
+		$season = isset($ctx['season']) ? $ctx['season'] : 'off';
+		if ($season === 'heat' || $season === 'cool') {
+			return $season;
+		}
+		$members = self::members($clims, $g);
+		return (!empty($members) && isset($members[0]['midseason']) && $members[0]['midseason'] === 'cool') ? 'cool' : 'heat';
+	}
+
+	/** Modes lus de tous les splits du groupe (rouges compris, fournis par le moteur), sinon ceux des splits reçus. */
+	private static function groupModes(array $clims, array $ctx, $g) {
+		if (isset($ctx['group_modes'][$g]) && is_array($ctx['group_modes'][$g])) {
+			return $ctx['group_modes'][$g];
+		}
+		$modes = array();
+		foreach (self::members($clims, $g) as $c) {
+			if (isset($c['mode_read']) && $c['mode_read'] !== null) {
+				$modes[] = (string) $c['mode_read'];
+			}
+		}
+		return $modes;
+	}
+
+	/** Valeur en °C pour les avis : virgule décimale, sans « ,0 » (23 ; 21,5). */
+	private static function fmt($v) {
+		$s = number_format((float) $v, 1, ',', '');
+		return (substr($s, -2) === ',0') ? substr($s, 0, -2) : $s;
+	}
+
+	/** Libellé d'un mode. */
+	private static function modeLabel($mode) {
+		return ($mode === 'cool') ? 'Froid' : 'Chaud';
 	}
 }

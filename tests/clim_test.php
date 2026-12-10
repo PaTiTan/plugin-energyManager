@@ -48,6 +48,128 @@ check('plafond Chaud borné au garde-fou 26', energyManagerClim::ceiling(24, 'he
 check('plafond Froid 26 - 5 borné à 20 → 21', energyManagerClim::ceiling(26, 'cool', 5, 26, 20) == 21.0);
 check('plafond Froid borné au garde-fou 20', energyManagerClim::ceiling(23, 'cool', 5, 26, 20) == 20.0);
 check('ceil05(19,3) = 19,5', energyManagerClim::ceil05(19.3) == 19.5);
+check('floor05(27,2) = 27', energyManagerClim::floor05(27.2) == 27.0);
+
+/* ---------------------------------------------------------------------------------------
+ * Journée et régulation des splits
+ * ------------------------------------------------------------------------------------- */
+
+function find_action($res, $type, $extra = array()) {
+	foreach ($res['actions'] as $a) {
+		if ($a['type'] !== $type) {
+			continue;
+		}
+		$ok = true;
+		foreach ($extra as $k => $v) {
+			if (!isset($a[$k]) || $a[$k] != $v) {
+				$ok = false;
+			}
+		}
+		if ($ok) {
+			return $a;
+		}
+	}
+	return null;
+}
+function clim($id, $over = array()) {
+	return array_merge(array(
+		'id' => $id, 'name' => 'Clim ' . $id, 'priority' => 1, 'group' => 'g', 'online' => true, 'cmds_ok' => true, 'missing' => array(),
+		'mode_read' => 'off', 'setpoint' => 18, 'room_temp' => 19.3, 'comfort' => 5, 'max_heat' => 26, 'min_cool' => 20, 'midseason' => 'heat',
+	), $over);
+}
+function ctx($over = array()) {
+	return array_merge(array(
+		'now' => 1000000, 'pv' => 2000, 'injection' => 0, 'import' => 0, 'hoy_hidden' => 0, 'imp_since' => 0,
+		'tesla_holds' => false, 'started' => false, 'last_start' => 0, 'rad_shed' => false, 'season' => 'heat',
+		'group_modes' => array('g' => array('off')),
+		'cfg' => array(
+			'clim_margin' => 200, 'clim_start_delay' => 600, 'clim_stop_delay' => 1800, 'clim_step_interval' => 240,
+			'clim_step' => 0.5, 'clim_up_w' => 200, 'clim_rest_import' => 1000,
+			'talon' => 400, 'settle' => 30, 'imp_hold' => 30,
+		),
+	), $over);
+}
+
+// matin : pas avant 10 min
+$r = energyManagerClim::decide(array(clim(1)), ctx(), array());
+check('matin : rien au premier cycle au-dessus du seuil', $r['actions'] === array());
+$m = $r['mem'];
+$r = energyManagerClim::decide(array(clim(1)), ctx(array('now' => 1000000 + 599)), $m);
+check('matin : rien à 9 min 59', $r['actions'] === array());
+$r = energyManagerClim::decide(array(clim(1)), ctx(array('now' => 1000000 + 600)), $m);
+check('matin : consigne de repos puis mode Chaud', $r['actions'][0]['type'] === 'clim_setpoint' && $r['actions'][0]['value'] == 18.5
+	&& $r['actions'][1]['type'] === 'clim_mode' && $r['actions'][1]['value'] === 'heat');
+check('matin : consigne d\'origine et plafond mémorisés', $r['mem']['splits'][1]['origin'] == 18 && $r['mem']['splits'][1]['ceiling'] == 23);
+check('matin : avis ALLUMERAIT', $r['avis'][1]['verdict'] === 'on');
+$day = $r['mem'];
+// nuage de moins de 30 min : pas d'arrêt
+$on = clim(1, array('mode_read' => 'heat', 'setpoint' => 18.5));
+$r = energyManagerClim::decide(array($on), ctx(array('now' => 1003000, 'pv' => 300)), $day);
+$r = energyManagerClim::decide(array($on), ctx(array('now' => 1003000 + 1799, 'pv' => 300)), $r['mem']);
+check('nuage de 29 min 59 : pas d\'arrêt', find_action($r, 'clim_mode', array('value' => 'off')) === null);
+// soir : 30 min sous le seuil
+$r = energyManagerClim::decide(array($on), ctx(array('now' => 1003000 + 1800, 'pv' => 300)), $r['mem']);
+check('soir : consigne d\'origine puis Off', $r['actions'][0]['value'] == 18 && $r['actions'][1]['value'] === 'off');
+check('soir : split oublié', !isset($r['mem']['splits'][1]));
+$r2 = energyManagerClim::decide(array(clim(1)), ctx(array('now' => 1003000 + 5000, 'pv' => 2000)), $r['mem']);
+check('soir : pas de rallumage le même jour', $r2['actions'] === array());
+// montée sur surplus perdu
+$r = energyManagerClim::decide(array($on), ctx(array('now' => 1001000, 'injection' => 150, 'hoy_hidden' => 100)), $day);
+check('montée : depuis le repos → pièce arrondie au 0,5 supérieur + 0,5 = 20', find_action($r, 'clim_setpoint', array('value' => 20.0)) !== null);
+check('montée : stepped_up et rad bloqués', $r['stepped_up'] && !$r['rad_allowed']);
+$r = energyManagerClim::decide(array($on), ctx(array('now' => 1001000, 'injection' => 150)), $day);
+check('montée : 150 W perdus < 200 W → rien', $r['actions'] === array());
+$r = energyManagerClim::decide(array($on), ctx(array('now' => 1001000, 'injection' => 600, 'tesla_holds' => true)), $day);
+check('montée : Tesla prioritaire → rien', $r['actions'] === array());
+// pas toutes les 4 min par groupe
+$up = clim(1, array('mode_read' => 'heat', 'setpoint' => 20));
+$r = energyManagerClim::decide(array($up), ctx(array('now' => 1001000, 'injection' => 600)), $day);
+$r = energyManagerClim::decide(array($up), ctx(array('now' => 1001000 + 239, 'injection' => 600)), $r['mem']);
+check('pas : rien avant 4 min', $r['actions'] === array());
+// plafond
+$top = clim(1, array('mode_read' => 'heat', 'setpoint' => 23));
+$r = energyManagerClim::decide(array($top), ctx(array('now' => 1001000, 'injection' => 900)), $day);
+check('plafond : pas au-delà de 23', $r['actions'] === array() && $r['rad_allowed']);
+// priorité : le plus prioritaire monte, le moins prioritaire baisse
+$a = clim(1, array('mode_read' => 'heat', 'setpoint' => 20, 'priority' => 2));
+$b = clim(2, array('mode_read' => 'heat', 'setpoint' => 20, 'priority' => 1));
+$mem2 = $day; $mem2['splits'][2] = $mem2['splits'][1];
+$r = energyManagerClim::decide(array($a, $b), ctx(array('now' => 1001000, 'injection' => 600)), $mem2);
+check('priorité : le split de priorité 1 monte', find_action($r, 'clim_setpoint', array('id' => 2)) !== null && find_action($r, 'clim_setpoint', array('id' => 1)) === null);
+$r = energyManagerClim::decide(array($a, $b), ctx(array('now' => 1001000, 'import' => 400, 'imp_since' => 1001000 - 30)), $mem2);
+check('baisse : le moins prioritaire baisse de 0,5', find_action($r, 'clim_setpoint', array('id' => 1, 'value' => 19.5)) !== null);
+$r = energyManagerClim::decide(array($a, $b), ctx(array('now' => 1001000, 'import' => 400, 'imp_since' => 1001000 - 30, 'rad_shed' => true)), $mem2);
+check('baisse : radiateur délesté d\'abord', $r['actions'] === array());
+$r = energyManagerClim::decide(array($a, $b), ctx(array('now' => 1001000, 'import' => 1200, 'imp_since' => 1001000 - 30, 'rad_shed' => true)), $mem2);
+check('baisse : > 1 000 W → repos direct', find_action($r, 'clim_setpoint', array('id' => 1, 'value' => 18.5)) !== null);
+// Froid
+$r = energyManagerClim::decide(array(clim(1, array('setpoint' => 25, 'room_temp' => 27.2))), ctx(array('now' => 1000600, 'season' => 'cool')), array('above_since' => 1000000));
+check('Froid : repos pièce + 1 → 28 puis mode cool', $r['actions'][0]['value'] == 28.0 && $r['actions'][1]['value'] === 'cool');
+// mi-saison
+$r = energyManagerClim::decide(array(clim(1, array('midseason' => 'cool', 'room_temp' => 24))), ctx(array('now' => 1000600, 'season' => 'off')), array('above_since' => 1000000));
+check('mi-saison : mode du commutateur', find_action($r, 'clim_mode', array('value' => 'cool')) !== null);
+// conflit (Review Focus 5)
+$r = energyManagerClim::decide(array(clim(1)), ctx(array('now' => 1000600, 'group_modes' => array('g' => array('off', 'cool')))), array('above_since' => 1000000));
+check('conflit de mode : rien n\'est allumé', $r['actions'] === array() && strpos($r['avis'][1]['text'], 'conflit') !== false);
+// déjà allumée le matin
+$r = energyManagerClim::decide(array(clim(1, array('mode_read' => 'heat'))), ctx(array('now' => 1000600)), array('above_since' => 1000000));
+check('déjà allumée le matin : intervention manuelle', $r['events'][0]['type'] === 'manual' && $r['actions'] === array());
+check('mode auto lu = manuel', energyManagerClim::decide(array(clim(1, array('mode_read' => 'heat_cool'))), ctx(array('now' => 1000600)), array('above_since' => 1000000))['events'][0]['type'] === 'manual');
+// sonde inconnue (Review Focus 4)
+$r = energyManagerClim::decide(array(clim(1, array('room_temp' => null))), ctx(array('now' => 1000600)), array('above_since' => 1000000));
+check('sonde inconnue : pas d\'allumage', $r['actions'] === array() && $r['avis'][1]['verdict'] === 'wait');
+$r = energyManagerClim::decide(array(clim(1, array('mode_read' => 'heat', 'setpoint' => 20, 'room_temp' => null))), ctx(array('now' => 1001000, 'injection' => 900)), $day);
+check('sonde inconnue : pas de montée', $r['actions'] === array());
+// ESP hors ligne
+$r = energyManagerClim::decide(array(clim(1, array('online' => false))), ctx(array('now' => 1000600)), array('above_since' => 1000000));
+check('hors ligne : aucun ordre', $r['actions'] === array() && $r['state'][1]['state'] === 'offline');
+// changement de jour sans arrêt du soir (Review Focus 3)
+$old = $day; $old['day'] = '19700101';
+$r = energyManagerClim::decide(array(clim(1, array('mode_read' => 'heat', 'setpoint' => 22))), ctx(array('now' => 1000600)), $old);
+check('nouveau jour : origine de la veille gardée', $r['mem']['splits'][1]['origin'] == 18);
+// split devenu rouge
+$r = energyManagerClim::decide(array(), ctx(array('now' => 1001000)), $day);
+check('split rouge : oublié par le moteur', !isset($r['mem']['splits'][1]));
 
 echo PHP_EOL . ($fail === 0 ? 'Tous les tests passent.' : $fail . ' test(s) en échec.') . PHP_EOL;
 exit($fail === 0 ? 0 : 1);
