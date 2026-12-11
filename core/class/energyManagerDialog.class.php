@@ -1,0 +1,196 @@
+<?php
+/* This file is part of Jeedom.
+ *
+ * Jeedom is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * Jeedom is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with Jeedom. If not, see <http://www.gnu.org/licenses/>.
+ */
+
+/**
+ * Fenêtre de dialogue du widget : messages (plan du jour, bilan, explications, imprévus, questions),
+ * explications des décisions, imprévus et limites des messages Discord.
+ *
+ * Classe PURE : aucune fonction Jeedom. Le magasin est un tableau (gardé en cache JSON par energyManager) ;
+ * chaque fonction reçoit le magasin et renvoie le magasin modifié. Heures en heure locale (date()).
+ */
+class energyManagerDialog {
+
+	const KEEP_DAYS = 7;   // un message est gardé 7 jours...
+	const KEEP_MAX = 50;   // ... et 50 messages au plus
+	const KINDS = array('plan', 'bilan', 'expl', 'imprevu', 'question');
+
+	/* ---------- Magasin ---------- */
+
+	public static function emptyStore() {
+		return array('seq' => 0, 'msgs' => array(), 'last' => array(), 'done' => array(), 'prev' => array(), 'morning' => array(), 'imp_eval' => 0,
+			'discord' => array('day' => '', 'n' => 0, 'subj' => array(), 'queue' => array()));
+	}
+
+	/** Magasin lu du cache (tableau ou JSON) ; illisible : magasin vide ; clés manquantes complétées. */
+	public static function load($_raw) {
+		$d = is_array($_raw) ? $_raw : (is_string($_raw) ? json_decode($_raw, true) : null);
+		$e = self::emptyStore();
+		if (!is_array($d)) {
+			return $e;
+		}
+		$out = array_merge($e, array_intersect_key($d, $e));
+		foreach (array('msgs', 'last', 'done', 'prev', 'morning') as $k) {
+			if (!is_array($out[$k])) {
+				$out[$k] = array();
+			}
+		}
+		$out['seq'] = (int) $out['seq'];
+		$out['imp_eval'] = (int) $out['imp_eval'];
+		$out['discord'] = is_array($out['discord']) ? array_merge($e['discord'], $out['discord']) : $e['discord'];
+		foreach (array('subj', 'queue') as $k) {
+			if (!is_array($out['discord'][$k])) {
+				$out['discord'][$k] = array();
+			}
+		}
+		$msgs = array();
+		foreach ($out['msgs'] as $m) {
+			if (is_array($m) && isset($m['id'], $m['t'], $m['k'], $m['x'])) {
+				$msgs[] = $m;
+			}
+		}
+		$out['msgs'] = $msgs;
+		return $out;
+	}
+
+	/**
+	 * Ajoute un message en tête.
+	 * @param int $_minGap au plus un message du même sujet pendant ce délai (s) ; 0 = pas de limite
+	 * @param array|null $_q question : array('until' => horodatage limite, 'def' => ce que fait le plugin sans réponse)
+	 */
+	public static function add(array $_st, $_now, $_kind, $_subject, $_text, $_minGap = 0, $_q = null) {
+		$s = (string) $_subject;
+		if ($_minGap > 0 && isset($_st['last'][$s]) && ($_now - (int) $_st['last'][$s]) < $_minGap) {
+			return $_st;
+		}
+		$_st['seq'] = (int) $_st['seq'] + 1;
+		$m = array('id' => $_st['seq'], 't' => (int) $_now, 'k' => in_array($_kind, self::KINDS, true) ? $_kind : 'expl', 's' => $s, 'x' => (string) $_text, 'r' => 0);
+		if (is_array($_q)) {
+			$m['q'] = array('until' => (int) $_q['until'], 'def' => isset($_q['def']) ? (string) $_q['def'] : '', 'a' => null, 'at' => null);
+		}
+		array_unshift($_st['msgs'], $m);
+		$_st['last'][$s] = (int) $_now;
+		return self::prune($_st, $_now);
+	}
+
+	/** Messages de plus de 7 jours supprimés, 50 au plus (les plus récents). */
+	public static function prune(array $_st, $_now) {
+		$keep = array();
+		foreach ($_st['msgs'] as $m) {
+			if (($_now - (int) $m['t']) <= self::KEEP_DAYS * 86400) {
+				$keep[] = $m;
+			}
+		}
+		$_st['msgs'] = array_slice($keep, 0, self::KEEP_MAX);
+		foreach ($_st['last'] as $k => $t) {
+			if (($_now - (int) $t) > 2 * 86400) {
+				unset($_st['last'][$k]);
+			}
+		}
+		return $_st;
+	}
+
+	/** Messages lus jusqu'à cet horodatage (fenêtre ouverte). */
+	public static function markRead(array $_st, $_upTo) {
+		foreach ($_st['msgs'] as $i => $m) {
+			if ((int) $m['t'] <= $_upTo) {
+				$_st['msgs'][$i]['r'] = 1;
+			}
+		}
+		return $_st;
+	}
+
+	/**
+	 * Réponse à une question, seulement avant son heure limite.
+	 * @return array store, ok (bool), why (raison d'un refus)
+	 */
+	public static function answer(array $_st, $_id, $_answer, $_at) {
+		$a = strtoupper(trim((string) $_answer));
+		if ($a !== 'OUI' && $a !== 'NON') {
+			return array('store' => $_st, 'ok' => false, 'why' => 'réponse illisible');
+		}
+		foreach ($_st['msgs'] as $i => $m) {
+			if ((int) $m['id'] !== (int) $_id) {
+				continue;
+			}
+			if (!isset($m['q']) || !is_array($m['q'])) {
+				return array('store' => $_st, 'ok' => false, 'why' => 'ce message n\'est pas une question');
+			}
+			if ($m['q']['a'] !== null) {
+				return array('store' => $_st, 'ok' => false, 'why' => 'question déjà répondue (' . $m['q']['a'] . ')');
+			}
+			if ($_at > (int) $m['q']['until']) {
+				return array('store' => $_st, 'ok' => false, 'why' => 'réponse après l\'heure limite');
+			}
+			$_st['msgs'][$i]['q']['a'] = $a;
+			$_st['msgs'][$i]['q']['at'] = (int) $_at;
+			$_st['msgs'][$i]['r'] = 1;
+			return array('store' => $_st, 'ok' => true, 'why' => '');
+		}
+		return array('store' => $_st, 'ok' => false, 'why' => 'message inconnu');
+	}
+
+	/** Contenu de la commande « Répondre » : « id;OUI » ou « id;NON ». */
+	public static function parseReply($_text) {
+		if (!preg_match('/^\s*(\d+)\s*;\s*(oui|non)\s*$/i', (string) $_text, $m)) {
+			return null;
+		}
+		return array((int) $m[1], strtoupper($m[2]));
+	}
+
+	private static function pending(array $_m, $_now) {
+		return isset($_m['q']) && is_array($_m['q']) && $_m['q']['a'] === null && $_now <= (int) $_m['q']['until'];
+	}
+
+	/** Messages non lus et questions en attente. */
+	public static function unread(array $_st, $_now) {
+		$n = 0;
+		foreach ($_st['msgs'] as $m) {
+			if ((int) $m['r'] === 0 || self::pending($m, $_now)) {
+				$n++;
+			}
+		}
+		return $n;
+	}
+
+	/** Contenu de la commande info « Dialogue ». */
+	public static function view(array $_st, $_now) {
+		$msgs = array();
+		foreach ($_st['msgs'] as $m) {
+			$o = array('id' => (int) $m['id'], 't' => (int) $m['t'], 'k' => (string) $m['k'], 'x' => (string) $m['x'], 'r' => (int) $m['r']);
+			if (isset($m['q']) && is_array($m['q'])) {
+				$o['q'] = array('until' => (int) $m['q']['until'], 'def' => (string) $m['q']['def'], 'a' => $m['q']['a']);
+			}
+			$msgs[] = $o;
+		}
+		return array('v' => 1, 'unread' => self::unread($_st, $_now), 'msgs' => $msgs);
+	}
+
+	public static function doneToday(array $_st, $_key, $_now) {
+		return isset($_st['done'][$_key]) && $_st['done'][$_key] === date('Ymd', $_now);
+	}
+
+	public static function setDone(array $_st, $_key, $_now) {
+		$_st['done'][$_key] = date('Ymd', $_now);
+		return $_st;
+	}
+
+	/** kWh à la française : une décimale, virgule, sans « ,0 ». */
+	public static function kwh($_v) {
+		$r = round((float) $_v, 1);
+		return (abs($r - round($r)) < 0.001) ? (string) (int) round($r) : str_replace('.', ',', sprintf('%.1f', $r));
+	}
+}
