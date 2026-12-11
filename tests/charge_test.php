@@ -194,5 +194,19 @@ check('L8 batterie non mesurée : refusé', $no['ok'] === false);
 $no = energyManagerEngine::loanAllowed($ls(array()), $cfgL, array(), 95, 600, false);
 check('L9 sans prévision horaire : refusé', $no['ok'] === false && strpos($no['why'], 'prévision') !== false);
 
+// R7. Suivi journalier des compteurs (rendement)
+$d0 = mktime(0, 0, 0, 12, 10, 2026); // 10/12 à 00:00
+$z = energyManagerEngine::battEffStep(array(), $d0 + 8 * 3600, '20261210', $d0, 0.1, 0.2, 40, 16);
+check('R7 premier relevé : jour ouvert, rien de fermé', $z['state']['day'] === '20261210' && $z['state']['soc0'] == 40 && $z['closed'] === null && $z['eff'] === null);
+$z = energyManagerEngine::battEffStep($z['state'], $d0 + 23 * 3600 + 55 * 60, '20261210', $d0, 10, 8, 40, 16);
+check('R7b même jour : compteurs et SOC de fin mis à jour', $z['state']['c'] == 10 && $z['state']['dis'] == 8 && $z['state']['soc1'] == 40 && $z['closed'] === null);
+$z2 = energyManagerEngine::battEffStep($z['state'], $d0 + 86400 + 30, '20261211', $d0 + 86400, 0, 0, 40, 16);
+check('R7c nouveau jour : journée fermée, rendement calculé', abs($z2['eff'] - 0.80) < 0.001 && $z2['closed']['day'] === '20261210' && $z2['state']['day'] === '20261211' && $z2['state']['soc0'] == 40);
+$late = $z['state']; $late['t'] = $d0 + 22 * 3600;
+$z3 = energyManagerEngine::battEffStep($late, $d0 + 86400 + 30, '20261211', $d0 + 86400, 0, 0, 40, 16);
+check('R7d dernier relevé plus de 30 min avant minuit : rejeté', $z3['eff'] === null && $z3['closed'] !== null && $z3['why'] !== '');
+$z4 = energyManagerEngine::battEffStep($z['state'], $d0 + 23 * 3600 + 56 * 60, '20261210', $d0, null, null, 41, 16);
+check('R7e compteurs illisibles : dernières valeurs gardées', $z4['state']['c'] == 10 && $z4['state']['dis'] == 8 && $z4['state']['soc1'] == 41);
+
 echo PHP_EOL . ($fail === 0 ? 'Tous les tests passent.' : $fail . ' test(s) en échec.') . PHP_EOL;
 exit($fail === 0 ? 0 : 1);

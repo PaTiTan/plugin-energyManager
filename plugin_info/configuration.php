@@ -102,6 +102,26 @@ function em_val_row($key, $label, $default, $help = '', $unit = '') {
 		<?php em_val_row('ecs_deadline', '{{Heure limite du ballon}}', '16', '{{Si le ballon n\'a pas atteint la température de son thermostat à cette heure, il est mis sur OFF et une alerte Discord est envoyée.}}', 'h'); ?>
 		<?php em_val_row('ecs_absorb_temp', '{{Température au-delà de laquelle le ballon n\'absorbe plus (réservé, pas encore utilisé)}}', '50', '', '°C'); ?>
 
+		<legend><i class="fas fa-leaf"></i> {{Soleil direct et batterie}}</legend>
+		<?php em_val_row('start_ratio', '{{Démarrage en soleil direct}}', '100', '{{Part de la puissance d\'un consommateur que le soleil doit couvrir pour le démarrer. À 100 %, rien ne démarre en comptant sur la batterie.}}', '%'); ?>
+		<?php em_val_row('batt_draw_off', '{{Décharge de la batterie déclenchant le délestage}}', '300', '{{Au-delà de cette décharge, pendant le délai ci-dessous, un consommateur lancé au soleil est coupé si la batterie ne peut pas le lui prêter (nuit couverte et soleil perdu d\'ici le soir pour la recharger).}}', 'W'); ?>
+		<?php em_val_row('batt_draw_hold', '{{Durée de cette décharge avant délestage}}', '60', '', 's'); ?>
+		<?php em_val_row('restart_min', '{{Attente avant de redémarrer un consommateur coupé pour décharge}}', '3', '', 'min'); ?>
+		<?php em_val_row('lost_margin_kwh', '{{Marge d\'énergie « perdue sinon » pour un prêt}}', '1', '{{La batterie ne prête que si la prévision montre, d\'ici le soir, au moins l\'énergie prêtée plus cette marge de soleil qui serait perdue (batterie pleine).}}', 'kWh'); ?>
+		<?php em_val_row('batt_eff', '{{Rendement aller-retour de la batterie}}', '85', '{{Utilisé tant que moins de 3 jours ont été mesurés avec les compteurs du jour (section Mesures). La valeur utilisée est dans la commande « Rendement batterie » du Gestionnaire.}}', '%'); ?>
+		<div class="form-group">
+			<label class="col-md-4 control-label">{{Onduleur à 0 W pendant la chauffe EDF du ballon}}
+				<sup><i class="fas fa-question-circle tooltips" title="{{Pendant une chauffe du ballon sur EDF, la batterie ne se décharge pas : la chauffe est vraiment achetée au tarif de l\'heure creuse et la batterie garde sa charge pour la soirée. Sauf si la batterie peut prêter (un peu de soleil, et la prévision dit qu\'elle sera rechargée).}}"></i></sup>
+			</label>
+			<div class="col-md-3"><input type="checkbox" class="configKey" data-l1key="inv_zero_ecs_edf"/> {{Activé}}</div>
+		</div>
+		<div class="form-group">
+			<label class="col-md-4 control-label">{{Période grise}}
+				<sup><i class="fas fa-question-circle tooltips" title="{{Quand la batterie ne tiendrait pas la nuit de toute façon (SOC prévu au soir sous la réserve de nuit), l\'onduleur passe à 0 W : elle se charge avec le peu de soleil mais ne se décharge plus, ce qui lui évite des cycles au fond. Elle est libérée dès que le SOC prévu dépasse la réserve de 5 points.}}"></i></sup>
+			</label>
+			<div class="col-md-3"><input type="checkbox" class="configKey" data-l1key="grey_hold"/> {{Garder la batterie quand elle ne tiendrait pas la nuit}}</div>
+		</div>
+
 		<legend><i class="fas fa-solar-panel"></i> {{Mesures}}</legend>
 		<?php em_cmd_row('cmd_grid', '{{Puissance réseau (signée)}}', 'info', '{{Positif = soutirage EDF, négatif = injection.}}'); ?>
 		<?php em_cmd_row('cmd_pv', '{{Production PV totale}}'); ?>
@@ -110,8 +130,8 @@ function em_val_row($key, $label, $default, $help = '', $unit = '') {
 		<?php em_cmd_row('cmd_house', '{{Puissance maison}}'); ?>
 		<?php em_cmd_row('cmd_kwh_grid', '{{kWh du jour soutirés EDF (réservé, pas encore utilisé)}}'); ?>
 		<?php em_cmd_row('cmd_kwh_house', '{{kWh du jour consommés (maison) (réservé, pas encore utilisé)}}'); ?>
-		<?php em_cmd_row('cmd_kwh_charge', '{{kWh du jour chargés (batterie) (réservé, pas encore utilisé)}}'); ?>
-		<?php em_cmd_row('cmd_kwh_discharge', '{{kWh du jour déchargés (batterie) (réservé, pas encore utilisé)}}'); ?>
+		<?php em_cmd_row('cmd_kwh_charge', '{{kWh du jour chargés (batterie)}}', 'info', '{{Compteurs du jour, remis à zéro à minuit : servent à mesurer le rendement de la batterie.}}'); ?>
+		<?php em_cmd_row('cmd_kwh_discharge', '{{kWh du jour déchargés (batterie)}}', 'info', '{{Compteurs du jour, remis à zéro à minuit : servent à mesurer le rendement de la batterie.}}'); ?>
 
 		<legend><i class="fas fa-car-battery"></i> {{Victron MultiPlus-II (ordres et retours)}}</legend>
 		<?php em_cmd_row('cmd_charge_limit', '{{Ordre : puissance de charge batterie}}', 'action', '{{Courant de charge maximal DVCC (registre 2705, en A), ou puissance en W selon l\'unité ci-dessous.}}'); ?>

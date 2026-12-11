@@ -331,6 +331,9 @@ class energyManager extends eqLogic {
 			} catch (Throwable $e) {
 				log::add('energyManager', 'error', 'Apprentissage de la nuit : ' . $e->getMessage() . ' (' . basename($e->getFile()) . ':' . $e->getLine() . ')');
 			}
+			self::guard('Rendement batterie', function () use ($state, $now) {
+				self::learnBattEff($state, $now); // mesure du rendement par les compteurs du jour (indépendante du pilotage)
+			});
 			self::guard('Énergie du ballon', function () use ($state, $now) {
 				self::ecsEnergyWatch($state['all_equips'], $now); // mesure des chauffes (indépendante du pilotage)
 			});
@@ -865,7 +868,69 @@ class energyManager extends eqLogic {
 			'clim_step' => (float) self::cfg('clim_step', 0.5),
 			'clim_up_w' => (float) self::cfg('clim_up_w', 200),
 			'clim_rest_import' => (float) self::cfg('clim_rest_import', 1000),
+			// soleil direct et batterie (v0.16) : % et minutes saisis, le moteur lit une part (0-1) et des secondes
+			'start_ratio' => max(0.7, min(1.0, self::cfgNum('start_ratio', 100) / 100)),
+			'batt_draw_off' => self::cfgNum('batt_draw_off', 300),
+			'batt_draw_hold' => self::cfgNum('batt_draw_hold', 60),
+			'restart_min' => self::cfgNum('restart_min', 3) * 60,
+			'lost_margin_kwh' => self::cfgNum('lost_margin_kwh', 1),
+			'batt_eff' => self::battEff()['eff'],
+			'inv_zero_ecs_edf' => (int) self::cfg('inv_zero_ecs_edf', 1),
+			'grey_hold' => (int) self::cfg('grey_hold', 1),
 		);
+	}
+
+	/** Valeur numérique de la configuration ; défaut si vide ou illisible. */
+	private static function cfgNum($_key, $_default) {
+		$v = self::cfg($_key, $_default);
+		return is_numeric($v) ? (float) $v : (float) $_default;
+	}
+
+	/** Rendement aller-retour de la batterie utilisé : médiane mesurée (3 jours au moins) ou réglage. */
+	public static function battEff() {
+		return energyManagerEngine::battEffEffective(energyManagerEngine::battEffParse((string) self::cfg('batt_eff_history', '')), self::cfg('batt_eff', 85));
+	}
+
+	/** Texte de l'origine du rendement, pour la commande « Rendement batterie (origine) ». */
+	public static function battEffText() {
+		$b = self::battEff();
+		return ($b['origin'] === 'measured')
+			? 'mesuré sur ' . $b['n'] . ' jours'
+			: 'réglage, ' . $b['n'] . ' mesure' . ($b['n'] > 1 ? 's' : '') . ' sur 3';
+	}
+
+	/**
+	 * Mesure du rendement de la batterie avec les compteurs du jour (kWh chargés / déchargés), indépendante du pilotage.
+	 * Sans les deux compteurs ou sans SOC, ne fait rien. Chaque journée fermée ajoute un rendement à l'historique (14 derniers).
+	 */
+	private static function learnBattEff(array $_state, $_now) {
+		if (trim((string) self::cfg('cmd_kwh_charge', '')) === '' || trim((string) self::cfg('cmd_kwh_discharge', '')) === ''
+			|| !isset($_state['soc']) || !is_numeric($_state['soc'])) {
+			return;
+		}
+		$c = self::readCmd(self::cfg('cmd_kwh_charge'));
+		$d = self::readCmd(self::cfg('cmd_kwh_discharge'));
+		$cv = ($c !== null && is_numeric($c['value'])) ? (float) $c['value'] : null;
+		$dv = ($d !== null && is_numeric($d['value'])) ? (float) $d['value'] : null;
+		$step = energyManagerEngine::battEffStep(self::cacheJson('energyManager::eff_state'), $_now, date('Ymd', $_now), strtotime('today', $_now),
+			$cv, $dv, (float) $_state['soc'], self::cfgNum('batt_kwh', 16));
+		cache::set('energyManager::eff_state', json_encode($step['state']));
+		if ($step['closed'] === null) {
+			return;
+		}
+		$cl = $step['closed'];
+		$day = substr($cl['day'], 6, 2) . '/' . substr($cl['day'], 4, 2);
+		$detail = 'chargé ' . round($cl['c'], 2) . ' kWh, déchargé ' . round($cl['dis'], 2) . ' kWh, SOC ' . round($cl['soc0']) . ' → ' . round($cl['soc1']) . ' %';
+		if ($step['eff'] === null) {
+			log::add('energyManager', 'debug', 'Rendement batterie du ' . $day . ' non retenu : ' . $step['why'] . ' (' . $detail . ').');
+			return;
+		}
+		$h = energyManagerEngine::battEffAdd((string) self::cfg('batt_eff_history', ''), $step['eff']);
+		config::save('batt_eff_history', $h, 'energyManager');
+		if (is_array(self::$_cfgMemo)) {
+			self::$_cfgMemo['batt_eff_history'] = $h;
+		}
+		log::add('energyManager', 'info', 'Rendement batterie du ' . $day . ' : ' . round($step['eff'] * 100) . ' % (' . $detail . '). Utilisé : ' . round(self::battEff()['eff'] * 100) . ' % (' . self::battEffText() . ').');
 	}
 
 	/** Construit la liste des équipements gérés pour le moteur. */
@@ -2095,6 +2160,8 @@ class energyManager extends eqLogic {
 		$main->checkAndUpdateCmd('reserve_info', self::effectiveReserve());
 		$main->checkAndUpdateCmd('reserve_text', self::reserveText());
 		$main->checkAndUpdateCmd('reserve_auto_info', self::reserveAuto() ? 1 : 0);
+		$main->checkAndUpdateCmd('batt_eff_info', round(self::battEff()['eff'] * 100));
+		$main->checkAndUpdateCmd('batt_eff_text', self::battEffText());
 		foreach ($_state['all_equips'] as $e) {
 			$eq = eqLogic::byId($e['id']);
 			if (!is_object($eq)) {
@@ -2255,6 +2322,7 @@ class energyManager extends eqLogic {
 				array('soc', 'SOC batterie', '%'), array('house', 'Maison', 'W'), array('injection', 'Injection', 'W'),
 				array('hoy_limit', 'Limite Hoymiles', 'W'), array('charge_limit', 'Limite charge batterie', 'W'), array('inv_limit', 'Limite onduleur', 'W'),
 				array('active_info', 'Pilotage actif', ''), array('reserve_info', 'Réserve de nuit', '%'), array('reserve_auto_info', 'Réserve automatique', ''), array('threshold_info', 'Seuil batterie prioritaire', '%'),
+				array('batt_eff_info', 'Rendement batterie', '%'),
 			) as $c) {
 				$this->createCmd($c[0], $c[1], 'info', 'numeric', $c[2]);
 			}
@@ -2264,6 +2332,7 @@ class energyManager extends eqLogic {
 				array('sim_info', 'Simulation'), array('reserve_text', 'Réserve de nuit (origine)'), array('ecs_plan', 'Plan du ballon'),
 				array('preview_limits', 'Aperçu des limites'),
 				array('charge_level', 'Charge batterie (choix)'), array('charge_level_eff', 'Charge batterie (appliquée)'), array('charge_level_why', 'Charge batterie (raison)'),
+				array('batt_eff_text', 'Rendement batterie (origine)'),
 			) as $c) {
 				$this->createCmd($c[0], $c[1], 'info', 'string');
 			}

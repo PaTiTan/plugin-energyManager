@@ -982,6 +982,44 @@ class energyManagerEngine {
 		return ($eta < 0.5 || $eta > 1.1) ? null : $eta;
 	}
 
+	/**
+	 * Suivi des compteurs du jour (kWh chargés / déchargés, remis à zéro à minuit) pour mesurer le rendement.
+	 * Au premier relevé d'un nouveau jour, la journée précédente est fermée : son rendement est calculé si son dernier relevé
+	 * date de moins de 30 min avant minuit (sinon les compteurs n'ont pas été lus jusqu'au bout : journée rejetée).
+	 * @param array $prev état précédent (day, soc0, c, dis, soc1, t) ou vide
+	 * @param int $dayStart horodatage de 00:00 du jour courant
+	 * @param float|null $c,$d compteurs du jour (null = illisible : dernière valeur gardée)
+	 * @return array state (nouvel état), closed (journée fermée ou null), eff (rendement ou null), why (raison d'un rejet)
+	 */
+	public static function battEffStep(array $prev, $now, $date, $dayStart, $c, $d, $soc, $capKwh) {
+		$out = array('state' => $prev, 'closed' => null, 'eff' => null, 'why' => '');
+		if (!isset($prev['day']) || $prev['day'] !== (string) $date) {
+			if (isset($prev['day'])) {
+				$out['closed'] = $prev;
+				if ((int) $prev['t'] < (int) $dayStart - 1800) {
+					$out['why'] = 'dernier relevé plus de 30 min avant minuit';
+				} else {
+					$out['eff'] = self::battEffDay($prev['c'], $prev['dis'], $prev['soc0'], $prev['soc1'], $capKwh);
+					if ($out['eff'] === null) {
+						$out['why'] = 'journée non mesurable (moins de 2 kWh chargés, SOC trop changeant ou valeur aberrante)';
+					}
+				}
+			}
+			$out['state'] = array('day' => (string) $date, 'soc0' => (float) $soc, 'c' => is_numeric($c) ? (float) $c : 0.0,
+				'dis' => is_numeric($d) ? (float) $d : 0.0, 'soc1' => (float) $soc, 't' => (int) $now);
+			return $out;
+		}
+		if (is_numeric($c)) {
+			$out['state']['c'] = (float) $c;
+		}
+		if (is_numeric($d)) {
+			$out['state']['dis'] = (float) $d;
+		}
+		$out['state']['soc1'] = (float) $soc;
+		$out['state']['t'] = (int) $now;
+		return $out;
+	}
+
 	/** Historique des rendements au format texte « 0.861;0.842 » : valeurs hors ]0 ; 1,2] ignorées. */
 	public static function battEffParse($text) {
 		$out = array();
