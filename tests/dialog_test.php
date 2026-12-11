@@ -130,5 +130,68 @@ check('E7 simulation : textes préfixés', count($e['events']) === 1 && strpos($
 $e = $D::events($p0, $base);
 check('E8 rien ne change : rien', $e['events'] === array());
 
+/* ---------- 3. Bilan, imprévus, limites Discord ---------- */
+check('B1 bilan', $D::bilanText(array('edf_hc' => 2.6, 'edf_hp' => 0.5, 'export' => 0.4, 'complete' => true), 'Demain : x.')
+	=== 'Aujourd’hui : 3,1 kWh achetés à EDF (2,6 en heures creuses), 0,4 kWh renvoyés au réseau. Demain : x.');
+$b0 = $D::bilanText(array('edf_hc' => 0, 'edf_hp' => 0.01, 'export' => 0, 'complete' => true), 'Demain : x.');
+$bhc = $D::bilanText(array('edf_hc' => 4.2, 'edf_hp' => 0, 'export' => 0, 'complete' => true), 'Demain : x.');
+check('B2 aucun achat, rien renvoyé ; tout en heures creuses', $b0 === 'Aujourd’hui : aucun achat à EDF, rien renvoyé au réseau. Demain : x.'
+	&& strpos($bhc, '4,2 kWh achetés à EDF (tout en heures creuses)') !== false);
+check('B3 mesures incomplètes signalées', strpos($D::bilanText(array('edf_hc' => 1, 'edf_hp' => 1, 'export' => 0, 'complete' => false), ''), '(mesures incomplètes)') !== false);
+
+$habit = array_fill(0, 24, 0.5); $habit[14] = 0.6; $habit[15] = 0.7;
+$real = array(14 => 2.0, 15 => 2.1);
+$cc = array('kwh' => 1.0, 'pct' => 50);
+$a = $D::consAnomaly($real, $habit, 16, $cc);
+check('A1 consommation anormale sur les 2 dernières heures', $a !== null && abs($a['extra'] - 2.8) < 0.001 && $a['from'] === 14 && $a['to'] === 16
+	&& abs($a['actual'] - 4.1) < 0.001 && abs($a['habit'] - 1.3) < 0.001);
+$h2 = array_fill(0, 24, 2.0);
+check('A2 écart sous 1 kWh, ou sous 50 % : rien', $D::consAnomaly(array(14 => 0.95, 15 => 0.95), array_fill(0, 24, 0.5), 16, $cc) === null
+	&& $D::consAnomaly(array(14 => 2.6, 15 => 2.6), $h2, 16, $cc) === null);
+check('A3 avant 2 h ou heure non mesurée : rien', $D::consAnomaly(array(0 => 5, 1 => 5), $habit, 1, $cc) === null && $D::consAnomaly(array(14 => 3.0, 15 => null), $habit, 16, $cc) === null);
+check('A4 texte', $D::consText($a) === 'La maison consomme 2,8 kWh de plus que d’habitude entre 14 h et 16 h (4,1 kWh au lieu de 1,3). Un appareil oublié ?');
+check('A5 sujet Discord', $D::consTopic($a) === 'consommation anormale depuis 14 h');
+
+$si = function ($over) { return array_merge(array('sun_real' => 2.1, 'sun_fc' => 4.5, 'pct' => 60, 'evening_soc' => 38, 'reserve' => 50, 'morning_ok' => true,
+	'ecs_edf_now' => false, 'ecs_edf_morning' => false, 'done' => array()), $over); };
+$s1 = $D::sunShortfall($si(array()));
+check('S1 soleil très en dessous, réserve compromise', $s1 !== null && strpos($s1['text'], '2,1 kWh depuis ce matin au lieu de 4,5') !== false
+	&& strpos($s1['text'], '38 % ce soir (réserve 50 %)') !== false && $s1['topic'] === 'soleil très en dessous de la prévision');
+check('S2 soleil à 67 % ou prévision trop faible : rien', $D::sunShortfall($si(array('sun_real' => 3.0))) === null && $D::sunShortfall($si(array('sun_fc' => 0.8, 'sun_real' => 0.1))) === null);
+$s3 = $D::sunShortfall($si(array('morning_ok' => false, 'ecs_edf_now' => true)));
+check('S3 plan du matin déjà sous la réserve : rien ; ballon passé sur EDF : imprévu', $D::sunShortfall($si(array('morning_ok' => false))) === null
+	&& $s3 !== null && strpos($s3['text'], 'ballon') !== false && strpos($s3['text'], 'heure creuse') !== false);
+$s4 = $D::sunShortfall($si(array('done' => array('charge de la batterie à fond'))));
+check('S4 ce que le plugin a déjà changé', $s4 !== null && strpos($s4['text'], 'Déjà fait : charge de la batterie à fond.') !== false);
+
+$qc = array('quiet_from' => 1320, 'quiet_to' => 420, 'max_day' => 3);
+$t10 = mktime(10, 0, 0, 6, 15, 2026);
+$st = $D::discordQueue($D::emptyStore(), 'conso', 'consommation anormale depuis 14 h', $t10);
+$f = $D::discordFlush($st, $t10, $qc);
+check('Q1 envoi immédiat en journée, file vidée', $f['send'] === array('energyManager a besoin de toi : consommation anormale depuis 14 h. Viens voir la fenêtre du widget.')
+	&& $f['store']['discord']['queue'] === array());
+$f2 = $D::discordFlush($D::discordQueue($f['store'], 'conso', 'encore', $t10 + 600), $t10 + 600, $qc);
+check('Q2 même sujet le même jour : rien, entrée retirée', $f2['send'] === array() && $f2['store']['discord']['queue'] === array());
+$st = $D::emptyStore();
+$sent = 0;
+foreach (array('a', 'b', 'c', 'd') as $i => $s) {
+	$f = $D::discordFlush($D::discordQueue($st, $s, 'sujet ' . $s, $t10 + $i * 60), $t10 + $i * 60, $qc);
+	$sent += count($f['send']);
+	$st = $f['store'];
+}
+check('Q3 trois messages par jour au plus', $sent === 3 && $st['discord']['queue'] === array());
+$t23 = mktime(23, 0, 0, 6, 15, 2026);
+$st = $D::discordQueue($D::emptyStore(), 'soleil', 'soleil très en dessous de la prévision', $t23);
+$fa = $D::discordFlush($st, $t23, $qc);
+$fb = $D::discordFlush($fa['store'], mktime(6, 59, 0, 6, 16, 2026), $qc);
+$fc = $D::discordFlush($fb['store'], mktime(7, 0, 0, 6, 16, 2026), $qc);
+check('Q4 silence de 22 h à 7 h : le message attend', $fa['send'] === array() && $fb['send'] === array() && count($fc['send']) === 1);
+$st = $D::discordQueue($D::emptyStore(), 'soleil', 'x', $t23 - 6 * 3600);
+$fd = $D::discordFlush($st, mktime(7, 0, 0, 6, 16, 2026), $qc);
+check('Q5 entrée de plus de 12 h : retirée sans envoi', $fd['send'] === array() && $fd['store']['discord']['queue'] === array());
+$st = $D::discordFlush($D::discordQueue($D::emptyStore(), 'conso', 'x', $t10), $t10, $qc)['store'];
+$fe = $D::discordFlush($D::discordQueue($st, 'conso', 'y', $t10 + 86400), $t10 + 86400, $qc);
+check('Q6 nouveau jour : compteurs remis à zéro', count($fe['send']) === 1);
+
 echo PHP_EOL . ($fail === 0 ? 'Tous les tests passent.' : $fail . ' test(s) en échec.') . PHP_EOL;
 exit($fail === 0 ? 0 : 1);
