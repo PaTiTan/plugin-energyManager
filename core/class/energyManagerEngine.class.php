@@ -71,6 +71,7 @@ class energyManagerEngine {
 		'evening'           => 1140,  // minute du jour (19 h) : le soir, quand la production passe sous le talon
 		'talon'             => 400,   // W - consommation de base de la maison
 		'batt_kwh'          => 16,    // kWh - capacité de la batterie
+		'batt_eff'          => 0.85,  // rendement aller-retour de la batterie (0-1) : réglage, ou médiane mesurée (energyManager::engineConfig)
 		'charge_low'        => 1000,  // W - curseur de charge « faible »
 		'charge_medium'     => 2500,  // W - curseur de charge « moyenne » (« à fond » = charge_max)
 		'charge_choice'     => 'high', // choix de l'utilisateur : low, medium ou high (jamais de niveau inférieur appliqué)
@@ -223,7 +224,10 @@ class energyManagerEngine {
 					$ecsKwh += self::ecsNeed($e, $cfg);
 				}
 			}
-			$projected = $soc + (($forecast - $cfg['talon'] * $hoursLeft / 1000 - $ecsKwh) / max(1.0, (float) $cfg['batt_kwh'])) * 100;
+			// pertes de la batterie : ce qui y entre est réduit de √η, ce qui en sort coûte 1/√η
+			$netKwh = $forecast - $cfg['talon'] * $hoursLeft / 1000 - $ecsKwh;
+			$netKwh = ($netKwh > 0) ? $netKwh * self::effCharge($cfg) : $netKwh / self::effCharge($cfg);
+			$projected = $soc + ($netKwh / max(1.0, (float) $cfg['batt_kwh'])) * 100;
 		}
 		$projected = min(100, $projected);
 		$ecsMayTake = ($projected >= $cfg['night_reserve']);
@@ -862,6 +866,65 @@ class energyManagerEngine {
 		return implode(';', $parts);
 	}
 
+	/* ***************************** Rendement de la batterie ****************************** */
+
+	/** √η : part gardée à la charge, et à la décharge (même perte supposée des deux côtés). η borné à [0,5 ; 1]. */
+	public static function effCharge(array $cfg) {
+		$eta = (isset($cfg['batt_eff']) && is_numeric($cfg['batt_eff'])) ? (float) $cfg['batt_eff'] : (float) self::DEFAULTS['batt_eff'];
+		return sqrt(max(0.5, min(1.0, $eta)));
+	}
+
+	/**
+	 * Rendement aller-retour d'une journée, d'après les compteurs du jour (kWh chargés C, déchargés D) et le SOC de début et de fin.
+	 * Avec x = √η : C·x − D/x = ΔE (énergie gagnée par la batterie). Jour rejeté (null) : capacité inconnue, moins de 2 kWh chargés,
+	 * SOC qui a bougé de plus de 10 points (mesure trop sensible à l'erreur du SOC), ou résultat aberrant (hors [50 % ; 110 %]).
+	 */
+	public static function battEffDay($c, $d, $soc0, $soc1, $capKwh) {
+		$c = (float) $c;
+		$d = (float) $d;
+		$cap = (float) $capKwh;
+		if ($cap <= 0 || $c < 2 || $d < 0 || abs((float) $soc1 - (float) $soc0) > 10) {
+			return null;
+		}
+		$dE = ((float) $soc1 - (float) $soc0) / 100 * $cap;
+		$x = ($dE + sqrt($dE * $dE + 4 * $c * $d)) / (2 * $c);
+		$eta = $x * $x;
+		return ($eta < 0.5 || $eta > 1.1) ? null : $eta;
+	}
+
+	/** Historique des rendements au format texte « 0.861;0.842 » : valeurs hors ]0 ; 1,2] ignorées. */
+	public static function battEffParse($text) {
+		$out = array();
+		foreach (explode(';', (string) $text) as $part) {
+			$part = trim($part);
+			if (is_numeric($part) && (float) $part > 0 && (float) $part <= 1.2) {
+				$out[] = (float) $part;
+			}
+		}
+		return $out;
+	}
+
+	/** Ajoute un rendement et garde les 14 derniers. */
+	public static function battEffAdd($text, $eff) {
+		$list = self::battEffParse($text);
+		$list[] = (float) $eff;
+		$list = array_slice($list, -14);
+		return implode(';', array_map(function ($v) { return sprintf('%.3f', $v); }, $list));
+	}
+
+	/**
+	 * Rendement utilisé : médiane des mesures dès 3 jours retenus (bornée à [70 % ; 98 %]), sinon le réglage en % (85 si illisible).
+	 * @return array eff (0-1), n (nombre de mesures), origin ('measured'|'default')
+	 */
+	public static function battEffEffective(array $samples, $defaultPct) {
+		$n = count($samples);
+		if ($n >= 3) {
+			return array('eff' => max(0.70, min(0.98, self::median($samples))), 'n' => $n, 'origin' => 'measured');
+		}
+		$pct = (is_numeric($defaultPct) && (float) $defaultPct >= 50 && (float) $defaultPct <= 100) ? (float) $defaultPct : 85.0;
+		return array('eff' => max(0.5, min(1.0, $pct / 100)), 'n' => $n, 'origin' => 'default');
+	}
+
 	private static function median(array $values) {
 		sort($values);
 		$n = count($values);
@@ -922,6 +985,7 @@ class energyManagerEngine {
 				$net -= $take;
 			}
 			$bat = ($net > 0) ? min($net, (float) $levelW / 1000 * $frac) : $net;
+			$bat = ($bat > 0) ? $bat * self::effCharge($cfg) : $bat / self::effCharge($cfg); // pertes de la batterie
 			$soc = min($target, $soc + $bat / $cap * 100);
 		}
 		return $soc;
