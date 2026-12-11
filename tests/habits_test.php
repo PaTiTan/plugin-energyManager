@@ -1,0 +1,49 @@
+<?php
+/**
+ * Tests des habitudes de consommation (sans Jeedom).
+ * Lancer :  php tests/habits_test.php
+ */
+require_once __DIR__ . '/../core/class/energyManagerHabits.class.php';
+date_default_timezone_set('UTC');
+
+$fail = 0;
+function check($name, $cond) {
+	global $fail;
+	echo ($cond ? '[ OK ] ' : '[FAIL] ') . $name . PHP_EOL;
+	if (!$cond) {
+		$fail++;
+	}
+}
+
+$t0 = gmmktime(0, 0, 0, 11, 2, 2026); // lundi 02/11/2026 00:00 UTC
+$h = energyManagerHabits::hourlyKwh(array(array($t0 - 600, 1000), array($t0 + 1800, 3000)), $t0, $t0 + 7200);
+check('H1 deux heures : 2 kWh puis 3 kWh', abs($h[$t0] - 2.0) < 0.001 && abs($h[$t0 + 3600] - 3.0) < 0.001);
+$h = energyManagerHabits::hourlyKwh(array(array($t0 + 1800, 1000)), $t0, $t0 + 3600);
+check('H1b heure couverte à 50 % : absente', !isset($h[$t0]));
+$h = energyManagerHabits::hourlyKwh(array(array($t0 - 10, -200)), $t0, $t0 + 3600);
+check('H1c puissance négative : 0', $h[$t0] == 0);
+$s = energyManagerHabits::subtract(array($t0 => 3.0, $t0 + 3600 => 1.0), array(array($t0 => 2.5), array($t0 => 1.0)));
+check('H2 maison moins équipements, plancher 0', $s[$t0] == 0 && $s[$t0 + 3600] == 1.0);
+// 5 semaines : 0,5 kWh à toutes les heures, 1,5 kWh le lundi à 19 h
+$hourly = array();
+for ($d = 0; $d < 35; $d++) { for ($hh = 0; $hh < 24; $hh++) { $ts = $t0 + $d * 86400 + $hh * 3600; $hourly[$ts] = ($d % 7 === 0 && $hh === 19) ? 1.5 : 0.5; } }
+$today = $t0 + 35 * 86400;
+$g = energyManagerHabits::grid($hourly, 5, $today);
+check('H3 grille complète', $g['grid'] !== null && $g['days'] === 35 && $g['complete'] === true);
+check('H3b lundi 19 h = 1,5 ; mardi 19 h = 0,5', abs($g['grid'][0 * 24 + 19] - 1.5) < 0.001 && abs($g['grid'][1 * 24 + 19] - 0.5) < 0.001);
+$hourly[$t0 + 7 * 86400 + 19 * 3600] = 9.0; // un lundi exceptionnel
+check('H4 pic d\'un jour écarté par la médiane', abs(energyManagerHabits::grid($hourly, 5, $today)['grid'][19] - 1.5) < 0.001);
+$short = $hourly; for ($hh = 0; $hh < 6; $hh++) { unset($short[$t0 + 14 * 86400 + $hh * 3600]); }
+check('H5 jour à 18 h mesurées : écarté', energyManagerHabits::grid($short, 5, $today)['days'] === 34);
+check('H5b jour exclu (absence)', energyManagerHabits::grid($hourly, 5, $today, array(gmdate('Ymd', $t0 + 21 * 86400)))['days'] === 34);
+$few = array_slice($hourly, 0, 6 * 24, true);
+check('H6 moins de 7 jours : pas de grille', energyManagerHabits::grid($few, 5, $today)['grid'] === null);
+$g2 = array_fill(0, 168, null); $g2[2 * 24 + 8] = 0.9; $g2[3 * 24 + 8] = 0.7; $g2[4 * 24 + 8] = 0.8;
+check('H7 case vide : médiane de l\'heure, sinon talon', abs(energyManagerHabits::cell($g2, 0, 8, 0.4) - 0.8) < 0.001 && abs(energyManagerHabits::cell($g2, 0, 9, 0.4) - 0.4) < 0.001);
+check('H7b sans grille : 24 × talon', energyManagerHabits::day(null, 3, 0.4) == array_fill(0, 24, 0.4));
+$txt = energyManagerHabits::toText($g2);
+check('H8 texte aller-retour', energyManagerHabits::fromText($txt) == $g2 && substr_count($txt, ';') === 167);
+check('H8b texte illisible : null', energyManagerHabits::fromText('1;2;3') === null);
+
+echo PHP_EOL . ($fail === 0 ? 'Tous les tests passent.' : $fail . ' test(s) en échec.') . PHP_EOL;
+exit($fail === 0 ? 0 : 1);
