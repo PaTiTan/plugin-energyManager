@@ -63,6 +63,13 @@ function energyManager_defaults() {
 			config::save($k, 1, 'energyManager');
 		}
 	}
+	// liste affichée vide tant que la clé n'existe pas (le code retombait déjà sur « ampères »)
+	$u = config::byKey('charge_unit', 'energyManager', '');
+	if ($u === '' || $u === null) {
+		config::save('charge_unit', 'A', 'energyManager');
+	}
+	// les habitudes sont réapprises au prochain cycle après une mise à jour (le journal détaille alors chaque source)
+	cache::set('energyManager::habits_day', '');
 }
 
 function energyManager_remove() {
