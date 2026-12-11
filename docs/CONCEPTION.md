@@ -43,7 +43,7 @@ Plugin Jeedom (4.6.2, PHP 8.2, français uniquement). Objectif : **ne jamais pr�
     - **Règle du prêt** : la batterie ne prête à un consommateur que le soleil ne couvre pas que si la nuit reste couverte (SOC projeté au soir ≥ réserve) et que le soleil le lui rendra (prévision pessimiste : au moins le prêt + 1 kWh de soleil perdu d'ici le soir). Jamais pendant qu'une Tesla est active, ni sans mesure de batterie ou sans prévision horaire.
     - **Décharge sans prêt = soutirage** : un consommateur solaire est délesté (radiateurs, puis clims vers le repos, puis ballon) après 60 s de décharge ≥ 300 W ; il redémarre au plus tôt 3 min après.
     - **Chauffe EDF du ballon** (heure creuse, complément validé) : onduleur à 0 W pendant la chauffe, sauf prêt possible (option, activée).
-    - **Période grise** : quand le SOC prévu au soir (prévision pessimiste, sinon SOC actuel) est sous la réserve de nuit, onduleur à 0 W en continu ; libération à réserve + 5 points ; réévaluée toutes les 15 min, au plus un changement par heure (option, activée).
+    - **Période grise** : quand le SOC prévu au soir (prévision pessimiste, sinon SOC actuel) est sous la réserve de nuit, onduleur à 0 W en continu ; libération à réserve + 5 points ; réévaluée toutes les 15 min, au plus un changement par heure (option, activée). Entrée seulement entre 6 h et l'heure du soir : la réserve est une cible du soir, et la nuit la batterie descend normalement en dessous.
     - **Arbitrage de l'onduleur** : 0 W s'il y a au moins une raison, dans l'ordre Tesla en charge, chauffe EDF du ballon, période grise ; sinon maximum (30 s après l'arrêt de la Tesla).
 
 ## 3. Architecture
