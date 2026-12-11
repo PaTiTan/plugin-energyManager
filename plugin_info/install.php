@@ -22,6 +22,7 @@ function energyManager_install() {
 	config::save('simulation', 1, 'energyManager');
 	config::save('tesla_priority', 'tesla', 'energyManager');
 	config::save('batt_target', 100, 'energyManager');
+	energyManager_defaults();
 	try {
 		energyManager::ensureMainEquipment();
 	} catch (Throwable $e) {
@@ -35,6 +36,7 @@ function energyManager_update() {
 	if ($sim === '' || $sim === null) {
 		config::save('simulation', 1, 'energyManager');
 	}
+	energyManager_defaults();
 	// Une erreur sur un équipement ne doit jamais faire échouer (et donc désactiver) le plugin : elle est journalisée.
 	try {
 		energyManager::ensureMainEquipment();
@@ -46,6 +48,19 @@ function energyManager_update() {
 			$eq->save();
 		} catch (Throwable $e) {
 			log::add('energyManager', 'error', 'Mise à jour de « ' . $eq->getName() . ' » : ' . $e->getMessage() . ' (' . basename($e->getFile()) . ':' . $e->getLine() . ')');
+		}
+	}
+}
+
+/**
+ * Options activées par défaut et affichées en case à cocher : la clé doit exister, sinon une page de configuration
+ * enregistrée sans y toucher les désactiverait (case vide = 0).
+ */
+function energyManager_defaults() {
+	foreach (array('inv_zero_ecs_edf', 'grey_hold') as $k) {
+		$v = config::byKey($k, 'energyManager', '');
+		if ($v === '' || $v === null) {
+			config::save($k, 1, 'energyManager');
 		}
 	}
 }
