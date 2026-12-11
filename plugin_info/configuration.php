@@ -99,6 +99,7 @@ function em_val_row($key, $label, $default, $help = '', $unit = '') {
 		<?php em_val_row('evening_hour', '{{Heure du « soir »}}', '19', '{{Heure à laquelle la production passe sous le talon de la maison.}}', 'h'); ?>
 		<?php em_val_row('talon', '{{Talon de la maison}}', '400', '{{Consommation de base, utilisée pour projeter le SOC du soir avec la prévision solaire.}}', 'W'); ?>
 		<?php em_val_row('batt_kwh', '{{Capacité de la batterie}}', '16', '', 'kWh'); ?>
+		<?php em_val_row('habits_weeks', '{{Semaines d\'habitudes}}', '5', '{{Nombre de semaines d\'historique de la commande Maison utilisées pour apprendre la consommation habituelle, heure par heure et jour par jour (3 à 8). La commande Maison doit être historisée. État dans la commande « Habitudes » du Gestionnaire.}}', ''); ?>
 		<?php em_val_row('ecs_deadline', '{{Heure limite du ballon}}', '16', '{{Si le ballon n\'a pas atteint la température de son thermostat à cette heure, il est mis sur OFF et une alerte Discord est envoyée.}}', 'h'); ?>
 		<?php em_val_row('ecs_absorb_temp', '{{Température au-delà de laquelle le ballon n\'absorbe plus (réservé, pas encore utilisé)}}', '50', '', '°C'); ?>
 

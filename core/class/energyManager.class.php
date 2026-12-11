@@ -18,6 +18,8 @@
 require_once __DIR__ . '/../../../../core/php/core.inc.php';
 require_once __DIR__ . '/energyManagerEngine.class.php';
 require_once __DIR__ . '/energyManagerPreview.class.php';
+require_once __DIR__ . '/energyManagerHabits.class.php';
+require_once __DIR__ . '/energyManagerPlan.class.php';
 
 class energyManager extends eqLogic {
 
@@ -331,6 +333,17 @@ class energyManager extends eqLogic {
 			} catch (Throwable $e) {
 				log::add('energyManager', 'error', 'Apprentissage de la nuit : ' . $e->getMessage() . ' (' . basename($e->getFile()) . ':' . $e->getLine() . ')');
 			}
+			self::guard('Habitudes', function () use ($now) {
+				self::learnHabits($now); // une fois par jour, après 3 h (lecture de l'historique)
+			});
+			self::guard('Journée réelle', function () use ($state, $now) {
+				self::recordReal($state, $now);
+			});
+			$habitsGrid = energyManagerHabits::fromText((string) self::cfg('habits_grid', ''));
+			if ($habitsGrid !== null) {
+				// consommation habituelle du jour (hors équipements) : prévisions du soir du moteur
+				$state['cons_hourly'] = energyManagerHabits::day($habitsGrid, (int) date('N', $now) - 1, self::cfgNum('talon', 400) / 1000);
+			}
 			self::guard('Rendement batterie', function () use ($state, $now) {
 				self::learnBattEff($state, $now); // mesure du rendement par les compteurs du jour (indépendante du pilotage)
 			});
@@ -341,6 +354,7 @@ class energyManager extends eqLogic {
 			$state['forecast_kwh'] = $fc['kwh'];
 			$state['forecast_low_kwh'] = $fc['low_kwh'];
 			$state['forecast_hourly'] = $fc['hourly'];
+			$state['forecast_tomorrow'] = isset($fc['tomorrow']) ? $fc['tomorrow'] : null;
 			// retour d'information absent ou illisible : on se replie sur la dernière valeur réellement envoyée (sinon le maximum)
 			$state['inv_limit'] = self::limitNow('inv', 'cmd_inv_limit_fb', $state['cfg']['inv_max']);
 			$state['hoy_limit'] = self::limitNow('hoy', 'cmd_hoy_limit_fb', $state['cfg']['hoy_max']);
@@ -360,6 +374,9 @@ class energyManager extends eqLogic {
 				}
 				self::guard('Recopie des mesures', function () use ($state, $result, $slot, $simulation) {
 					self::mirror($state, $result, $slot, $simulation);
+				});
+				self::guard('Plan', function () use ($state, $result, $now) {
+					self::publishPlan($state, $result, $now);
 				});
 				self::guard('Alertes', function () use ($now) {
 					self::handleAlerts(array(), $now);
@@ -440,6 +457,9 @@ class energyManager extends eqLogic {
 			}
 			self::guard('Recopie des mesures', function () use ($state, $result, $slot, $simulation) {
 				self::mirror($state, $result, $slot, $simulation);
+			});
+			self::guard('Plan', function () use ($state, $result, $now) {
+				self::publishPlan($state, $result, $now);
 			});
 			self::guard('Alertes', function () use ($result, $now) {
 				self::handleAlerts($result['alerts'], $now);
@@ -931,6 +951,277 @@ class energyManager extends eqLogic {
 			self::$_cfgMemo['batt_eff_history'] = $h;
 		}
 		log::add('energyManager', 'info', 'Rendement batterie du ' . $day . ' : ' . round($step['eff'] * 100) . ' % (' . $detail . '). Utilisé : ' . round(self::battEff()['eff'] * 100) . ' % (' . self::battEffText() . ').');
+	}
+
+	/* ************************ Habitudes, journée réelle, plan (v0.17) ************************ */
+
+	/** Série array(horodatage, valeur) de l'historique Jeedom d'une commande, triée. */
+	private static function historySeries($_cmdId, $_start, $_end) {
+		$out = array();
+		foreach (history::all($_cmdId, date('Y-m-d H:i:s', $_start), date('Y-m-d H:i:s', $_end)) as $h) {
+			$v = $h->getValue();
+			$t = strtotime($h->getDatetime());
+			if (is_numeric($v) && $t !== false) {
+				$out[] = array($t, (float) $v);
+			}
+		}
+		usort($out, function ($a, $b) { return $a[0] - $b[0]; });
+		return $out;
+	}
+
+	/**
+	 * Apprentissage des habitudes : une fois par jour (premier cycle après 3 h, ou tout de suite si rien n'est appris).
+	 * Maison (historique de la commande Maison) moins chaque équipement du plugin (historique de sa commande de puissance
+	 * source, sinon de sa propre commande Puissance), heure par heure, puis grille 7 x 24 des médianes.
+	 */
+	private static function learnHabits($_now) {
+		$today = date('Ymd', $_now);
+		if ((string) cache::byKey('energyManager::habits_day')->getValue('') === $today) {
+			return;
+		}
+		if ((int) date('G', $_now) < 3 && trim((string) self::cfg('habits_grid', '')) !== '') {
+			return;
+		}
+		cache::set('energyManager::habits_day', $today); // une tentative par jour, même en échec
+		$weeks = (int) max(3, min(8, self::cfgNum('habits_weeks', 5)));
+		$todayStart = strtotime('today', $_now);
+		$from = $todayStart - $weeks * 7 * 86400;
+		$save = function ($grid, $meta) {
+			if ($grid !== null) {
+				config::save('habits_grid', $grid, 'energyManager');
+			}
+			config::save('habits_meta', $meta, 'energyManager');
+			if (is_array(self::$_cfgMemo)) {
+				if ($grid !== null) {
+					self::$_cfgMemo['habits_grid'] = $grid;
+				}
+				self::$_cfgMemo['habits_meta'] = $meta;
+			}
+		};
+		$house = self::resolveCmd(self::cfg('cmd_house'));
+		if (!is_object($house) || (int) $house->getIsHistorized() !== 1) {
+			$save(null, $today . '|0|none');
+			log::add('energyManager', 'warning', 'Habitudes : la commande Maison est absente ou n\'est pas historisée, rien à apprendre (le talon reste utilisé).');
+			return;
+		}
+		$hourlyHouse = energyManagerHabits::hourlyKwh(self::historySeries($house->getId(), $from - 86400, $todayStart), $from, $todayStart);
+		$others = array();
+		$partial = false;
+		foreach (eqLogic::byType('energyManager') as $eq) {
+			$type = $eq->getConfiguration('eqType', 'simple');
+			if ($type === 'manager') {
+				continue;
+			}
+			$src = '';
+			if ($type === 'tesla') {
+				$src = (string) $eq->getConfiguration('tesla_cmd_power', '');
+				if (trim($src) === '') {
+					$src = (string) $eq->getConfiguration('cmd_power', '');
+				}
+			} elseif ($type !== 'clim') {
+				$src = (string) $eq->getConfiguration('cmd_power', '');
+			}
+			$cmd = (trim($src) !== '') ? self::resolveCmd($src) : null;
+			if (!is_object($cmd) || (int) $cmd->getIsHistorized() !== 1) {
+				$own = $eq->getCmd(null, 'power');
+				$cmd = (is_object($own) && (int) $own->getIsHistorized() === 1) ? $own : null;
+			}
+			if ($cmd === null) {
+				$partial = true;
+				continue;
+			}
+			$series = self::historySeries($cmd->getId(), $from - 86400, $todayStart);
+			if (count($series) === 0 || $series[0][0] > $from + 86400) {
+				$partial = true; // historique plus court que la période apprise (commande historisée depuis peu)
+			}
+			$others[] = energyManagerHabits::hourlyKwh($series, $from, $todayStart);
+		}
+		$g = energyManagerHabits::grid(energyManagerHabits::subtract($hourlyHouse, $others), $weeks, $todayStart);
+		if ($g['grid'] === null) {
+			$save(null, $today . '|' . $g['days'] . '|none');
+			log::add('energyManager', 'info', 'Habitudes : seulement ' . $g['days'] . ' jour(s) complet(s) dans l\'historique, il en faut 7 (le talon reste utilisé).');
+			return;
+		}
+		$state = ($partial || !$g['complete']) ? 'partial' : 'complete';
+		$save(energyManagerHabits::toText($g['grid']), $today . '|' . $g['days'] . '|' . $state);
+		log::add('energyManager', 'info', 'Habitudes apprises sur ' . $g['days'] . ' jours (' . ($state === 'complete' ? 'complètes' : 'partielles') . ').');
+	}
+
+	/** État des habitudes : complete, partial ou none, et nombre de jours. */
+	public static function habitsState() {
+		$meta = explode('|', (string) self::cfg('habits_meta', ''));
+		$grid = energyManagerHabits::fromText((string) self::cfg('habits_grid', ''));
+		$state = (count($meta) === 3 && in_array($meta[2], array('complete', 'partial'), true) && $grid !== null) ? $meta[2] : 'none';
+		return array('state' => $state, 'days' => (count($meta) === 3) ? (int) $meta[1] : 0);
+	}
+
+	/** Texte de la commande « Habitudes ». */
+	public static function habitsText() {
+		$h = self::habitsState();
+		if ($h['state'] === 'complete') {
+			return 'apprises sur ' . $h['days'] . ' jours';
+		}
+		if ($h['state'] === 'partial') {
+			return 'partielles : ' . $h['days'] . ' jours, certains équipements sans historique';
+		}
+		$house = self::resolveCmd(self::cfg('cmd_house'));
+		if (!is_object($house) || (int) $house->getIsHistorized() !== 1) {
+			return 'absentes : commande Maison non historisée';
+		}
+		return 'pas encore apprises (' . $h['days'] . ' jour(s) complet(s), il en faut 7)';
+	}
+
+	/** Journée réelle : soleil et maison hors équipements (moyennes horaires) et SOC au début de chaque heure, en cache. */
+	private static function recordReal(array $_state, $_now) {
+		$day = date('Ymd', $_now);
+		$r = self::cacheJson('energyManager::real');
+		if (!isset($r['day']) || $r['day'] !== $day) {
+			$r = array('day' => $day, 't' => 0, 'h' => array(), 'soc' => array());
+		}
+		$dt = ((int) $r['t'] > 0) ? min(120, max(0, $_now - (int) $r['t'])) : 0;
+		$r['t'] = $_now;
+		$hh = (string) (int) date('G', $_now);
+		if (!isset($r['h'][$hh])) {
+			$r['h'][$hh] = array(0, 0, 0);
+		}
+		$managed = 0.0;
+		foreach ($_state['all_equips'] as $e) {
+			$managed += (float) $e['power_real'];
+		}
+		if ($dt > 0 && $_state['pv'] !== null && $_state['house'] !== null) {
+			$r['h'][$hh][0] += max(0, (float) $_state['pv']) * $dt;
+			$r['h'][$hh][1] += max(0, (float) $_state['house'] - $managed) * $dt;
+			$r['h'][$hh][2] += $dt;
+		}
+		if (!isset($r['soc'][$hh]) && is_numeric($_state['soc'])) {
+			$r['soc'][$hh] = round((float) $_state['soc'], 1);
+		}
+		cache::set('energyManager::real', json_encode($r));
+	}
+
+	/** Soleil pessimiste heure par heure (kWh) d'une prévision, ou null. */
+	private static function sunHourly($_fc, $_ratioFallback) {
+		if (!is_array($_fc) || !isset($_fc['hourly']) || !is_array($_fc['hourly'])) {
+			return null;
+		}
+		$ratio = (is_numeric($_fc['kwh']) && is_numeric($_fc['low_kwh']) && (float) $_fc['kwh'] > 0) ? min(1.0, max(0.0, (float) $_fc['low_kwh'] / (float) $_fc['kwh'])) : $_ratioFallback;
+		$out = array();
+		for ($h = 0; $h < 24; $h++) {
+			$v = isset($_fc['hourly'][$h]) ? $_fc['hourly'][$h] : null;
+			$out[] = is_numeric($v) ? (float) $v * $ratio : 0.0;
+		}
+		return $out;
+	}
+
+	/** Plan heure par heure publié dans la commande « Plan » (toutes les 15 min, ou quand la prévision change). */
+	private static function publishPlan(array $_state, array $_result, $_now) {
+		$main = self::mainEq();
+		if (!is_object($main)) {
+			return;
+		}
+		$fp = md5(json_encode(array($_state['forecast_hourly'], isset($_state['forecast_tomorrow']) ? $_state['forecast_tomorrow'] : null, self::cfg('habits_meta', ''))));
+		if ($_now - (int) cache::byKey('energyManager::plan_at')->getValue(0) < 900 && (string) cache::byKey('energyManager::plan_fp')->getValue('') === $fp) {
+			return;
+		}
+		$cfg = array_merge(energyManagerEngine::DEFAULTS, $_state['cfg']);
+		$minute = (int) $_state['minute'];
+		$talonK = (float) $cfg['talon'] / 1000;
+		$grid = energyManagerHabits::fromText((string) self::cfg('habits_grid', ''));
+		$wd = (int) date('N', $_now) - 1;
+		$ratio = (is_numeric($_state['forecast_kwh']) && is_numeric($_state['forecast_low_kwh']) && (float) $_state['forecast_kwh'] > 0)
+			? min(1.0, max(0.0, (float) $_state['forecast_low_kwh'] / (float) $_state['forecast_kwh'])) : 1.0;
+		$sunToday = self::sunHourly(array('hourly' => $_state['forecast_hourly'], 'kwh' => $_state['forecast_kwh'], 'low_kwh' => $_state['forecast_low_kwh']), $ratio);
+		$sunTomorrow = self::sunHourly(isset($_state['forecast_tomorrow']) ? $_state['forecast_tomorrow'] : null, $ratio);
+		$ecs = array();
+		foreach ($_state['equips'] as $e) {
+			if ($e['type'] !== 'ecs' || $e['mode'] !== 'auto') {
+				continue;
+			}
+			$hot = !empty($e['done_today']) && isset($e['water_temp']) && is_numeric($e['water_temp']) && (float) $e['water_temp'] >= (isset($e['min_temp']) ? (float) $e['min_temp'] : 50);
+			$learned = energyManagerEngine::ecsLearnedNeed(energyManagerEngine::ecsSamplesParse((string) self::cfg('ecs_samples_' . $e['id'], '')), null, 0);
+			$ecs[] = array('power' => (float) $e['power_theo'], 'today' => $hot ? 0.0 : energyManagerEngine::ecsNeed($e, $cfg),
+				'tomorrow' => ($learned !== null) ? $learned : (float) $cfg['ecs_liters'] * 1.163 * 10 / 1000);
+		}
+		$hc = array();
+		$aft = null;
+		foreach (energyManagerEngine::parseSlots(self::cfg('hc_slots', '')) as $sl) {
+			if ($sl[2] === 'HC') {
+				$hc[] = array((int) $sl[0], (int) $sl[1]);
+				if ($sl[0] >= 720 && $sl[0] < 1080) {
+					$aft = array((int) $sl[0], (int) $sl[1]);
+				}
+			}
+		}
+		$mem = isset($_result['mem']) && is_array($_result['mem']) ? $_result['mem'] : array();
+		$reserve = (float) $cfg['night_reserve'];
+		$plan = energyManagerPlan::build(array(
+			'minute' => $minute, 'soc' => is_numeric($_state['soc']) ? (float) $_state['soc'] : 50, 'cap_kwh' => (float) $cfg['batt_kwh'],
+			'target' => (float) $cfg['batt_target'], 'soc_min' => (float) $cfg['soc_min'], 'reserve' => $reserve, 'eff' => (float) $cfg['batt_eff'],
+			'charge_max' => (float) $cfg['charge_max'], 'hc' => $hc, 'hc_afternoon' => $aft,
+			'today' => array('sun' => $sunToday, 'cons' => energyManagerHabits::day($grid, $wd, $talonK)),
+			'tomorrow' => array('sun' => $sunTomorrow, 'cons' => energyManagerHabits::day($grid, ($wd + 1) % 7, $talonK)),
+			'ecs' => $ecs, 'grey' => isset($mem['grey']) && (int) $mem['grey'] === 1,
+			'grey_morning' => 360, 'grey_margin' => 5, 'evening' => (int) $cfg['evening'],
+		));
+		$sm = energyManagerPlan::summary($plan, array('weekday_today' => $wd, 'weekday_tomorrow' => ($wd + 1) % 7, 'habits' => self::habitsState()['state']));
+		$plan['days'][0]['text'] = $sm['today'];
+		$plan['days'][1]['text'] = $sm['tomorrow'];
+		// journée réelle : moyennes horaires (kW = kWh de l'heure) et SOC au début de chaque heure
+		$r = self::cacheJson('energyManager::real');
+		$real = array('sun' => array(), 'cons' => array(), 'soc' => array());
+		$nowH = intdiv($minute, 60);
+		if (isset($r['day']) && $r['day'] === date('Ymd', $_now)) {
+			for ($h = 0; $h <= $nowH; $h++) {
+				$c = isset($r['h'][(string) $h]) ? $r['h'][(string) $h] : null;
+				$real['sun'][] = ($c !== null && $c[2] > 0) ? round($c[0] / $c[2] / 1000, 3) : null;
+				$real['cons'][] = ($c !== null && $c[2] > 0) ? round($c[1] / $c[2] / 1000, 3) : null;
+				$real['soc'][] = isset($r['soc'][(string) $h]) ? (float) $r['soc'][(string) $h] : null;
+			}
+		}
+		$json = array('v' => 1, 'at' => date('H:i', $_now), 'now_h' => round($minute / 60, 2), 'reserve' => round($reserve), 'hc' => $hc,
+			'days' => $plan['days'], 'soc_now' => $plan['soc_now'], 'real' => $real, 'line1' => $sm['line1'], 'line2' => $sm['line2']);
+		$main->checkAndUpdateCmd('plan', json_encode($json, JSON_UNESCAPED_UNICODE));
+		$main->checkAndUpdateCmd('habits_text', self::habitsText());
+		cache::set('energyManager::plan_at', $_now);
+		cache::set('energyManager::plan_fp', $fp);
+	}
+
+	/**
+	 * Équipements que le plugin fait consommer, pour le widget : nom, puissance, origine (soleil, batterie, edf), du plus gros au plus petit.
+	 * Clims d'une même unité extérieure : une seule case. Interrupteur rouge ou simulation : aucun.
+	 */
+	private static function flowsList(array $_state, array $_result, $_simulation) {
+		if ($_simulation || (int) self::cfg('pilot_active', 1) !== 1 || !isset($_result['info']['flows']) || !is_array($_result['info']['flows'])) {
+			return array();
+		}
+		$byId = array();
+		foreach ($_state['all_equips'] as $e) {
+			$byId[(int) $e['id']] = $e;
+		}
+		$out = array();
+		$groups = array();
+		foreach ($_result['info']['flows'] as $f) {
+			$e = isset($byId[(int) $f['id']]) ? $byId[(int) $f['id']] : null;
+			if ($e === null) {
+				continue;
+			}
+			if ($e['type'] === 'clim' && isset($e['group']) && $e['group'] === 'global') {
+				if (!isset($groups['global'])) {
+					$groups['global'] = count($out);
+					$out[] = array('n' => $e['name'], 'w' => 0.0, 's' => $f['src'], 'k' => 0);
+				}
+				$i = $groups['global'];
+				$out[$i]['w'] += (float) $e['power_real'];
+				$out[$i]['k']++;
+				if ($out[$i]['k'] > 1) {
+					$out[$i]['n'] = 'Clims';
+				}
+				continue;
+			}
+			$out[] = array('n' => $e['name'], 'w' => (float) $e['power_real'], 's' => $f['src'], 'k' => 1);
+		}
+		usort($out, function ($a, $b) { return ($b['w'] <=> $a['w']); });
+		return array_map(function ($o) { return array('n' => $o['n'], 'w' => round($o['w']), 's' => $o['s']); }, $out);
 	}
 
 	/** Construit la liste des équipements gérés pour le moteur. */
@@ -1558,7 +1849,7 @@ class energyManager extends eqLogic {
 	 * @return array kwh (restant aujourd'hui), low_kwh (pessimiste), hourly (heure 0-23 => kWh ou null) ; null si inconnu
 	 */
 	public static function readSolcast() {
-		$none = array('kwh' => null, 'low_kwh' => null, 'hourly' => null);
+		$none = array('kwh' => null, 'low_kwh' => null, 'hourly' => null, 'tomorrow' => null);
 		$id = (int) self::cfg('solcast_eqlogic', 0);
 		if ($id <= 0) {
 			$fc = self::readCmd(self::cfg('cmd_forecast_kwh'));
@@ -1573,12 +1864,32 @@ class energyManager extends eqLogic {
 		$low = null;
 		$age = null;
 		$hourly = array_fill(0, 24, null);
+		$t1 = array('kwh' => null, 'low_kwh' => null, 'hourly' => array_fill(0, 24, null));
 		foreach ($eq->getCmd('info') as $cmd) {
 			$name = mb_strtolower(trim(preg_replace('/\s+/u', ' ', (string) $cmd->getName())), 'UTF-8');
 			$isJ0 = ($name === 'prévision j+0');
 			$isLow = ($name === 'prévision j+0 avec plus de nuages');
 			$isErr = ($name === 'erreur de récupération des données');
 			$hour = preg_match('/^jour 0 entre (\d{1,2}) ?h et \d{1,2} ?h$/u', $name, $m) ? (int) $m[1] : null;
+			// lendemain (v0.17) : mêmes noms avec J+1 / Jour 1
+			$isJ1 = ($name === 'prévision j+1');
+			$isLow1 = ($name === 'prévision j+1 avec plus de nuages');
+			$hour1 = preg_match('/^jour 1 entre (\d{1,2}) ?h et \d{1,2} ?h$/u', $name, $m1) ? (int) $m1[1] : null;
+			if ($isJ1 || $isLow1 || $hour1 !== null) {
+				try {
+					$v1 = $cmd->execCmd();
+				} catch (Throwable $e) {
+					continue;
+				}
+				if ($isJ1) {
+					$t1['kwh'] = is_numeric($v1) ? (float) $v1 / 1000 : null;
+				} elseif ($isLow1) {
+					$t1['low_kwh'] = is_numeric($v1) ? (float) $v1 / 1000 : null;
+				} elseif ($hour1 >= 0 && $hour1 < 24) {
+					$t1['hourly'][$hour1] = is_numeric($v1) ? (float) $v1 / 1000 : null;
+				}
+				continue;
+			}
 			if (!$isJ0 && !$isLow && !$isErr && $hour === null) {
 				continue;
 			}
@@ -1612,7 +1923,19 @@ class energyManager extends eqLogic {
 			}
 			$hourly = null;
 		}
-		return array('kwh' => $kwh, 'low_kwh' => $low, 'hourly' => $hourly);
+		// lendemain : horaire de Solcast, sinon le total J+1 réparti selon la forme horaire du jour ; rien de lisible : null
+		$tomorrow = null;
+		if (count(array_filter($t1['hourly'], 'is_numeric')) > 0) {
+			$tomorrow = array('kwh' => $t1['kwh'], 'low_kwh' => $t1['low_kwh'], 'hourly' => $t1['hourly']);
+		} elseif (is_numeric($t1['kwh']) && is_array($hourly) && array_sum(array_filter($hourly, 'is_numeric')) > 0) {
+			$tot = array_sum(array_filter($hourly, 'is_numeric'));
+			$spread = array();
+			foreach ($hourly as $v) {
+				$spread[] = is_numeric($v) ? (float) $v / $tot * (float) $t1['kwh'] : 0.0;
+			}
+			$tomorrow = array('kwh' => $t1['kwh'], 'low_kwh' => $t1['low_kwh'], 'hourly' => $spread);
+		}
+		return array('kwh' => $kwh, 'low_kwh' => $low, 'hourly' => $hourly, 'tomorrow' => $tomorrow);
 	}
 
 	/* ***************************** Ballon ECS ********************************** */
@@ -2162,6 +2485,7 @@ class energyManager extends eqLogic {
 		$main->checkAndUpdateCmd('reserve_auto_info', self::reserveAuto() ? 1 : 0);
 		$main->checkAndUpdateCmd('batt_eff_info', round(self::battEff()['eff'] * 100));
 		$main->checkAndUpdateCmd('batt_eff_text', self::battEffText());
+		$main->checkAndUpdateCmd('flows', json_encode(self::flowsList($_state, $_result, $_simulation), JSON_UNESCAPED_UNICODE));
 		foreach ($_state['all_equips'] as $e) {
 			$eq = eqLogic::byId($e['id']);
 			if (!is_object($eq)) {
@@ -2333,6 +2657,7 @@ class energyManager extends eqLogic {
 				array('preview_limits', 'Aperçu des limites'),
 				array('charge_level', 'Charge batterie (choix)'), array('charge_level_eff', 'Charge batterie (appliquée)'), array('charge_level_why', 'Charge batterie (raison)'),
 				array('batt_eff_text', 'Rendement batterie (origine)'),
+				array('plan', 'Plan'), array('flows', 'Flux pilotés'), array('habits_text', 'Habitudes'),
 			) as $c) {
 				$this->createCmd($c[0], $c[1], 'info', 'string');
 			}
@@ -2360,7 +2685,12 @@ class energyManager extends eqLogic {
 			}
 			return;
 		}
-		$this->createCmd('power', 'Puissance', 'info', 'numeric', 'W');
+		$pw = $this->createCmd('power', 'Puissance', 'info', 'numeric', 'W');
+		if ((int) $pw->getIsHistorized() !== 1) {
+			// historisée pour que les habitudes de la maison puissent la déduire (v0.17)
+			$pw->setIsHistorized(1);
+			$pw->save();
+		}
 		$this->createCmd('status', 'Statut', 'info', 'string');
 		$this->createCmd('mode_info', 'Mode', 'info', 'string');
 		$this->createCmd('last_reason', 'Dernière décision', 'info', 'string');
