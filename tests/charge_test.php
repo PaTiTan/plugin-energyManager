@@ -208,5 +208,17 @@ check('R7d dernier relevé plus de 30 min avant minuit : rejeté', $z3['eff'] ==
 $z4 = energyManagerEngine::battEffStep($z['state'], $d0 + 23 * 3600 + 56 * 60, '20261210', $d0, null, null, 41, 16);
 check('R7e compteurs illisibles : dernières valeurs gardées', $z4['state']['c'] == 10 && $z4['state']['dis'] == 8 && $z4['state']['soc1'] == 41);
 
+// C. Habitudes dans les projections (anticipation 1)
+$st = base(array('minute' => 540, 'soc' => 30, 'charge_limit' => 3680, 'forecast_kwh' => 10, 'forecast_low_kwh' => 10, 'forecast_hourly' => $morning,
+	'cfg' => array('night_reserve' => 50, 'charge_choice' => 'low')));
+$cfgC = array_merge(energyManagerEngine::DEFAULTS, $st['cfg']);
+$flat = energyManagerEngine::projectEvening($st, $cfgC, array(), 3000);
+$heavy = energyManagerEngine::projectEvening(array_merge($st, array('cons_hourly' => array_fill(0, 24, 1.0))), $cfgC, array(), 3000);
+check('C1 habitudes plus fortes que le talon : soir plus bas', $heavy < $flat - 10);
+check('C1b habitudes égales au talon : même résultat', abs(energyManagerEngine::projectEvening(array_merge($st, array('cons_hourly' => array_fill(0, 24, 0.4))), $cfgC, array(), 3000) - $flat) < 0.001);
+$r1 = energyManagerEngine::decide(base(array('soc' => 40, 'forecast_kwh' => 5)));
+$r2 = energyManagerEngine::decide(base(array('soc' => 40, 'forecast_kwh' => 5, 'cons_hourly' => array_fill(0, 24, 0.1))));
+check('C2 réserve de nuit du ballon : habitudes faibles, SOC projeté plus haut', $r2['info']['night_projected'] > $r1['info']['night_projected']);
+
 echo PHP_EOL . ($fail === 0 ? 'Tous les tests passent.' : $fail . ' test(s) en échec.') . PHP_EOL;
 exit($fail === 0 ? 0 : 1);
