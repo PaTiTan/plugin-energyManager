@@ -669,6 +669,41 @@ check('D7b coupé il y a plus de 3 min : redémarre, trace purgée', find_action
 $r = energyManagerEngine::decide(base(array('batt' => -640, 'equips' => array(ecs(array('is_on' => true, 'power_real' => 2300)), $radOn), 'mem' => array('draw_since' => 1000000 - 61))));
 check('D8 un seul par cycle, radiateur avant ballon', find_action($r, 'equip', array('id' => 1, 'cmd' => 'off')) !== null && find_action($r, 'equip', array('id' => 50, 'cmd' => 'off')) === null);
 
+// 42. Onduleur : chauffe EDF du ballon, période grise, arbitrage (v0.16)
+$ecsCold = ecs(array('water_temp' => 40, 'min_temp' => 52));
+$hcS = array('minute' => 15 * 60, 'pv' => 500, 'grid' => 0, 'batt' => 0, 'soc' => 70, 'hc_afternoon' => true, 'hc_afternoon_end' => 16 * 60, 'inv_limit' => 4000);
+$r = energyManagerEngine::decide(base(array_merge($hcS, array('equips' => array($ecsCold)))));
+$a = find_action($r, 'inv_limit');
+check('G1 chauffe EDF du ballon : onduleur à 0 W', $a !== null && $a['value'] == 0 && strpos($a['reason'], 'chauffe EDF') !== false);
+check('G1b raison dans la décision', strpos($r['info']['decision'], 'onduleur à 0 W') !== false && $r['info']['inv_why'] !== '');
+$r = energyManagerEngine::decide(base(array_merge($hcS, array('cfg' => array('inv_zero_ecs_edf' => 0), 'equips' => array($ecsCold)))));
+check('G1c option désactivée : onduleur inchangé', find_action($r, 'inv_limit') === null);
+$r = energyManagerEngine::decide(base(array('soc' => 30, 'inv_limit' => 4000, 'cfg' => array('night_reserve' => 50))));
+$a = find_action($r, 'inv_limit');
+check('G2 période grise : onduleur à 0 W', $a !== null && $a['value'] == 0 && strpos($a['reason'], 'période grise') !== false && $r['mem']['grey'] === 1);
+$r = energyManagerEngine::decide(base(array('soc' => 30, 'inv_limit' => 4000, 'cfg' => array('night_reserve' => 50, 'grey_hold' => 0))));
+check('G2b option désactivée : rien', find_action($r, 'inv_limit') === null && $r['info']['grey'] === 0);
+// tesla_off_since ancien : sinon le délai de 30 s après l'arrêt de la Tesla (règle existante) retient l'onduleur
+$gm = array('grey' => 1, 'grey_eval' => 0, 'grey_changed' => 1000000 - 4000, 'tesla_off_since' => 1000000 - 600);
+$r = energyManagerEngine::decide(base(array('soc' => 53, 'inv_limit' => 0, 'cfg' => array('night_reserve' => 50), 'mem' => $gm)));
+check('G3 53 % < réserve + 5 : la garde continue', find_action($r, 'inv_limit') === null && $r['mem']['grey'] === 1);
+$r = energyManagerEngine::decide(base(array('soc' => 56, 'inv_limit' => 0, 'cfg' => array('night_reserve' => 50), 'mem' => $gm)));
+$a = find_action($r, 'inv_limit');
+check('G4 56 % ≥ réserve + 5 : libérée', $a !== null && $a['value'] == 4000 && $r['mem']['grey'] === 0);
+$r = energyManagerEngine::decide(base(array('soc' => 56, 'inv_limit' => 0, 'cfg' => array('night_reserve' => 50), 'mem' => array_merge($gm, array('inv_hold' => 'période grise : ...')))));
+check('G4c raison de la libération : fin de la période grise', strpos(find_action($r, 'inv_limit')['reason'], 'fin de la garde de la batterie (période grise)') !== false);
+$r = energyManagerEngine::decide(base(array('soc' => 56, 'inv_limit' => 0, 'cfg' => array('night_reserve' => 50), 'mem' => array_merge($gm, array('grey_changed' => 1000000 - 100)))));
+check('G4b changement il y a moins d\'une heure : attend', find_action($r, 'inv_limit') === null && $r['mem']['grey'] === 1);
+$r = energyManagerEngine::decide(base(array('soc' => 30, 'inv_limit' => 4000, 'cfg' => array('night_reserve' => 50), 'mem' => array('grey' => 0, 'grey_eval' => 1000000 - 100))));
+check('G5 évaluée il y a moins de 15 min : pas encore', find_action($r, 'inv_limit') === null);
+$teslaCh = array('id' => 90, 'type' => 'tesla', 'name' => 'Tesla', 'mode' => 'auto', 'active' => true, 'power_real' => 2000, 'power_theo' => 7000, 'priority' => 1);
+$r = energyManagerEngine::decide(base(array('soc' => 30, 'inv_limit' => 4000, 'cfg' => array('night_reserve' => 50), 'equips' => array($teslaCh))));
+$a = find_action($r, 'inv_limit');
+check('G6 Tesla + période grise : un seul 0 W, raison Tesla', $a !== null && $a['value'] == 0 && strpos($a['reason'], 'Tesla') !== false);
+$r = energyManagerEngine::decide(base(array('soc' => 30, 'inv_limit' => 0, 'cfg' => array('night_reserve' => 50),
+	'mem' => array('grey' => 1, 'grey_eval' => 1000000 - 100, 'grey_changed' => 1000000 - 100, 'tesla_off_since' => 1000000 - 600))));
+check('G6b Tesla arrêtée, période grise : reste à 0 W', find_action($r, 'inv_limit') === null);
+
 // 25. Plages d'heures creuses (texte du sélecteur)
 $slots = energyManagerEngine::parseSlots('01:00-07:00;14:00-16:00');
 check('plages : 2 plages lues', count($slots) === 2);
