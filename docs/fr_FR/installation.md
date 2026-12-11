@@ -33,7 +33,7 @@ Si une ligne est en erreur, envoyez-la : c'est le premier contrôle du code.
 2. **Victron** : pour la charge batterie et l'onduleur, une commande d'**ordre** et une commande de **retour**. Configurez bien les retours : sans eux, le plugin ne peut pas vérifier que les ordres sont appliqués. (Les champs « SOC mini » sont réservés pour une version future.)
 3. **Hoymiles** : le curseur de limite (ordre **et retour**, fortement recommandé), maximum 7600 W.
 4. **Températures** : les 2 sondes extérieures (la présence des parents est réservée pour une version future).
-5. **Tarification** : cliquez sur **Ajouter une plage** pour chaque période d'heures creuses, puis réglez le début et la fin avec le sélecteur d'heure (de 5 en 5 minutes). Pour votre contrat : 00h50-06h50 et 14h20-16h20. Le reste du temps est en heures pleines.
+5. **Tarification** : cliquez sur **Ajouter une plage** pour chaque période d'heures creuses, puis réglez le début et la fin avec le sélecteur d'heure (de 5 en 5 minutes). Par exemple : 01h00-07h00 et 14h00-16h00. Le reste du temps est en heures pleines.
 6. **Alertes** : webhook Discord (`https://discord.com/api/webhooks/...`) et, si vous voulez la question « compléter avec EDF ? », la commande de message du plugin Discord.
 7. Sauvegardez.
 

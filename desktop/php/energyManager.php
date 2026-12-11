@@ -207,7 +207,7 @@ function em_eq_val($key, $label, $default, $unit = '', $help = '') {
 							</div>
 
 							<div class="emType emType-clim">
-								<div class="alert alert-info">{{La climatisation tri-split (3 chambres) est en attente : elle sera ajoutée dans une prochaine version.}}</div>
+								<div class="alert alert-info">{{La climatisation tri-split est en attente : elle sera ajoutée dans une prochaine version.}}</div>
 							</div>
 						</div>
 

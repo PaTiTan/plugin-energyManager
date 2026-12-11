@@ -197,7 +197,7 @@ function em_val_row($key, $label, $default, $help = '', $unit = '') {
 		return m.slice(0, 2) + 'h' + m.slice(2);
 	}
 	function sync() {
-		// Format texte "00:50-06:50;14:20-16:20" (Jeedom décode automatiquement toute valeur qui ressemble à du JSON)
+		// Format texte "01:00-07:00;14:00-16:00" (Jeedom décode automatiquement toute valeur qui ressemble à du JSON)
 		var list = [];
 		$box.find('.emSlot').each(function () {
 			list.push(norm($(this).find('.emS').val()).replace('h', ':') + '-' + norm($(this).find('.emE').val()).replace('h', ':'));
