@@ -48,6 +48,11 @@ class energyManagerEngine {
 		'start_ratio'       => 1.0,   // part de la puissance théorique que le soleil doit couvrir pour démarrer (soleil direct : 100 %)
 		'batt_draw_off'     => 300,   // W - décharge de la batterie au-delà de laquelle un consommateur solaire est délesté (sans prêt)
 		'batt_draw_hold'    => 60,    // s - durée de cette décharge avant délestage
+		'inv_zero_ecs_edf'  => 1,     // onduleur à 0 W pendant une chauffe EDF du ballon (sauf prêt possible) : 1 = activé
+		'grey_hold'         => 1,     // période grise : batterie gardée (onduleur à 0 W) quand elle ne tiendrait pas la nuit : 1 = activé
+		'grey_margin'       => 5,     // points de SOC au-dessus de la réserve de nuit pour sortir de la période grise
+		'grey_eval'         => 900,   // s - période grise réévaluée au plus toutes les 15 min
+		'grey_min_change'   => 3600,  // s - au plus un changement d'état de la période grise par heure
 		'restart_min'       => 180,   // s - après une coupure pour décharge, attente minimale avant de redémarrer le même consommateur
 		'settle'            => 30,    // s - attente après un démarrage avant le suivant
 		'min_pv'            => 300,   // W - en dessous, on considère qu'il n'y a pas de soleil
@@ -111,6 +116,7 @@ class energyManagerEngine {
 		$mem = array_merge(array(
 			'inj_since' => 0, 'imp_since' => 0, 'inj_any_since' => 0, 'last_start' => 0, 'last_hoy_write' => 0, 'hoy_hidden' => 0, 'tesla_prev_w' => 0, 'tesla_off_since' => 0,
 			'charge_auto' => 'low', 'charge_down_since' => 0, 'draw_since' => 0, 'draw_cut' => array(),
+			'grey' => 0, 'grey_eval' => 0, 'grey_changed' => 0,
 		), isset($s['mem']) ? $s['mem'] : array());
 		$out = array('actions' => array(), 'alerts' => array(), 'info' => array(), 'mem' => $mem);
 		$now = (int) $s['now'];
@@ -631,14 +637,55 @@ class energyManagerEngine {
 			}
 		}
 		$mem['tesla_off_since'] = $teslaChargingAny ? 0 : ($mem['tesla_off_since'] ?: $now);
+		// Chauffe EDF du ballon : la batterie garde sa charge pour la soirée (sinon l'ESS la viderait dans le ballon), sauf prêt possible
+		$ecsEdfWhy = '';
+		if ((int) $cfg['inv_zero_ecs_edf'] === 1) {
+			foreach ($cands as $e) {
+				if ($e['type'] === 'ecs' && $e['_want'] && $e['_source'] === 'edf') {
+					$need = max(0.0, (float) $e['power_theo'] + (float) $cfg['talon'] - $pv);
+					if ($need > 0 && !self::loanAllowed($s, $cfg, $equips, $projected, $need, $teslaSolar && $teslaRoom)['ok']) {
+						$ecsEdfWhy = 'chauffe EDF du ballon : la batterie garde sa charge pour la soirée';
+					}
+					break;
+				}
+			}
+		}
+		// Période grise : la batterie ne tiendrait pas la nuit de toute façon => elle se charge sans se décharger (pas de cycles au fond)
+		$greyProj = null;
+		if ((int) $cfg['grey_hold'] !== 1) {
+			$mem['grey'] = 0;
+		} elseif ($now - (int) $mem['grey_eval'] >= $cfg['grey_eval']) {
+			$mem['grey_eval'] = $now;
+			$greyProj = (isset($s['forecast_hourly']) && is_array($s['forecast_hourly'])) ? self::projectEvening($s, $cfg, $equips, (float) $cfg['charge_max']) : $soc;
+			$greyNow = ((int) $mem['grey'] === 1) ? ($greyProj < $cfg['night_reserve'] + $cfg['grey_margin']) : ($greyProj < $cfg['night_reserve']);
+			if (($greyNow ? 1 : 0) !== (int) $mem['grey'] && ((int) $mem['grey_changed'] === 0 || $now - (int) $mem['grey_changed'] >= $cfg['grey_min_change'])) {
+				$mem['grey'] = $greyNow ? 1 : 0;
+				$mem['grey_changed'] = $now;
+			}
+			$mem['grey_proj'] = round($greyProj);
+		}
+		$mem['grey'] = (int) $mem['grey'];
+		$greyWhy = ($mem['grey'] === 1)
+			? 'période grise : la batterie ne tiendrait pas la nuit (SOC prévu ' . (isset($mem['grey_proj']) ? $mem['grey_proj'] : round($soc)) . ' % < réserve ' . round($cfg['night_reserve']) . ' %), elle se charge sans se décharger'
+			: '';
+
 		$wantInv = (float) $cfg['inv_max'];
 		$reasonInv = 'la Tesla ne charge plus : onduleur remis à sa valeur maximale';
+		$invWhy = '';
 		if ($teslaChargingAny) {
 			$wantInv = 0.0;
 			$reasonInv = 'Tesla en charge : la batterie ne doit pas décharger (onduleur à 0 W)';
+			$invWhy = $reasonInv;
+		} elseif ($ecsEdfWhy !== '' || $greyWhy !== '') {
+			$wantInv = 0.0;
+			$reasonInv = ($ecsEdfWhy !== '') ? $ecsEdfWhy : $greyWhy;
+			$invWhy = $reasonInv;
 		} elseif (($now - $mem['tesla_off_since']) < $cfg['inv_release_delay']) {
 			$wantInv = $invCurrent; // arrêt trop récent : on attend
+		} elseif (isset($mem['inv_hold']) && $mem['inv_hold'] !== '' && strpos((string) $mem['inv_hold'], 'Tesla') === false) {
+			$reasonInv = 'fin de la garde de la batterie (' . trim(strtok((string) $mem['inv_hold'], ':')) . ') : onduleur remis à sa valeur maximale';
 		}
+		$mem['inv_hold'] = $invWhy;
 		if (abs($wantInv - $invCurrent) >= 5) {
 			$out['actions'][] = array('type' => 'inv_limit', 'value' => round($wantInv), 'reason' => $reasonInv);
 		}
@@ -680,6 +727,9 @@ class energyManagerEngine {
 		if (count($waiting)) {
 			$decision .= ' — ' . implode(' ; ', $waiting);
 		}
+		if ($invWhy !== '') {
+			$decision .= ' — onduleur à 0 W : ' . $invWhy;
+		}
 		// plan du ballon (prévision Solcast) : affiché dès le matin, jusqu'à l'échéance
 		$ecsPlan = '';
 		if (isset($s['hc_afternoon_end']) && is_numeric($s['hc_afternoon_end']) && $minuteNow < $cfg['ecs_deadline']) {
@@ -719,6 +769,9 @@ class energyManagerEngine {
 		);
 		$mem['draw_cut'] = $drawCut;
 		$out['info']['loan'] = $loan['why'];
+		$out['info']['grey'] = $mem['grey'];
+		$out['info']['grey_proj'] = isset($mem['grey_proj']) ? $mem['grey_proj'] : null;
+		$out['info']['inv_why'] = $invWhy;
 		$out['mem'] = $mem;
 		return $out;
 	}
