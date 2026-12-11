@@ -85,5 +85,50 @@ check('D11 une fois par jour', !$a && $D::doneToday($st, 'plan', $now + 3600) &&
 
 check('D12 kWh à la française', $D::kwh(3.04) === '3' && $D::kwh(2.66) === '2,7' && $D::kwh(0) === '0');
 
+/* ---------- 2. Explications des décisions ---------- */
+$base = array('charge' => array('level' => 'low', 'why' => 'faible (1000 W) : choix de l\'utilisateur'), 'grey' => 0, 'grey_proj' => null, 'reserve' => 50,
+	'inv_edf' => false, 'loan' => array(), 'loan_why' => '', 'cut' => array(), 'cut_why' => '', 'sim' => false);
+$cur = function ($over) use ($base) { return array_merge($base, $over); };
+$e = $D::events(array(), $base);
+check('E1 premier appel : rien, état gardé', $e['events'] === array() && $e['prev'] !== array());
+$p0 = $e['prev'];
+
+$e = $D::events($p0, $cur(array('charge' => array('level' => 'medium', 'why' => 'nuages prévus à 15 h, la réserve de nuit manquerait'))));
+$up = $e['events'];
+$e2 = $D::events($e['prev'], $cur(array('charge' => array('level' => 'low', 'why' => 'faible suffit de nouveau'))));
+check('E2 charge montée puis redescendue', count($up) === 1 && $up[0]['s'] === 'charge'
+	&& strpos($up[0]['x'], 'Charge de la batterie montée sur « moyenne » : ') === 0 && substr($up[0]['x'], -strlen('la réserve de nuit manquerait.')) === 'la réserve de nuit manquerait.'
+	&& count($e2['events']) === 1 && strpos($e2['events'][0]['x'], 'redescendue sur « faible »') !== false);
+
+$e = $D::events($p0, $cur(array('grey' => 1, 'grey_proj' => 38)));
+$e2 = $D::events($e['prev'], $cur(array('grey' => 0, 'grey_proj' => 57)));
+check('E3 période grise : entrée et sortie', count($e['events']) === 1 && $e['events'][0]['s'] === 'grey' && strpos($e['events'][0]['x'], 'Période grise') === 0
+	&& strpos($e['events'][0]['x'], '38 %') !== false && strpos($e['events'][0]['x'], '50 %') !== false
+	&& count($e2['events']) === 1 && strpos($e2['events'][0]['x'], 'Fin de la période grise') === 0);
+
+$e = $D::events($p0, $cur(array('inv_edf' => true)));
+$e2 = $D::events($e['prev'], $cur(array('inv_edf' => false)));
+check('E4 chauffe EDF : explication au début seulement', count($e['events']) === 1 && $e['events'][0]['s'] === 'inv_edf'
+	&& strpos($e['events'][0]['x'], 'Chauffe EDF du ballon : onduleur à 0 W') === 0 && $e2['events'] === array());
+
+$why = 'prêt accordé : 3,2 kWh de soleil perdus sinon d\'ici ce soir';
+$e = $D::events($p0, $cur(array('loan' => array('Radiateur 1'), 'loan_why' => $why)));
+$e2 = $D::events($e['prev'], $cur(array('loan' => array('Radiateur 1'), 'loan_why' => $why)));
+check('E5 prêt de la batterie : une fois au début', count($e['events']) === 1 && $e['events'][0]['s'] === 'loan'
+	&& strpos($e['events'][0]['x'], 'Radiateur 1') !== false && strpos($e['events'][0]['x'], $why) !== false && $e2['events'] === array());
+
+$cut = array(3 => array('name' => 'Radiateur 1', 'draw' => 640));
+$cw = 'prêt refusé : la nuit ne serait plus couverte (SOC projeté 41 % < réserve 50 %)';
+$e = $D::events($p0, $cur(array('cut' => $cut, 'cut_why' => $cw)));
+$e2 = $D::events($e['prev'], $cur(array('cut' => $cut, 'cut_why' => $cw)));
+check('E6 coupure pour décharge : une fois par coupure', count($e['events']) === 1 && $e['events'][0]['s'] === 'cut_3'
+	&& strpos($e['events'][0]['x'], 'Radiateur 1 coupé : la batterie se déchargeait de 640 W') === 0 && strpos($e['events'][0]['x'], $cw) !== false && $e2['events'] === array());
+
+$e = $D::events($p0, $cur(array('grey' => 1, 'grey_proj' => 38, 'sim' => true)));
+check('E7 simulation : textes préfixés', count($e['events']) === 1 && strpos($e['events'][0]['x'], 'Simulation : ') === 0);
+
+$e = $D::events($p0, $base);
+check('E8 rien ne change : rien', $e['events'] === array());
+
 echo PHP_EOL . ($fail === 0 ? 'Tous les tests passent.' : $fail . ' test(s) en échec.') . PHP_EOL;
 exit($fail === 0 ? 0 : 1);

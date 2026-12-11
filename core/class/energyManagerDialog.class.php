@@ -179,6 +179,71 @@ class energyManagerDialog {
 		return array('v' => 1, 'unread' => self::unread($_st, $_now), 'msgs' => $msgs);
 	}
 
+	/* ---------- Explications des décisions notables ---------- */
+
+	const LEVELS = array('low' => 'faible', 'medium' => 'moyenne', 'high' => 'à fond');
+
+	/**
+	 * Décisions notables qui changent depuis le cycle précédent (pas un message par marche / arrêt).
+	 * @param array $_prev état du cycle précédent (vide au premier appel : rien n'est expliqué)
+	 * @param array $_cur charge (level, why) ou null, grey (0|1), grey_proj, reserve, inv_edf (bool), loan (noms prêtés par la batterie),
+	 *                    loan_why, cut (id => name, draw), cut_why, sim (bool)
+	 * @return array events (liste de array(s => sujet, x => texte)), prev (état à garder)
+	 */
+	public static function events(array $_prev, array $_cur) {
+		$lv = (isset($_cur['charge']['level']) && isset(self::LEVELS[$_cur['charge']['level']])) ? $_cur['charge']['level'] : null;
+		$next = array(
+			'charge' => $lv,
+			'grey' => empty($_cur['grey']) ? 0 : 1,
+			'inv_edf' => empty($_cur['inv_edf']) ? 0 : 1,
+			'loan' => (isset($_cur['loan']) && is_array($_cur['loan']) && count($_cur['loan']) > 0) ? 1 : 0,
+			'cut' => (isset($_cur['cut']) && is_array($_cur['cut'])) ? array_map('strval', array_keys($_cur['cut'])) : array(),
+		);
+		if ($_prev === array()) {
+			return array('events' => array(), 'prev' => $next);
+		}
+		$ev = array();
+		$why = function ($t) { $t = trim((string) $t); return ($t === '') ? '' : ' : ' . rtrim($t, '.') . '.'; };
+		$order = array_keys(self::LEVELS);
+		if ($lv !== null && isset($_prev['charge']) && $_prev['charge'] !== null && $_prev['charge'] !== $lv) {
+			$upw = array_search($lv, $order, true) > array_search($_prev['charge'], $order, true);
+			$ev[] = array('s' => 'charge', 'x' => 'Charge de la batterie ' . ($upw ? 'montée' : 'redescendue') . ' sur « ' . self::LEVELS[$lv] . ' »'
+				. $why(isset($_cur['charge']['why']) ? $_cur['charge']['why'] : ''));
+		}
+		$reserve = isset($_cur['reserve']) ? round((float) $_cur['reserve']) : null;
+		$proj = (isset($_cur['grey_proj']) && is_numeric($_cur['grey_proj'])) ? round((float) $_cur['grey_proj']) : null;
+		if ($next['grey'] !== (int) (isset($_prev['grey']) ? $_prev['grey'] : 0)) {
+			$ev[] = ($next['grey'] === 1)
+				? array('s' => 'grey', 'x' => 'Période grise : la batterie ne tiendrait pas la nuit (SOC prévu ' . ($proj === null ? '?' : $proj) . ' % < réserve '
+					. ($reserve === null ? '?' : $reserve) . ' %) ; elle se charge sans se décharger.')
+				: array('s' => 'grey', 'x' => 'Fin de la période grise : SOC prévu ' . ($proj === null ? '?' : $proj) . ' % au soir ; la batterie peut de nouveau se décharger.');
+		}
+		if ($next['inv_edf'] === 1 && (int) (isset($_prev['inv_edf']) ? $_prev['inv_edf'] : 0) === 0) {
+			$ev[] = array('s' => 'inv_edf', 'x' => 'Chauffe EDF du ballon : onduleur à 0 W, la batterie garde sa charge pour la soirée.');
+		}
+		if ($next['loan'] === 1 && (int) (isset($_prev['loan']) ? $_prev['loan'] : 0) === 0) {
+			$ev[] = array('s' => 'loan', 'x' => 'La batterie prête son énergie à ' . implode(', ', $_cur['loan'])
+				. $why(isset($_cur['loan_why']) ? $_cur['loan_why'] : ''));
+		}
+		$prevCut = (isset($_prev['cut']) && is_array($_prev['cut'])) ? $_prev['cut'] : array();
+		foreach ($next['cut'] as $id) {
+			if (in_array($id, $prevCut, true)) {
+				continue;
+			}
+			$c = $_cur['cut'][$id];
+			$ev[] = array('s' => 'cut_' . $id, 'x' => (isset($c['name']) ? $c['name'] : 'Équipement ' . $id) . ' coupé : la batterie se déchargeait de '
+				. round(isset($c['draw']) ? (float) $c['draw'] : 0) . ' W' . $why(isset($_cur['cut_why']) ? $_cur['cut_why'] : ''));
+		}
+		if (!empty($_cur['sim'])) {
+			foreach ($ev as $i => $e) {
+				$ev[$i]['x'] = 'Simulation : ' . $e['x'];
+			}
+		}
+		return array('events' => $ev, 'prev' => $next);
+	}
+
+	/* ---------- Une fois par jour ---------- */
+
 	public static function doneToday(array $_st, $_key, $_now) {
 		return isset($_st['done'][$_key]) && $_st['done'][$_key] === date('Ymd', $_now);
 	}
