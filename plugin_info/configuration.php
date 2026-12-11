@@ -123,6 +123,14 @@ function em_val_row($key, $label, $default, $help = '', $unit = '') {
 			<div class="col-md-3"><input type="checkbox" class="configKey" data-l1key="grey_hold"/> {{Garder la batterie quand elle ne tiendrait pas la nuit}}</div>
 		</div>
 
+		<legend><i class="fas fa-comments"></i> {{Fenêtre de dialogue et imprévus}}</legend>
+		<?php em_val_row('evening_msg_hour', '{{Heure du bilan du soir}}', '20', '{{Le plugin écrit dans la fenêtre du widget ce qui s\'est passé (kWh achetés en heures creuses et pleines, kWh renvoyés au réseau) et ce qui est prévu demain.}}', 'h'); ?>
+		<?php em_val_row('imp_cons_kwh', '{{Consommation anormale : écart minimal}}', '1', '{{Imprévu quand la maison (hors équipements pilotés) consomme, sur les 2 dernières heures, plus que d\'habitude de cet écart ET du pourcentage ci-dessous. Il faut des habitudes apprises.}}', 'kWh'); ?>
+		<?php em_val_row('imp_cons_pct', '{{Consommation anormale : écart minimal en % de l\'habitude}}', '50', '', '%'); ?>
+		<?php em_val_row('imp_sun_pct', '{{Soleil très en dessous de la prévision}}', '60', '{{Imprévu quand le soleil mesuré depuis le matin est sous ce pourcentage de la prévision et que la réserve de nuit ou la chauffe du ballon au soleil ne tiennent plus.}}', '%'); ?>
+		<?php em_val_row('quiet_from', '{{Pas de message Discord d\'imprévu à partir de}}', '22', '{{Un imprévu survenu pendant le silence attend la fin du silence. Au plus un message par sujet et par jour, trois par jour. Les alertes techniques ne sont pas concernées.}}', 'h'); ?>
+		<?php em_val_row('quiet_to', '{{... jusqu\'à}}', '7', '', 'h'); ?>
+
 		<legend><i class="fas fa-solar-panel"></i> {{Mesures}}</legend>
 		<?php em_cmd_row('cmd_grid', '{{Puissance réseau (signée)}}', 'info', '{{Positif = soutirage EDF, négatif = injection.}}'); ?>
 		<?php em_cmd_row('cmd_pv', '{{Production PV totale}}'); ?>

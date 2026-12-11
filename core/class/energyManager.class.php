@@ -20,6 +20,7 @@ require_once __DIR__ . '/energyManagerEngine.class.php';
 require_once __DIR__ . '/energyManagerPreview.class.php';
 require_once __DIR__ . '/energyManagerHabits.class.php';
 require_once __DIR__ . '/energyManagerPlan.class.php';
+require_once __DIR__ . '/energyManagerDialog.class.php';
 
 class energyManager extends eqLogic {
 
@@ -378,6 +379,9 @@ class energyManager extends eqLogic {
 				self::guard('Plan', function () use ($state, $result, $now) {
 					self::publishPlan($state, $result, $now);
 				});
+				self::guard('Dialogue', function () use ($state, $result, $now, $simulation) {
+					self::dialogCycle($state, $result, $now, $simulation, false);
+				});
 				self::guard('Alertes', function () use ($now) {
 					self::handleAlerts(array(), $now);
 				});
@@ -460,6 +464,9 @@ class energyManager extends eqLogic {
 			});
 			self::guard('Plan', function () use ($state, $result, $now) {
 				self::publishPlan($state, $result, $now);
+			});
+			self::guard('Dialogue', function () use ($state, $result, $now, $simulation) {
+				self::dialogCycle($state, $result, $now, $simulation, true);
 			});
 			self::guard('Alertes', function () use ($result, $now) {
 				self::handleAlerts($result['alerts'], $now);
@@ -1082,8 +1089,10 @@ class energyManager extends eqLogic {
 		$r['t'] = $_now;
 		$hh = (string) (int) date('G', $_now);
 		if (!isset($r['h'][$hh])) {
-			$r['h'][$hh] = array(0, 0, 0);
+			$r['h'][$hh] = array(0, 0, 0, 0, 0, 0);
 		}
+		// v0.18 : achat EDF, renvoi au réseau (W·s) et durée mesurée du réseau ; une heure enregistrée avant la mise à jour est complétée
+		$r['h'][$hh] = array_pad($r['h'][$hh], 6, 0);
 		$managed = 0.0;
 		foreach ($_state['all_equips'] as $e) {
 			$managed += (float) $e['power_real'];
@@ -1092,6 +1101,12 @@ class energyManager extends eqLogic {
 			$r['h'][$hh][0] += max(0, (float) $_state['pv']) * $dt;
 			$r['h'][$hh][1] += max(0, (float) $_state['house'] - $managed) * $dt;
 			$r['h'][$hh][2] += $dt;
+		}
+		if ($dt > 0 && is_numeric($_state['grid'])) {
+			$g = (float) $_state['grid'];
+			$r['h'][$hh][3] += max(0, $g) * $dt;
+			$r['h'][$hh][4] += max(0, -$g) * $dt;
+			$r['h'][$hh][5] += $dt;
 		}
 		if (!isset($r['soc'][$hh]) && is_numeric($_state['soc'])) {
 			$r['soc'][$hh] = round((float) $_state['soc'], 1);
@@ -1191,6 +1206,199 @@ class energyManager extends eqLogic {
 		$main->checkAndUpdateCmd('habits_text', self::habitsText());
 		cache::set('energyManager::plan_at', $_now);
 		cache::set('energyManager::plan_fp', $fp);
+	}
+
+	/* ************************* Fenêtre de dialogue (v0.18) ************************* */
+
+	/** Clic du widget (« Dialogue lu », « Répondre ») mis en file : le démon l'applique au cycle suivant (une seule écriture du magasin). */
+	public static function dialogInbox($_kind, $_value) {
+		$in = self::cacheJson('energyManager::dialog_in');
+		if ($_kind === 'read') {
+			$in['read'] = (int) $_value;
+		} else {
+			$in['answers'] = (isset($in['answers']) && is_array($in['answers'])) ? $in['answers'] : array();
+			$in['answers'][] = $_value;
+		}
+		cache::set('energyManager::dialog_in', json_encode($in));
+	}
+
+	/** Mesures du jour pour le bilan : kWh achetés en heures creuses et pleines, kWh renvoyés au réseau, journée bien mesurée. */
+	private static function dayMeasures($_now, $_minute) {
+		$out = array('edf_hc' => 0.0, 'edf_hp' => 0.0, 'export' => 0.0, 'complete' => false);
+		$r = self::cacheJson('energyManager::real');
+		if (!isset($r['day']) || $r['day'] !== date('Ymd', $_now) || !isset($r['h']) || !is_array($r['h'])) {
+			return $out;
+		}
+		$slots = energyManagerEngine::parseSlots(self::cfg('hc_slots', ''));
+		$secs = 0;
+		foreach ($r['h'] as $h => $c) {
+			$c = array_pad(is_array($c) ? $c : array(), 6, 0);
+			// une heure entière compte dans le créneau de sa demi-heure
+			$out[(energyManagerEngine::slotAt($slots, (int) $h * 60 + 30) === 'HC') ? 'edf_hc' : 'edf_hp'] += (float) $c[3] / 3600000;
+			$out['export'] += (float) $c[4] / 3600000;
+			$secs += (int) $c[5];
+		}
+		$out['complete'] = ($secs >= 0.8 * max(1, (int) $_minute * 60));
+		return $out;
+	}
+
+	/**
+	 * Fenêtre de dialogue : plan du jour, bilan du soir, explications des décisions, imprévus (et leur message Discord).
+	 * Commande « Dialogue » publiée quand son contenu change. Interrupteur rouge : plan du jour et bilan seulement.
+	 */
+	private static function dialogCycle(array $_state, array $_result, $_now, $_simulation, $_active) {
+		$main = self::mainEq();
+		if (!is_object($main)) {
+			return;
+		}
+		$st = energyManagerDialog::load(cache::byKey('energyManager::dialog')->getValue(''));
+		$in = self::cacheJson('energyManager::dialog_in');
+		if (count($in) > 0) {
+			cache::set('energyManager::dialog_in', '');
+			if (isset($in['read']) && (int) $in['read'] > 0) {
+				$st = energyManagerDialog::markRead($st, (int) $in['read']);
+			}
+			foreach ((isset($in['answers']) && is_array($in['answers'])) ? $in['answers'] : array() as $a) {
+				if (!is_array($a) || count($a) < 3) {
+					continue;
+				}
+				$r = energyManagerDialog::answer($st, (int) $a[0], (string) $a[1], (int) $a[2]);
+				log::add('energyManager', $r['ok'] ? 'info' : 'warning', 'Réponse ' . $a[1] . ' au message ' . (int) $a[0] . ($r['ok'] ? ' enregistrée.' : ' refusée : ' . $r['why'] . '.'));
+				$st = $r['store'];
+			}
+		}
+		$cfg = array_merge(energyManagerEngine::DEFAULTS, $_state['cfg']);
+		$minute = (int) $_state['minute'];
+		$pc = $main->getCmd(null, 'plan');
+		$plan = (is_object($pc) && $pc->getType() === 'info') ? json_decode((string) $pc->execCmd(), true) : null;
+		$plan = (is_array($plan) && isset($plan['days'][0], $plan['days'][1])) ? $plan : null;
+		$info = (isset($_result['info']) && is_array($_result['info'])) ? $_result['info'] : array();
+		$mem = (isset($_result['mem']) && is_array($_result['mem'])) ? $_result['mem'] : array();
+		$ecsEdf = (strpos(isset($info['ecs_plan']) ? (string) $info['ecs_plan'] : '', 'EDF en heure creuse') === 0) ? 1 : 0;
+
+		// plan du jour : premier cycle avec du soleil, au plus tard 9 h
+		$pvOk = is_numeric($_state['pv']) && (float) $_state['pv'] >= (float) $cfg['min_pv'];
+		if ($plan !== null && !energyManagerDialog::doneToday($st, 'plan', $_now) && $minute >= 300 && ($pvOk || $minute >= 540)) {
+			$d0 = $plan['days'][0];
+			$st = energyManagerDialog::add($st, $_now, 'plan', 'plan', (string) $d0['text']);
+			$st = energyManagerDialog::setDone($st, 'plan', $_now);
+			$st['morning'] = array('day' => date('Ymd', $_now),
+				'ok' => ($d0['full_at'] !== null || (is_numeric($d0['evening_soc']) && (float) $d0['evening_soc'] >= (float) $plan['reserve'])) ? 1 : 0,
+				'ecs_edf' => $ecsEdf);
+		}
+		// bilan et demain : une fois par jour, à l'heure du message du soir
+		if ($plan !== null && !energyManagerDialog::doneToday($st, 'bilan', $_now) && $minute >= self::cfgNum('evening_msg_hour', 20) * 60) {
+			$st = energyManagerDialog::add($st, $_now, 'bilan', 'bilan', energyManagerDialog::bilanText(self::dayMeasures($_now, $minute), (string) $plan['days'][1]['text']));
+			$st = energyManagerDialog::setDone($st, 'bilan', $_now);
+		}
+
+		$names = array();
+		foreach ($_state['all_equips'] as $e) {
+			$names[(string) $e['id']] = (string) $e['name'];
+		}
+		$name = function ($id) use ($names) { return isset($names[(string) $id]) ? $names[(string) $id] : 'Équipement ' . $id; };
+		if (!$_active || !isset($info['charge_level']) || !is_array($info['charge_level'])) {
+			// rien de décidé : rien à expliquer ; au retour, le premier cycle sert de point de départ
+			if (!$_active) {
+				$st['prev'] = array();
+			}
+		} else {
+			$draw = is_numeric($_state['batt']) ? max(0.0, -(float) $_state['batt']) : 0.0;
+			$cut = array();
+			foreach ((isset($mem['draw_cut']) && is_array($mem['draw_cut'])) ? $mem['draw_cut'] : array() as $id => $t) {
+				$cut[(string) $id] = array('name' => $name($id), 'draw' => $draw);
+			}
+			$loan = array();
+			foreach ((isset($info['flows']) && is_array($info['flows'])) ? $info['flows'] : array() as $f) {
+				if ($f['src'] === 'batterie' && !in_array($name($f['id']), $loan, true)) {
+					$loan[] = $name($f['id']);
+				}
+			}
+			$cl = $info['charge_level'];
+			$ev = energyManagerDialog::events($st['prev'], array(
+				// raison sans le niveau en tête (« auto ↑ moyenne : … », « faible (1000 W) : … »)
+				'charge' => array('level' => $cl['level'], 'why' => preg_replace('/^(auto ↑ )?(faible|moyenne|à fond)( \(\d+ W\))? : /u', '', (string) $cl['why'])),
+				'grey' => isset($mem['grey']) ? (int) $mem['grey'] : 0, 'grey_proj' => isset($mem['grey_proj']) ? $mem['grey_proj'] : null,
+				'reserve' => (float) $cfg['night_reserve'],
+				'inv_edf' => strpos(isset($info['inv_why']) ? (string) $info['inv_why'] : '', 'chauffe EDF') === 0,
+				'loan' => $loan, 'loan_why' => isset($info['loan']) ? (string) $info['loan'] : '',
+				'cut' => $cut, 'cut_why' => isset($info['loan']) ? (string) $info['loan'] : '',
+				'sim' => (bool) $_simulation,
+			));
+			$st['prev'] = $ev['prev'];
+			foreach ($ev['events'] as $e) {
+				$st = energyManagerDialog::add($st, $_now, 'expl', $e['s'], $e['x'], 3600);
+			}
+		}
+
+		// imprévus : au plus toutes les 15 min, pilotage actif seulement
+		if ($_active && ($_now - (int) $st['imp_eval']) >= 900) {
+			$st['imp_eval'] = $_now;
+			$found = array();
+			$r = self::cacheJson('energyManager::real');
+			$today = isset($r['day'], $r['h']) && $r['day'] === date('Ymd', $_now) && is_array($r['h']);
+			$hour = intdiv($minute, 60);
+			$grid = energyManagerHabits::fromText((string) self::cfg('habits_grid', ''));
+			if ($today && $grid !== null) {
+				$real = array();
+				foreach ($r['h'] as $k => $c) {
+					// énergie de l'heure = puissance moyenne mesurée, si l'heure est couverte à 80 %
+					$real[(int) $k] = (is_array($c) && isset($c[2]) && (int) $c[2] >= 2880) ? (float) $c[1] / (int) $c[2] / 1000 : null;
+				}
+				$habit = energyManagerHabits::day($grid, (int) date('N', $_now) - 1, (float) $cfg['talon'] / 1000);
+				$a = energyManagerDialog::consAnomaly($real, $habit, $hour, array('kwh' => self::cfgNum('imp_cons_kwh', 1), 'pct' => self::cfgNum('imp_cons_pct', 50)));
+				if ($a !== null) {
+					$found[] = array('conso', energyManagerDialog::consText($a), energyManagerDialog::consTopic($a));
+				}
+			}
+			if ($today && $plan !== null && isset($st['morning']['day']) && $st['morning']['day'] === date('Ymd', $_now)) {
+				$sunReal = 0.0;
+				$sunFc = 0.0;
+				for ($k = 0; $k < $hour; $k++) {
+					$c = isset($r['h'][(string) $k]) ? $r['h'][(string) $k] : null;
+					if (!is_array($c) || !isset($c[2]) || (int) $c[2] < 2880 || !isset($plan['days'][0]['sun'][$k])) {
+						continue;
+					}
+					$sunReal += (float) $c[0] / (int) $c[2] / 1000;
+					$sunFc += (float) $plan['days'][0]['sun'][$k];
+				}
+				$d0 = $plan['days'][0];
+				$done = array();
+				if (isset($info['charge_level']['level'], $info['charge_level']['choice']) && $info['charge_level']['level'] !== $info['charge_level']['choice']) {
+					$done[] = 'charge de la batterie montée sur « ' . energyManagerDialog::LEVELS[$info['charge_level']['level']] . ' »';
+				}
+				if (isset($mem['grey']) && (int) $mem['grey'] === 1) {
+					$done[] = 'période grise (la batterie ne se décharge plus)';
+				}
+				$s = energyManagerDialog::sunShortfall(array('sun_real' => $sunReal, 'sun_fc' => $sunFc, 'pct' => self::cfgNum('imp_sun_pct', 60),
+					'evening_soc' => ($d0['full_at'] !== null) ? null : $d0['evening_soc'], 'reserve' => (float) $plan['reserve'],
+					'morning_ok' => !empty($st['morning']['ok']), 'ecs_edf_now' => (bool) $ecsEdf, 'ecs_edf_morning' => !empty($st['morning']['ecs_edf']), 'done' => $done));
+				if ($s !== null) {
+					$found[] = array('soleil', $s['text'], $s['topic']);
+				}
+			}
+			foreach ($found as $f) {
+				$seq = $st['seq'];
+				$st = energyManagerDialog::add($st, $_now, 'imprevu', $f[0], $f[1], 10800);
+				// simulation : fenêtre seulement (comme les autres messages d'information)
+				if ($st['seq'] !== $seq && !$_simulation) {
+					$st = energyManagerDialog::discordQueue($st, $f[0], $f[2], $_now);
+				}
+			}
+		}
+
+		$fl = energyManagerDialog::discordFlush($st, $_now, array('quiet_from' => (int) round(self::cfgNum('quiet_from', 22) * 60),
+			'quiet_to' => (int) round(self::cfgNum('quiet_to', 7) * 60), 'max_day' => 3));
+		$st = $fl['store'];
+		foreach ($fl['send'] as $t) {
+			self::notify('warning', $t);
+		}
+		cache::set('energyManager::dialog', json_encode($st, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE));
+		$json = json_encode(energyManagerDialog::view($st, $_now), JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+		if ($json !== false && md5($json) !== (string) cache::byKey('energyManager::dialog_pub')->getValue('')) {
+			$main->checkAndUpdateCmd('dialog', $json);
+			cache::set('energyManager::dialog_pub', md5($json));
+		}
 	}
 
 	/**
@@ -2665,6 +2873,7 @@ class energyManager extends eqLogic {
 				array('charge_level', 'Charge batterie (choix)'), array('charge_level_eff', 'Charge batterie (appliquée)'), array('charge_level_why', 'Charge batterie (raison)'),
 				array('batt_eff_text', 'Rendement batterie (origine)'),
 				array('plan', 'Plan'), array('flows', 'Flux pilotés'), array('habits_text', 'Habitudes'),
+				array('dialog', 'Dialogue'),
 			) as $c) {
 				$this->createCmd($c[0], $c[1], 'info', 'string');
 			}
@@ -2674,10 +2883,12 @@ class energyManager extends eqLogic {
 				array('sim_on', 'Simulation ON'), array('sim_off', 'Simulation OFF'),
 				array('active_on', 'Pilotage ON'), array('active_off', 'Pilotage OFF'), array('reserve_auto_on', 'Réserve automatique ON'), array('reserve_auto_off', 'Réserve automatique OFF'),
 				array('charge_low', 'Charge batterie faible'), array('charge_medium', 'Charge batterie moyenne'), array('charge_high', 'Charge batterie à fond'),
+				array('dialog_read', 'Dialogue lu'),
 			) as $c) {
 				$this->createCmd($c[0], $c[1], 'action', 'other');
 			}
 			$this->createCmd('ecs_answer', 'Réponse ballon (ask)', 'action', 'message');
+			$this->createCmd('dialog_reply', 'Répondre', 'action', 'message'); // « numéro;OUI » ou « numéro;NON »
 			$th = $this->createCmd('threshold_set', 'Définir le seuil batterie prioritaire', 'action', 'slider');
 			if ($th->getConfiguration('minValue', '') === '') {
 				$th->setConfiguration('minValue', 0);
@@ -2775,7 +2986,8 @@ class energyManager extends eqLogic {
 		foreach (array('pv', 'grid', 'batt', 'soc', 'house', 'injection', 'hoy_limit', 'charge_limit', 'inv_limit', 'decision', 'sim_info',
 			'tesla_priority_info', 'batt_target_info', 'slot', 'season', 'prio_tesla', 'prio_battery', 'target_95', 'target_100',
 			'sim_on', 'sim_off', 'active_info', 'active_on', 'active_off', 'reserve_info', 'reserve_set', 'reserve_auto_info', 'reserve_text', 'reserve_auto_on', 'reserve_auto_off', 'threshold_info', 'threshold_set', 'preview_limits',
-			'charge_level', 'charge_level_eff', 'charge_level_why', 'charge_low', 'charge_medium', 'charge_high', 'plan', 'flows') as $l) {
+			'charge_level', 'charge_level_eff', 'charge_level_why', 'charge_low', 'charge_medium', 'charge_high', 'plan', 'flows',
+			'dialog', 'dialog_reply', 'dialog_read') as $l) {
 			$c = $this->getCmd(null, $l);
 			$replace['#' . $l . '_id#'] = is_object($c) ? $c->getId() : 0;
 			// seules les commandes INFO sont lues : execCmd() sur une commande ACTION l'EXÉCUTE (priorité, simulation, pilotage...)
@@ -2943,6 +3155,17 @@ class energyManagerCmd extends cmd {
 				case 'active_off':
 					config::save('pilot_active', 0, 'energyManager');
 					$eq->checkAndUpdateCmd('active_info', 0);
+					break;
+				case 'dialog_reply':
+					$reply = energyManagerDialog::parseReply(isset($_options['message']) ? $_options['message'] : '');
+					if ($reply === null) {
+						log::add('energyManager', 'warning', 'Réponse illisible : « ' . (isset($_options['message']) ? $_options['message'] : '') . ' » (attendu : numéro;OUI ou numéro;NON).');
+						break;
+					}
+					energyManager::dialogInbox('answer', array($reply[0], $reply[1], time()));
+					break;
+				case 'dialog_read':
+					energyManager::dialogInbox('read', time());
 					break;
 				case 'ecs_answer':
 					$answer = isset($_options['answer']) ? $_options['answer'] : (isset($_options['message']) ? $_options['message'] : '');
