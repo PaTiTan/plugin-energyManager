@@ -66,6 +66,14 @@ class energyManagerHabits {
 		return $out;
 	}
 
+	/**
+	 * Un équipement dont l'énergie dépasse celle de la maison entière sur la période a un historique faux
+	 * (valeur qui ne revient jamais à 0, mauvaise unité) : on ne le retire pas, il viderait la maison.
+	 */
+	public static function incoherent(array $source, array $house) {
+		return count($source) > 0 && array_sum($source) > array_sum($house);
+	}
+
 	/** Maison moins équipements, heure par heure (heure absente chez un équipement = 0), jamais négatif. */
 	public static function subtract(array $house, array $others) {
 		$out = array();
