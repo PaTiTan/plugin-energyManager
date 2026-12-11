@@ -169,5 +169,30 @@ $r = energyManagerEngine::battEffEffective(array(), 'abc');
 check('R5d réglage illisible : 85 %', abs($r['eff'] - 0.85) < 0.001);
 check('R6 √η', abs(energyManagerEngine::effCharge(array('batt_eff' => 0.81)) - 0.9) < 0.0001);
 
+// L. Prêt de la batterie
+$sun8 = array_fill(0, 24, 0.0); for ($h = 9; $h <= 18; $h++) { $sun8[$h] = 4.0; }
+$dark = array_fill(0, 24, 0.0); for ($h = 9; $h <= 16; $h++) { $dark[$h] = 0.5; }
+$ls = function ($over) { return base(array_merge(array('minute' => 600, 'soc' => 90, 'batt' => -600, 'forecast_kwh' => 30, 'forecast_low_kwh' => 30,
+	'cfg' => array('night_reserve' => 50, 'batt_target' => 100)), $over)); };
+$st = $ls(array('forecast_hourly' => $sun8));
+$cfgL = array_merge(energyManagerEngine::DEFAULTS, $st['cfg']);
+check('L1 soleil abondant, batterie presque pleine : du soleil perdu', energyManagerEngine::lostBeforeEvening($st, $cfgL, array()) > 5);
+check('L1b même SOC que projectEvening', abs(energyManagerEngine::eveningSim($st, $cfgL, array(), 1000)['soc'] - energyManagerEngine::projectEvening($st, $cfgL, array(), 1000)) < 0.001);
+$st2 = $ls(array('forecast_hourly' => $dark, 'soc' => 40));
+check('L2 jour gris : rien de perdu', energyManagerEngine::lostBeforeEvening($st2, array_merge(energyManagerEngine::DEFAULTS, $st2['cfg']), array()) == 0);
+check('L3 sans prévision horaire : null', energyManagerEngine::lostBeforeEvening($ls(array()), $cfgL, array()) === null);
+$ok = energyManagerEngine::loanAllowed($st, $cfgL, array(), 95, 600, false);
+check('L4 prêt accordé', $ok['ok'] === true && strpos($ok['why'], 'prêt accordé') !== false);
+$no = energyManagerEngine::loanAllowed($st, $cfgL, array(), 95, 600, true);
+check('L5 Tesla active : refusé', $no['ok'] === false && strpos($no['why'], 'Tesla') !== false);
+$no = energyManagerEngine::loanAllowed($st, $cfgL, array(), 45, 600, false);
+check('L6 nuit non couverte : refusé', $no['ok'] === false && strpos($no['why'], 'nuit') !== false);
+$no = energyManagerEngine::loanAllowed($st2, array_merge(energyManagerEngine::DEFAULTS, $st2['cfg']), array(), 60, 600, false);
+check('L7 soleil qui ne le rendrait pas : refusé', $no['ok'] === false && strpos($no['why'], 'rendrait pas') !== false);
+$no = energyManagerEngine::loanAllowed($ls(array('batt' => null, 'forecast_hourly' => $sun8)), $cfgL, array(), 95, 600, false);
+check('L8 batterie non mesurée : refusé', $no['ok'] === false);
+$no = energyManagerEngine::loanAllowed($ls(array()), $cfgL, array(), 95, 600, false);
+check('L9 sans prévision horaire : refusé', $no['ok'] === false && strpos($no['why'], 'prévision') !== false);
+
 echo PHP_EOL . ($fail === 0 ? 'Tous les tests passent.' : $fail . ' test(s) en échec.') . PHP_EOL;
 exit($fail === 0 ? 0 : 1);
