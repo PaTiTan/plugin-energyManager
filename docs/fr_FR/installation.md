@@ -34,7 +34,8 @@ Si une ligne est en erreur, envoyez-la : c'est le premier contrôle du code.
 
 **Plugins → Énergie → Energy Manager → icône Configuration.** Laissez **Mode simulation** coché.
 
-1. **Mesures** : puissance réseau (**positive = soutirage EDF**, négative = injection), production PV, puissance et SOC batterie, puissance maison. Utilisez le bouton à droite de chaque champ pour choisir la commande.
+1. **Mesures** : puissance réseau (**positive = soutirage EDF**, négative = injection), production PV, puissance et SOC batterie, puissance maison. Utilisez le bouton à droite de chaque champ pour choisir la commande. Si votre installation fournit les compteurs **kWh du jour chargés** et **déchargés** de la batterie, renseignez-les : ils servent à mesurer le rendement de la batterie. La **puissance batterie** est importante : sans elle, le plugin ne voit pas quand un consommateur tire sur la batterie.
+   **Soleil direct et batterie** : les valeurs par défaut conviennent pour commencer ; les deux options (onduleur à 0 W pendant la chauffe EDF du ballon, période grise) sont cochées.
 2. **Victron** : pour la charge batterie et l'onduleur, une commande d'**ordre** et une commande de **retour**. Configurez bien les retours : sans eux, le plugin ne peut pas vérifier que les ordres sont appliqués. (Les champs « SOC mini » sont réservés pour une version future.)
 3. **Hoymiles** : le curseur de limite (ordre **et retour**, fortement recommandé), maximum 7600 W.
 4. **Températures** : les 2 sondes extérieures (la présence des parents est réservée pour une version future).
@@ -96,6 +97,15 @@ Le simulateur (page du plugin) ne gère pas les clims.
 ## 8. Mettre à jour
 
 Quand une nouvelle version est publiée, relancez la mise à jour du plugin depuis **Plugins → Gestion des plugins**.
+
+### Vérifier le soleil direct (0.16.0)
+
+En simulation, journal du plugin au niveau **Info** :
+
+1. **Un nuage pendant qu'un radiateur ou le ballon tourne au soleil** : après 60 s de décharge de la batterie, une ligne `[SIMULATION]` le coupe avec la raison « batterie en décharge de … : … passerait par la batterie », suivie de la raison du refus de prêt. Avec une batterie presque pleine et beaucoup de soleil prévu, il reste allumé (« prêt accordé »).
+2. **Chauffe EDF du ballon en heure creuse** : une ligne règle l'onduleur à 0 W (« chauffe EDF du ballon »), puis le remet au maximum à la fin de la chauffe.
+3. **Jour gris avec une batterie basse** : l'onduleur passe à 0 W (« période grise »). Le texte de décision du widget se termine par « onduleur à 0 W : période grise … ».
+4. **Rendement** : avec les compteurs du jour, une ligne « Rendement batterie du JJ/MM » apparaît chaque nuit après minuit (ou un message de niveau Debug si la journée n'est pas mesurable).
 
 ### Vérifier l'aperçu « si piloté » (0.13.0)
 
