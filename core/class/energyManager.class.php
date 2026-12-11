@@ -1045,14 +1045,14 @@ class energyManager extends eqLogic {
 			$hourlyEq = energyManagerHabits::hourlyKwh($series, $from, $todayStart);
 			if (energyManagerHabits::incoherent($hourlyEq, $hourlyHouse)) {
 				$partial = true;
-				log::add('energyManager', 'warning', 'Habitudes : l\'historique de « ' . $cmd->getHumanName() . ' » (' . self::avgPerDay($hourlyEq, $weeks)
-					. ' kWh/j) dépasse celui de la maison (' . self::avgPerDay($hourlyHouse, $weeks) . ' kWh/j) : il est ignoré. Vérifiez qu\'il revient bien à 0 quand l\'équipement s\'arrête.');
+				log::add('energyManager', 'warning', 'Habitudes : l\'historique de « ' . $cmd->getHumanName() . ' » (' . self::describeHourly($hourlyEq, $weeks)
+					. ') dépasse celui de la maison (' . self::describeHourly($hourlyHouse, $weeks) . ') : il est ignoré. Vérifiez qu\'il revient bien à 0 quand l\'équipement s\'arrête.');
 				continue;
 			}
 			$others[] = $hourlyEq;
-			$detail[] = '« ' . $eq->getName() . ' » ' . self::avgPerDay(end($others), $weeks) . ' kWh/j (' . $cmd->getHumanName() . ')';
+			$detail[] = '« ' . $eq->getName() . ' » ' . self::describeHourly(end($others), $weeks) . ' (' . $cmd->getHumanName() . ')';
 		}
-		log::add('energyManager', 'info', 'Habitudes : maison ' . self::avgPerDay($hourlyHouse, $weeks) . ' kWh/j (' . $house->getHumanName() . ') ; à retirer : '
+		log::add('energyManager', 'info', 'Habitudes : maison ' . self::describeHourly($hourlyHouse, $weeks) . ' (' . $house->getHumanName() . ') ; à retirer : '
 			. (count($detail) ? implode(' ; ', $detail) : 'aucun équipement'));
 		$g = energyManagerHabits::grid(energyManagerHabits::subtract($hourlyHouse, $others), $weeks, $todayStart);
 		if ($g['grid'] === null) {
@@ -1065,10 +1065,19 @@ class energyManager extends eqLogic {
 		log::add('energyManager', 'info', 'Habitudes apprises sur ' . $g['days'] . ' jours (' . ($state === 'complete' ? 'complètes' : 'partielles') . ').');
 	}
 
-	/** Énergie moyenne par jour (kWh, 1 décimale) d'une série horaire ; sert au journal d'apprentissage. */
-	private static function avgPerDay(array $_hourly, $_weeks) {
-		$days = max(1, count($_hourly) / 24);
-		return str_replace('.', ',', sprintf('%.1f', array_sum($_hourly) / $days));
+	/** Résumé d'une série horaire pour le journal d'apprentissage : total, heures mesurées, énergie d'hier. */
+	private static function describeHourly(array $_hourly, $_weeks) {
+		$yStart = strtotime('today') - 86400;
+		$yesterday = 0.0;
+		foreach ($_hourly as $ts => $kwh) {
+			if ((int) $ts >= $yStart && (int) $ts < $yStart + 86400) {
+				$yesterday += (float) $kwh;
+			}
+		}
+		$f = function ($v) {
+			return str_replace('.', ',', sprintf('%.1f', $v));
+		};
+		return $f(array_sum($_hourly)) . ' kWh sur ' . count($_hourly) . ' h mesurées, hier ' . $f($yesterday) . ' kWh';
 	}
 
 	/** État des habitudes : complete, partial ou none, et nombre de jours. */
