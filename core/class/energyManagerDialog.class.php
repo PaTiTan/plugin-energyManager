@@ -242,6 +242,162 @@ class energyManagerDialog {
 		return array('events' => $ev, 'prev' => $next);
 	}
 
+	/* ---------- Bilan du soir ---------- */
+
+	/**
+	 * @param array $_m edf_hc, edf_hp (kWh achetés), export (kWh renvoyés au réseau), complete (journée bien mesurée)
+	 * @param string $_tomorrowText phrase de demain du plan
+	 */
+	public static function bilanText(array $_m, $_tomorrowText) {
+		$hc = max(0.0, (float) $_m['edf_hc']);
+		$hp = max(0.0, (float) $_m['edf_hp']);
+		$total = $hc + $hp;
+		if ($total < 0.05) {
+			$txt = 'aucun achat à EDF';
+		} elseif ($hp < 0.05) {
+			$txt = self::kwh($total) . ' kWh achetés à EDF (tout en heures creuses)';
+		} elseif ($hc < 0.05) {
+			$txt = self::kwh($total) . ' kWh achetés à EDF (en heures pleines)';
+		} else {
+			$txt = self::kwh($total) . ' kWh achetés à EDF (' . self::kwh($hc) . ' en heures creuses)';
+		}
+		$exp = max(0.0, (float) $_m['export']);
+		$txt .= ($exp < 0.05) ? ', rien renvoyé au réseau' : ', ' . self::kwh($exp) . ' kWh renvoyés au réseau';
+		if (empty($_m['complete'])) {
+			$txt .= ' (mesures incomplètes)';
+		}
+		return trim('Aujourd’hui : ' . $txt . '. ' . trim((string) $_tomorrowText));
+	}
+
+	/* ---------- Imprévus ---------- */
+
+	/**
+	 * Consommation hors équipements anormale sur les deux heures complètes précédentes.
+	 * @param array $_real heure => kWh mesurés (null : heure mal mesurée)
+	 * @param array $_habit 24 valeurs : consommation habituelle du jour (kWh)
+	 * @param int $_hour heure en cours (la fenêtre est [$_hour - 2 ; $_hour[)
+	 * @param array $_cfg kwh (écart minimal, 1), pct (écart minimal en % de l'habitude, 50)
+	 * @return array|null from, to, actual, habit, extra
+	 */
+	public static function consAnomaly(array $_real, array $_habit, $_hour, array $_cfg) {
+		$h = (int) $_hour;
+		if ($h < 2) {
+			return null;
+		}
+		$actual = 0.0;
+		$habit = 0.0;
+		for ($k = $h - 2; $k < $h; $k++) {
+			if (!isset($_real[$k]) || !is_numeric($_real[$k]) || !isset($_habit[$k]) || !is_numeric($_habit[$k])) {
+				return null;
+			}
+			$actual += (float) $_real[$k];
+			$habit += (float) $_habit[$k];
+		}
+		$min = max(isset($_cfg['kwh']) ? (float) $_cfg['kwh'] : 1.0, $habit * (isset($_cfg['pct']) ? (float) $_cfg['pct'] : 50) / 100);
+		$extra = $actual - $habit;
+		if ($extra <= $min) {
+			return null;
+		}
+		return array('from' => $h - 2, 'to' => $h, 'actual' => $actual, 'habit' => $habit, 'extra' => $extra);
+	}
+
+	public static function consText(array $_a) {
+		return 'La maison consomme ' . self::kwh($_a['extra']) . ' kWh de plus que d’habitude entre ' . $_a['from'] . ' h et ' . $_a['to'] . ' h ('
+			. self::kwh($_a['actual']) . ' kWh au lieu de ' . self::kwh($_a['habit']) . '). Un appareil oublié ?';
+	}
+
+	public static function consTopic(array $_a) {
+		return 'consommation anormale depuis ' . $_a['from'] . ' h';
+	}
+
+	/**
+	 * Soleil très en dessous de la prévision au point que le plan ne tient plus.
+	 * @param array $_in sun_real, sun_fc (kWh depuis le matin, mêmes heures), pct (seuil, 60), evening_soc (plan actuel, null si pleine),
+	 *                   reserve, morning_ok (le plan du matin tenait la réserve), ecs_edf_now, ecs_edf_morning (chauffe EDF prévue), done (textes)
+	 * @return array|null text, topic
+	 */
+	public static function sunShortfall(array $_in) {
+		$real = (float) $_in['sun_real'];
+		$fc = (float) $_in['sun_fc'];
+		$pct = isset($_in['pct']) ? (float) $_in['pct'] : 60;
+		if ($fc < 1.0 || $real >= $fc * $pct / 100) {
+			return null;
+		}
+		$soc = (isset($_in['evening_soc']) && is_numeric($_in['evening_soc'])) ? (float) $_in['evening_soc'] : null;
+		$reserve = (float) $_in['reserve'];
+		$nightLost = !empty($_in['morning_ok']) && $soc !== null && $soc < $reserve;
+		$ecsLost = !empty($_in['ecs_edf_now']) && empty($_in['ecs_edf_morning']);
+		if (!$nightLost && !$ecsLost) {
+			return null;
+		}
+		$txt = 'Le soleil est très en dessous de la prévision : ' . self::kwh($real) . ' kWh depuis ce matin au lieu de ' . self::kwh($fc) . '.';
+		if ($nightLost) {
+			$txt .= ' La batterie n’atteindrait que ' . round($soc) . ' % ce soir (réserve ' . round($reserve) . ' %).';
+		}
+		if ($ecsLost) {
+			$txt .= ' Le ballon ne sera pas chauffé au soleil : chauffe EDF en heure creuse.';
+		}
+		$done = (isset($_in['done']) && is_array($_in['done'])) ? array_values(array_filter($_in['done'], 'strlen')) : array();
+		if (count($done) > 0) {
+			$txt .= ' Déjà fait : ' . implode(' ; ', $done) . '.';
+		}
+		return array('text' => $txt, 'topic' => 'soleil très en dessous de la prévision');
+	}
+
+	/* ---------- Messages Discord des imprévus ---------- */
+
+	/** Met un imprévu en attente d'envoi (une entrée par sujet). */
+	public static function discordQueue(array $_st, $_subject, $_topic, $_now) {
+		foreach ($_st['discord']['queue'] as $q) {
+			if ($q['s'] === (string) $_subject) {
+				return $_st;
+			}
+		}
+		$_st['discord']['queue'][] = array('s' => (string) $_subject, 'topic' => (string) $_topic, 't' => (int) $_now);
+		return $_st;
+	}
+
+	/**
+	 * Envoie ce qui peut l'être : un message par sujet et par jour, max_day par jour, rien pendant le silence (le message attend),
+	 * une attente de plus de 12 h est abandonnée.
+	 * @param array $_cfg quiet_from, quiet_to (minutes du jour), max_day
+	 * @return array store, send (textes à envoyer)
+	 */
+	public static function discordFlush(array $_st, $_now, array $_cfg) {
+		$d = $_st['discord'];
+		$day = date('Ymd', $_now);
+		if ($d['day'] !== $day) {
+			$d['day'] = $day;
+			$d['n'] = 0;
+			$d['subj'] = array();
+		}
+		$m = (int) date('G', $_now) * 60 + (int) date('i', $_now);
+		$from = isset($_cfg['quiet_from']) ? (int) $_cfg['quiet_from'] : 1320;
+		$to = isset($_cfg['quiet_to']) ? (int) $_cfg['quiet_to'] : 420;
+		$quiet = ($from === $to) ? false : (($from > $to) ? ($m >= $from || $m < $to) : ($m >= $from && $m < $to));
+		$max = isset($_cfg['max_day']) ? (int) $_cfg['max_day'] : 3;
+		$send = array();
+		$keep = array();
+		foreach ($d['queue'] as $q) {
+			if (($_now - (int) $q['t']) > 12 * 3600) {
+				continue;
+			}
+			if ($quiet) {
+				$keep[] = $q;
+				continue;
+			}
+			if (isset($d['subj'][$q['s']]) || $d['n'] >= $max) {
+				continue;
+			}
+			$send[] = 'energyManager a besoin de toi : ' . $q['topic'] . '. Viens voir la fenêtre du widget.';
+			$d['n']++;
+			$d['subj'][$q['s']] = 1;
+		}
+		$d['queue'] = $keep;
+		$_st['discord'] = $d;
+		return array('store' => $_st, 'send' => $send);
+	}
+
 	/* ---------- Une fois par jour ---------- */
 
 	public static function doneToday(array $_st, $_key, $_now) {
