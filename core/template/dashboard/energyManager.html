@@ -40,6 +40,14 @@
 		.emw-#uid# .tile .mid .btn.active { background:#4ec9b0; color:#0b1620; border-color:#4ec9b0 }
 		.emw-#uid# .master { font-size:13px; margin-bottom:4px }
 		.emw-#uid# .sim { display:none; background:#d9534f; color:#fff; border-radius:4px; padding:1px 8px; font-size:11px; margin-left:6px }
+		.emw-#uid# .sum { border:1px solid #3b556b; border-radius:8px; padding:6px 8px; margin-top:6px; background:#101b25 }
+		.emw-#uid# .sumrow { display:flex; align-items:center; gap:10px }
+		.emw-#uid# .sumtxt { flex:1 1 auto; font-size:12px; line-height:1.35; color:#e8f3fa } .emw-#uid# .sumtxt .s2 { color:#8fb0c4 }
+		.emw-#uid# .sumrow svg { width:120px; height:30px; flex:0 0 120px }
+		.emw-#uid# .dayhd { display:flex; align-items:center; gap:4px; margin-top:6px } .emw-#uid# .dayhd .dayt { flex:1 1 auto; font-size:12px; color:#8fb0c4; text-transform:uppercase }
+		.emw-#uid# .dayhd .btn.active { background:#4ec9b0; color:#0b1620; border-color:#4ec9b0 }
+		.emw-#uid# .leg { display:flex; flex-wrap:wrap; gap:12px; font-size:11px; color:#8fb0c4 }
+		.emw-#uid# .dtxt { font-size:12px; color:#e8f3fa; line-height:1.35; margin-top:4px }
 	</style>
 	<center class="widget-name">
 		<a href="#eqLink#" class="reportModeHidden">#name_display# <span class="object_name">#object_name#</span></a>
@@ -58,6 +66,8 @@
 			<path class="flow" id="fgrid-#uid#" stroke="#4a90d9" d="M120 125 H210"/>
 			<path class="flow" id="fbat-#uid#" stroke="#3ecf63" d="M280 145 V195 H210"/>
 			<path class="flow" id="fhouse-#uid#" stroke="#4ec9b0" d="M350 125 H440"/>
+			<!-- équipements que le plugin fait consommer (au-dessus de la maison) -->
+			<g id="act-#uid#"></g>
 			<!-- noeuds -->
 			<g class="node pv" transform="translate(10,15)"><rect width="110" height="60"/><text class="lbl" x="55" y="18">☀ SOLAIRE</text><text class="val" id="pv-#uid#" x="55" y="45">-- W</text></g>
 			<g class="node grid" transform="translate(10,95)"><rect width="110" height="60"/><text class="lbl" id="gridl-#uid#" x="55" y="18">⚡ RÉSEAU EDF</text><text class="val" id="grid-#uid#" x="55" y="45">-- W</text></g>
@@ -66,6 +76,19 @@
 			<g class="node bat" transform="translate(10,175)"><rect width="200" height="60"/><title id="chgt-#uid#"></title><text class="lbl" x="80" y="18">🔋 BATTERIE</text><text class="val" id="bat-#uid#" x="80" y="45">-- % · -- W</text><text class="chga" id="chga-#uid#" x="160" y="56"></text><g class="cl" id="chg-high-#uid#"><rect x="164" y="5" width="30" height="15"/><text x="179" y="16">fond</text></g><g class="cl" id="chg-medium-#uid#"><rect x="164" y="23" width="30" height="15"/><text x="179" y="34">moy.</text></g><g class="cl" id="chg-low-#uid#"><rect x="164" y="41" width="30" height="15"/><text x="179" y="52">faible</text></g></g>
 			<g class="node" transform="translate(300,175)"><rect width="250" height="60"/><text class="lbl" x="125" y="16">LIMITES</text><text id="lim-#uid#" x="125" y="34" style="font-size:12px">Hoymiles -- · charge --</text><text id="lim2-#uid#" x="125" y="51" style="font-size:12px">onduleur --</text></g>
 		</svg>
+		<div class="sum" id="sum-#uid#" style="display:none">
+			<div class="sumrow">
+				<svg id="sumsvg-#uid#" viewBox="0 0 120 30" aria-hidden="true"></svg>
+				<div class="sumtxt"><div id="s1-#uid#"></div><div class="s2" id="s2-#uid#"></div></div>
+				<a class="btn btn-xs btn-default" id="tog-#uid#">Voir la journée</a>
+			</div>
+			<div id="day-#uid#" style="display:none">
+				<div class="dayhd"><span class="dayt">Journée prévue</span><a class="btn btn-xs btn-default" id="dt-#uid#">Aujourd'hui</a><a class="btn btn-xs btn-default" id="dm-#uid#">Demain</a></div>
+				<svg id="chart-#uid#" viewBox="0 0 600 192" role="img" aria-label="Soleil, maison et batterie, prévus et réels, heure par heure"></svg>
+				<div class="leg"><span style="color:#f5a623">Soleil</span><span style="color:#4ec9b0">Maison (hors équipements pilotés)</span><span style="color:#3ecf63">Batterie</span><span>— réel · - - prévu</span></div>
+				<div class="dtxt" id="dtxt-#uid#"></div>
+			</div>
+		</div>
 		<div class="dec" id="plim-#uid#" style="display:none" title="Ce que le plugin ferait des limites s'il pilotait"></div>
 		<div class="cons" id="cons-#uid#"></div>
 		<div class="ctl">
@@ -93,7 +116,8 @@
 			var uid = '#uid#'
 			var V = { pv: '#pv_val#', grid: '#grid_val#', batt: '#batt_val#', soc: '#soc_val#', house: '#house_val#', inj: '#injection_val#',
 				hoy: '#hoy_limit_val#', chg: '#charge_limit_val#', inv: '#inv_limit_val#', dec: '#decision_val#', sim: '#sim_info_val#', prio: '#tesla_priority_info_val#', tgt: '#batt_target_info_val#', act: '#active_info_val#', thr: '#threshold_info_val#', rsv: '#reserve_info_val#', rauto: '#reserve_auto_info_val#', rtxt: '#reserve_text_val#', plim: '#preview_limits_val#',
-				chl: '#charge_level_val#', che: '#charge_level_eff_val#', chw: '#charge_level_why_val#', season: '#season_val#' }
+				chl: '#charge_level_val#', che: '#charge_level_eff_val#', chw: '#charge_level_why_val#', season: '#season_val#',
+				plan: '#plan_val#', flows: '#flows_val#' }
 			var consumers = #consumers#
 			var el = function (id) { return document.getElementById(id + '-' + uid) }
 			var num = function (v) { var n = parseFloat(v); return isNaN(n) ? 0 : n }
@@ -155,8 +179,91 @@
 				f.setAttribute('class', 'flow' + (on ? ' on' : '') + ((on && ((num(value) > 0) === reverseWhenPositive)) ? ' rev' : ''))
 			}
 			var mark = function (id, active) { var b = el(id); if (b) { b.className = 'btn btn-xs btn-default' + (active ? ' active' : '') } }
+			// ---- v0.17 : plan (résumé repliable, courbes) et équipements actifs ----
+			var parseJ = function (t) { try { var o = JSON.parse(String(t)); return (o && typeof o === 'object') ? o : null } catch (e) { return null } }
+			var SRC = { soleil: ['#f5a623', 'soleil'], batterie: ['#3ecf63', 'prêt batterie'], edf: ['#4a90d9', 'EDF'] }
+			var nf = function (v, d) { return Number(v).toFixed(d) }
+			var dayIdx = 0, openDay = false, lastSum = null, lastChart = null, lastAct = null
+			// lignes brisées : un segment par suite de points connus
+			function lines(pts, color, dash, width) {
+				var out = '', cur = []
+				var flush = function () { if (cur.length > 1) { out += '<polyline points="' + cur.join(' ') + '" fill="none" stroke="' + color + '" stroke-width="' + width + '"' + (dash ? ' stroke-dasharray="4 3"' : '') + '/>' } cur = [] }
+				pts.forEach(function (p) { if (p === null) { flush() } else { cur.push(nf(p[0], 1) + ',' + nf(p[1], 1)) } })
+				flush()
+				return out
+			}
+			function drawActive() {
+				var fl = parseJ(V.flows)
+				fl = Array.isArray(fl) ? fl : []
+				var n = Math.min(3, fl.length), xs = { 1: [455], 2: [380, 470], 3: [290, 380, 470] }[n] || [], h = ''
+				for (var i = 0; i < n; i++) {
+					var f = fl[i], src = SRC[f.s] || SRC.soleil, cx = xs[i] + 40
+					var wire = (cx === 495) ? 'M495 95 V48' : 'M495 95 V72 H' + cx + ' V48'
+					h += '<path class="wire" d="' + wire + '"/><path class="flow on" stroke="' + src[0] + '" d="' + wire + '"/>'
+						+ '<g transform="translate(' + xs[i] + ',6)"><rect width="80" height="42" rx="8" fill="#1b2a38" stroke="' + src[0] + '" stroke-width="2"/>'
+						+ '<text x="40" y="13" style="font-size:10px;fill:#8fb0c4" text-anchor="middle">' + esc(String(f.n || '').slice(0, 14)) + '</text>'
+						+ '<text x="40" y="27" style="font-size:12px;fill:#e8f3fa" text-anchor="middle">' + Math.round(num(f.w)) + ' W</text>'
+						+ '<text x="40" y="38" style="font-size:9px;fill:' + src[0] + '" text-anchor="middle">' + src[1] + '</text></g>'
+				}
+				if (fl.length > 3) { h += '<text x="550" y="64" style="font-size:12px;fill:#8fb0c4" text-anchor="end">+' + (fl.length - 3) + '</text>' }
+				if (h !== lastAct) { el('act').innerHTML = h; lastAct = h }
+			}
+			function drawSummary(plan) {
+				var sum = el('sum')
+				if (!plan || !Array.isArray(plan.days) || plan.days.length < 2) { sum.style.display = 'none'; return }
+				sum.style.display = ''
+				el('s1').textContent = String(plan.line1 || '')
+				el('s2').textContent = String(plan.line2 || '')
+				el('tog').textContent = openDay ? 'Replier' : 'Voir la journée'
+				el('day').style.display = openDay ? '' : 'none'
+				var d0 = plan.days[0], real = plan.real || {}, nowH = num(plan.now_h), sx = function (h) { return h * 5 }, sy = function (p) { return 28 - num(p) / 100 * 26 }
+				var rs = (real.soc || []).map(function (v, h) { return v === null ? null : [sx(h), sy(v)] }).concat([[sx(nowH), sy(plan.soc_now)]])
+				var fs = [[sx(nowH), sy(plan.soc_now)]]
+				;(d0.soc || []).forEach(function (v, h) { if (v !== null && h > nowH) { fs.push([sx(h), sy(v)]) } })
+				var svg = '<line x1="0" x2="120" y1="' + nf(sy(plan.reserve), 1) + '" y2="' + nf(sy(plan.reserve), 1) + '" stroke="#3ecf63" stroke-width="1" stroke-dasharray="1 3"/>'
+					+ lines(fs, '#3ecf63', true, 1.5) + lines(rs, '#3ecf63', false, 2)
+				if (svg !== lastSum) { el('sumsvg').innerHTML = svg; lastSum = svg }
+				if (openDay) { drawChart(plan) }
+			}
+			function drawChart(plan) {
+				var d = plan.days[dayIdx] || {}, today = (dayIdx === 0), real = plan.real || {}, nowH = num(plan.now_h)
+				var X = function (h) { return 36 + h * 22.5 }, PY = function (k) { return 96 - Math.min(num(k), 3.5) / 3.5 * 84 }, SY = function (p) { return 172 - num(p) / 100 * 60 }
+				var hourly = function (arr, f) { return (arr || []).map(function (v, h) { return (v === null || v === undefined) ? null : [X(h + 0.5), f(v)] }) }
+				var h = ''
+				;(plan.hc || []).forEach(function (r) {
+					var a = num(r[0]) / 60, b = num(r[1]) / 60, segs = (a < b) ? [[a, b]] : [[a, 24], [0, b]]
+					segs.forEach(function (sg) { h += '<rect x="' + nf(X(sg[0]), 1) + '" y="8" width="' + nf(X(sg[1]) - X(sg[0]), 1) + '" height="164" fill="#4a90d9" fill-opacity="0.12"/>' })
+				})
+				h += '<line x1="36" y1="96" x2="576" y2="96" stroke="#3b556b"/><line x1="36" y1="172" x2="576" y2="172" stroke="#3b556b"/>'
+				h += '<line x1="36" x2="576" y1="' + nf(SY(plan.reserve), 1) + '" y2="' + nf(SY(plan.reserve), 1) + '" stroke="#3ecf63" stroke-dasharray="1 3"/>'
+					+ '<text x="574" y="' + nf(SY(plan.reserve) - 3, 1) + '" style="font-size:9px;fill:#3ecf63" text-anchor="end">réserve de nuit</text>'
+				if (today) {
+					var rsun = hourly(real.sun, PY).filter(function (p) { return p !== null })
+					if (rsun.length > 1) { h += '<polygon points="' + nf(rsun[0][0], 1) + ',96 ' + rsun.map(function (p) { return nf(p[0], 1) + ',' + nf(p[1], 1) }).join(' ') + ' ' + nf(rsun[rsun.length - 1][0], 1) + ',96" fill="#f5a623" fill-opacity="0.22"/>' }
+				}
+				h += lines(hourly(d.sun, PY), '#f5a623', true, 1.5) + lines(hourly(d.cons, PY), '#4ec9b0', true, 1.5)
+				var socF = []
+				if (today) {
+					h += lines(hourly(real.sun, PY), '#f5a623', false, 2) + lines(hourly(real.cons, PY), '#4ec9b0', false, 2)
+					var socR = (real.soc || []).map(function (v, k) { return v === null ? null : [X(k), SY(v)] }).concat([[X(nowH), SY(plan.soc_now)]])
+					h += lines(socR, '#3ecf63', false, 2)
+					socF.push([X(nowH), SY(plan.soc_now)])
+				}
+				;(d.soc || []).forEach(function (v, k) { if (v !== null && (!today || k > nowH)) { socF.push([X(k), SY(v)]) } })
+				h += lines(socF, '#3ecf63', true, 1.5)
+				if (today) { h += '<line x1="' + nf(X(nowH), 1) + '" y1="8" x2="' + nf(X(nowH), 1) + '" y2="172" stroke="#e8f3fa"/><text x="' + nf(X(nowH), 1) + '" y="184" style="font-size:9px;fill:#e8f3fa" text-anchor="middle">' + esc(String(plan.at || '')) + '</text>' }
+				h += '<text x="32" y="14" style="font-size:9px;fill:#8fb0c4" text-anchor="end">3 kW</text><text x="32" y="98" style="font-size:9px;fill:#8fb0c4" text-anchor="end">0</text>'
+					+ '<text x="32" y="116" style="font-size:9px;fill:#8fb0c4" text-anchor="end">100 %</text><text x="32" y="174" style="font-size:9px;fill:#8fb0c4" text-anchor="end">0 %</text>'
+				;[0, 6, 12, 18, 24].forEach(function (k) { h += '<text x="' + X(k) + '" y="190" style="font-size:9px;fill:#8fb0c4" text-anchor="middle">' + k + ' h</text>' })
+				if (h !== lastChart) { el('chart').innerHTML = h; lastChart = h }
+				el('dtxt').textContent = String(d.text || '')
+				el('dt').className = 'btn btn-xs btn-default' + (today ? ' active' : '')
+				el('dm').className = 'btn btn-xs btn-default' + (today ? '' : ' active')
+			}
 			function render() {
 				if (!alive()) { return }
+				drawActive()
+				drawSummary(parseJ(V.plan))
 				el('pv').textContent = fmt(V.pv)
 				el('gridl').textContent = num(V.grid) < 0 ? '⚡ INJECTION EDF' : '⚡ SOUTIRAGE EDF'
 				el('grid').textContent = fmt(Math.abs(num(V.grid)))
@@ -216,6 +323,7 @@
 			bind('#preview_limits_id#', 'plim')
 			bind('#charge_level_id#', 'chl'); bind('#charge_level_eff_id#', 'che'); bind('#charge_level_why_id#', 'chw')
 			bind('#season_id#', 'season')
+			bind('#plan_id#', 'plan'); bind('#flows_id#', 'flows')
 			consumers.forEach(function (c, i) {
 				hook(c.power_id, function (o) { consumers[i].power = num(val(o)); schedule() })
 				hook(c.piloted_id, function (o) { consumers[i].piloted = (String(val(o)) !== '0') ? 1 : 0; schedule() })
@@ -237,6 +345,9 @@
 			el('rsv').oninput = function () { V.rsv = this.value; el('rsvv').textContent = Math.round(num(this.value)) + ' %' }
 			el('thr').onchange = function () { V.thr = this.value; jeedom.cmd.execute({ id: '#threshold_set_id#', value: { slider: this.value } }); this.blur(); render() }
 			el('rsv').onchange = function () { V.rsv = this.value; jeedom.cmd.execute({ id: '#reserve_set_id#', value: { slider: this.value } }); this.blur(); render() }
+			el('tog').onclick = function () { openDay = !openDay; lastChart = null; render() }
+			el('dt').onclick = function () { dayIdx = 0; lastChart = null; render() }
+			el('dm').onclick = function () { dayIdx = 1; lastChart = null; render() }
 			el('led').onclick = function () { jeedom.cmd.execute({ id: (String(V.act) !== '0') ? '#active_off_id#' : '#active_on_id#' }) }
 			document.getElementById('cons-' + uid).onclick = function (ev) {
 				var t = ev.target
