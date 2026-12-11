@@ -1314,10 +1314,20 @@ class energyManager extends eqLogic {
 					$loan[] = $name($f['id']);
 				}
 			}
+			// niveau de charge expliqué : celui de l'anticipation, max(choix, automatique). Pas la recharge « à fond » faute d'autre
+			// consommateur (elle va et vient avec le ballon), ni un changement de choix fait par l'utilisateur lui-même.
 			$cl = $info['charge_level'];
+			$ord = array('low' => 0, 'medium' => 1, 'high' => 2);
+			$ch = (isset($cl['choice']) && isset($ord[$cl['choice']])) ? $cl['choice'] : 'high';
+			$au = (isset($cl['auto']) && isset($ord[$cl['auto']])) ? $cl['auto'] : $ch;
+			$lvE = ($ord[$au] > $ord[$ch]) ? $au : $ch;
+			$whyE = ($lvE === $cl['level']) ? preg_replace('/^(auto ↑ )?(faible|moyenne|à fond)( \(\d+ W\))? : /u', '', (string) $cl['why']) : '';
+			if (isset($st['prev']['charge_choice']) && $st['prev']['charge_choice'] !== $ch) {
+				$st['prev']['charge'] = $lvE;
+			}
 			$ev = energyManagerDialog::events($st['prev'], array(
 				// raison sans le niveau en tête (« auto ↑ moyenne : … », « faible (1000 W) : … »)
-				'charge' => array('level' => $cl['level'], 'why' => preg_replace('/^(auto ↑ )?(faible|moyenne|à fond)( \(\d+ W\))? : /u', '', (string) $cl['why'])),
+				'charge' => array('level' => $lvE, 'why' => $whyE),
 				'grey' => isset($mem['grey']) ? (int) $mem['grey'] : 0, 'grey_proj' => isset($mem['grey_proj']) ? $mem['grey_proj'] : null,
 				'reserve' => (float) $cfg['night_reserve'],
 				'inv_edf' => strpos(isset($info['inv_why']) ? (string) $info['inv_why'] : '', 'chauffe EDF') === 0,
@@ -1326,6 +1336,7 @@ class energyManager extends eqLogic {
 				'sim' => (bool) $_simulation,
 			));
 			$st['prev'] = $ev['prev'];
+			$st['prev']['charge_choice'] = $ch;
 			foreach ($ev['events'] as $e) {
 				$st = energyManagerDialog::add($st, $_now, 'expl', $e['s'], $e['x'], 3600);
 			}
@@ -1364,8 +1375,8 @@ class energyManager extends eqLogic {
 				}
 				$d0 = $plan['days'][0];
 				$done = array();
-				if (isset($info['charge_level']['level'], $info['charge_level']['choice']) && $info['charge_level']['level'] !== $info['charge_level']['choice']) {
-					$done[] = 'charge de la batterie montée sur « ' . energyManagerDialog::LEVELS[$info['charge_level']['level']] . ' »';
+				if (isset($lvE, $ch) && $lvE !== $ch) {
+					$done[] = 'charge de la batterie montée sur « ' . energyManagerDialog::LEVELS[$lvE] . ' »';
 				}
 				if (isset($mem['grey']) && (int) $mem['grey'] === 1) {
 					$done[] = 'période grise (la batterie ne se décharge plus)';
