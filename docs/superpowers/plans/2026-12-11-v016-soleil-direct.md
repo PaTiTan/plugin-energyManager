@@ -362,7 +362,7 @@ git commit -m "Configuration du soleil direct, mesure du rendement par les compt
 
 - [ ] **Step 1: Write** l'entrée `## 0.16.0` du changelog, dans le style des précédentes : soleil direct (démarrage à 100 %, coupure sur décharge, redémarrage après 3 min, clims), règle du prêt, chauffe EDF du ballon onduleur à 0 W, période grise, rendement (réglage, mesure, projections), nouvelles commandes et réglages, tests ajoutés. Aucune valeur propre à une installation.
 
-- [ ] **Step 2: Verify** : `grep -rnE "<termes d'installation connus>" docs/ core/ plugin_info/ tests/` ne trouve rien (la liste des termes se trouve hors du dépôt, dans le script de balayage de la session) ; suite complète.
+- [ ] **Step 2: Verify** : balayage des données personnelles avec le script de la session, gardé **hors du dépôt** (ses motifs ne doivent jamais y entrer), sur tous les fichiers modifiés depuis `a0e4699`. Expected : aucune correspondance nouvelle par rapport à `a0e4699`. Puis la suite complète.
 
 - [ ] **Step 3: Commit**
 
