@@ -15,19 +15,19 @@ function check($name, $cond) {
 }
 
 $cmds = array(
-	array('id' => 10, 'type' => 'action', 'subType' => 'other', 'topic' => 'esphome/clim-chambre/mode/command', 'request' => 'off'),
-	array('id' => 11, 'type' => 'action', 'subType' => 'other', 'topic' => 'esphome/clim-chambre/mode/command', 'request' => 'heat'),
-	array('id' => 12, 'type' => 'action', 'subType' => 'other', 'topic' => 'esphome/clim-chambre/mode/command', 'request' => 'cool'),
-	array('id' => 13, 'type' => 'action', 'subType' => 'other', 'topic' => 'esphome/clim-chambre/mode/command', 'request' => 'heat_cool'),
-	array('id' => 14, 'type' => 'action', 'subType' => 'slider', 'topic' => 'esphome/clim-chambre/target_temperature/command', 'request' => '#slider#'),
-	array('id' => 20, 'type' => 'info', 'subType' => 'string', 'topic' => 'esphome/clim-chambre/mode/state', 'request' => ''),
-	array('id' => 21, 'type' => 'info', 'subType' => 'numeric', 'topic' => 'esphome/clim-chambre/target_temperature/state', 'request' => ''),
-	array('id' => 22, 'type' => 'info', 'subType' => 'numeric', 'topic' => 'esphome/clim-chambre/room_temp_jeedom/state', 'request' => ''),
-	array('id' => 23, 'type' => 'info', 'subType' => 'numeric', 'topic' => 'esphome/clim-chambre/current_temperature/state', 'request' => ''),
-	array('id' => 24, 'type' => 'info', 'subType' => 'numeric', 'topic' => 'esphome/clim-chambre/input_power/state', 'request' => ''),
-	array('id' => 25, 'type' => 'info', 'subType' => 'string', 'topic' => 'esphome/clim-chambre/status', 'request' => ''),
-	array('id' => 26, 'type' => 'info', 'subType' => 'numeric', 'topic' => 'esphome/clim-chambre/outside_temperature/state', 'request' => ''),
-	array('id' => 27, 'type' => 'action', 'subType' => 'message', 'topic' => 'esphome/clim-chambre/room_temp/command', 'request' => '#message#'),
+	array('id' => 10, 'type' => 'action', 'subType' => 'other', 'topic' => 'esphome/clim-1/mode/command', 'request' => 'off'),
+	array('id' => 11, 'type' => 'action', 'subType' => 'other', 'topic' => 'esphome/clim-1/mode/command', 'request' => 'heat'),
+	array('id' => 12, 'type' => 'action', 'subType' => 'other', 'topic' => 'esphome/clim-1/mode/command', 'request' => 'cool'),
+	array('id' => 13, 'type' => 'action', 'subType' => 'other', 'topic' => 'esphome/clim-1/mode/command', 'request' => 'heat_cool'),
+	array('id' => 14, 'type' => 'action', 'subType' => 'slider', 'topic' => 'esphome/clim-1/target_temperature/command', 'request' => '#slider#'),
+	array('id' => 20, 'type' => 'info', 'subType' => 'string', 'topic' => 'esphome/clim-1/mode/state', 'request' => ''),
+	array('id' => 21, 'type' => 'info', 'subType' => 'numeric', 'topic' => 'esphome/clim-1/target_temperature/state', 'request' => ''),
+	array('id' => 22, 'type' => 'info', 'subType' => 'numeric', 'topic' => 'esphome/clim-1/room_temp_jeedom/state', 'request' => ''),
+	array('id' => 23, 'type' => 'info', 'subType' => 'numeric', 'topic' => 'esphome/clim-1/current_temperature/state', 'request' => ''),
+	array('id' => 24, 'type' => 'info', 'subType' => 'numeric', 'topic' => 'esphome/clim-1/input_power/state', 'request' => ''),
+	array('id' => 25, 'type' => 'info', 'subType' => 'string', 'topic' => 'esphome/clim-1/status', 'request' => ''),
+	array('id' => 26, 'type' => 'info', 'subType' => 'numeric', 'topic' => 'esphome/clim-1/outside_temperature/state', 'request' => ''),
+	array('id' => 27, 'type' => 'action', 'subType' => 'message', 'topic' => 'esphome/clim-1/room_temp/command', 'request' => '#message#'),
 );
 $d = energyManagerClim::detect($cmds);
 check('détection : modes par valeur envoyée', $d['ids']['heat'] === 11 && $d['ids']['cool'] === 12 && $d['ids']['off'] === 10);

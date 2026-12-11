@@ -43,7 +43,7 @@ function run (code, vals, consumers) {
 }
 
 const base = { active_info_val: '1', sim_info_val: '0', preview_limits_val: '' }
-const tile = (over) => Object.assign({ piloted: 1, piloted_id: 0, pilot_on_id: 0, pilot_off_id: 0, eq: 1, name: 'Radiateur bureau', type: 'simple',
+const tile = (over) => Object.assign({ piloted: 1, piloted_id: 0, pilot_on_id: 0, pilot_off_id: 0, eq: 1, name: 'Radiateur 1', type: 'simple',
 	power_id: 0, power: 0, status_id: 0, status: 'OFF', preview_id: 0, preview: '' }, over)
 const reason = "ATTENDRAIT — surplus 300 W < 700 W (l'injection)"
 

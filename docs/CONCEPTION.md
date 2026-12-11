@@ -2,19 +2,16 @@
 
 Plugin Jeedom (4.6.2, PHP 8.2, français uniquement). Objectif : **ne jamais prélever sur EDF quand le soleil ou la batterie peuvent fournir, ne jamais injecter**, et automatiser les consommateurs pour le confort.
 
-## 1. Installation (d'après le schéma de câblage rév. T et le plan PV du 06/11/2026)
+## 1. Installation visée
 
-| Élément | Détail | Conséquence pour le plugin |
+| Élément | Rôle | Conséquence pour le plugin |
 |---|---|---|
-| Victron MultiPlus-II 48/5000 | AC-in via T2-Q1 (C32, **32 A max**), AC-out 1 → tableau TP « secouru ». Pilotage ESS par Jeedom via Modbus TCP (Cerbo GX). Pas de changement de mode ESS. | Leviers : limite de charge (0–3680 W, pas de 5 A), limite onduleur (0–4000 W, pas de 50 W), SOC mini (5–100 %). |
-| Mesure réseau | 2 pinces sur la phase de W0 : Shelly EM (TP-Q33) et capteur de courant du MultiPlus | La puissance réseau est mesurée en tête : **elle voit aussi la production Hoymiles côté T2**. |
-| Hoymiles « bus secouru » | 2 × HMS-2000 (Quadro, Quadro 2) = 4 000 VA, derrière le MultiPlus (TP-Q31) | Leur production passe par l'AC-out du MultiPlus. |
-| Hoymiles « bus réseau » | HMS-1000 « 1000 », 2 × HM-800, HMS-1000 « BiFacial » (garage) = 3 600 VA, sur T2 (non secouru) | Leur surplus ne passe **pas** par l'onduleur du MultiPlus : il part sur le réseau s'il n'est pas consommé. D'où l'importance des consommateurs en T2. |
-| Consommateurs pilotés | Tous sur T2 (non secouru) : chauffage entrée/bureau, radiateurs étage, chauffe-eau (T2-Q14), clim (T2-Q31), Tesla P17 (T2-Q41) | Hors réseau EDF, aucun n'est alimenté : le délestage n'a pas à gérer l'îlotage. |
-| Batterie | 16 × EVE LFP 314 Ah, 51,2 V, 16 kWh, BMS → Cerbo (CAN) | |
-| Abonnement | 9 kVA | Délestage sur soutirage prolongé en place ; délestage selon la somme des puissances (9 kVA) pas encore fait. |
-
-> Point à confirmer : le plan PV indique 14 panneaux sur le toit (6 880 Wc) et 2 au garage (860 Wc, bifaciaux), alors que les échanges évoquaient 6 600 Wc + 1 000 Wc. Les prévisions Solcast devront utiliser les puissances réelles et l'azimut de chaque pan.
+| Onduleur-chargeur Victron MultiPlus-II (ESS), piloté par Jeedom en Modbus TCP via un Cerbo GX | Charge la batterie avec le surplus ; sa sortie AC-out alimente un tableau secouru. Le plugin ne change pas le mode ESS. | Leviers : limite de charge, limite onduleur, SOC mini. |
+| Mesure réseau | En tête de l'installation (pince de type Shelly EM et/ou capteur de courant du MultiPlus). | La puissance réseau voit toute la production, y compris celle des micro-onduleurs côté réseau. |
+| Micro-onduleurs Hoymiles (AhoyDTU) | Derrière le MultiPlus (tableau secouru) et/ou côté réseau (non secouru). | Le surplus des micro-onduleurs côté réseau ne passe pas par le MultiPlus : il part sur le réseau s'il n'est pas consommé. D'où le pilotage des consommateurs et, en tout dernier recours, de la limite Hoymiles. |
+| Consommateurs pilotés | Ballon, radiateurs, climatisations, borne de la voiture, de préférence sur le tableau non secouru. | Hors réseau, ils ne sont pas alimentés : le délestage n'a pas à gérer l'îlotage. |
+| Batterie | Capacité réglable dans la configuration du plugin. | Sert à la réserve de nuit et au curseur de charge. |
+| Abonnement | Puissance souscrite. | Délestage sur soutirage prolongé en place ; délestage selon la somme des puissances pas encore fait. |
 
 ## 2. Principes de décision
 
@@ -28,7 +25,7 @@ Plugin Jeedom (4.6.2, PHP 8.2, français uniquement). Objectif : **ne jamais pr�
 5. **Consommateurs** (un démarrage par cycle, 30 s de stabilisation) : ordre ballon → pièces par priorité 1 à 3. Résistances : pas d'hystérésis ni de durée mini.
 6. **Délestage** : soutirage ≥ 150 W pendant 30 s, ou plus de soleil → coupe le moins prioritaire alimenté en solaire.
 7. **Hoymiles : jamais d'injection au-delà de ce que la Tesla peut absorber.** Injection autorisée = agressivité de l'équipement Tesla (500 / 1000 / 2000 W) tant qu'elle est active et a de la place (500 W seulement avant qu'elle charge) ; sinon **aucune**. La limite est réduite pour ramener l'injection à ce budget, puis libérée à mesure que la consommation suit : paliers de l'agressivité pour la Tesla, puissance exacte d'un consommateur qu'on vient d'allumer, puissance que la batterie peut encore absorber. Soutirage EDF ou réglage manuel de la Tesla à la hausse : limite remise au maximum. Écritures espacées (flash) sauf injection ≥ 500 W.
-8. **Ballon, action prioritaire de la journée (sous réserve de la réserve de nuit : SOC projeté au soir ≥ jauge, sinon injection réelle ou HC EDF seulement ; échéance 16 h : OFF + alerte Discord)** : il passe **avant la batterie et avant la Tesla**, quel que soit le SOC. Il démarre dès que le surplus mobilisable (injection + puissance qui part dans la batterie + puissance prise par la Tesla) atteint 70 % de sa puissance ; la batterie et teslasmartcharge s'ajustent ensuite. Minimum 50 °C par défaut (réglable), pas de maximum (thermostat interne). Chauffe solaire en journée ; chauffe EDF en heure creuse de l'après-midi (14h20–16h20) uniquement si soleil insuffisant ; quand la consommation retombe à 0 après avoir tourné, le ballon est « terminé » pour la journée (et coupé, option). Si le ballon est encore froid à la fin de l'HC : demande Discord (ask) pour compléter avec EDF hors HC — jamais avec la batterie.
+8. **Ballon, action prioritaire de la journée (sous réserve de la réserve de nuit : SOC projeté au soir ≥ jauge, sinon injection réelle ou HC EDF seulement ; échéance 16 h : OFF + alerte Discord)** : il passe **avant la batterie et avant la Tesla**, quel que soit le SOC. Il démarre dès que le surplus mobilisable (injection + puissance qui part dans la batterie + puissance prise par la Tesla) atteint 70 % de sa puissance ; la batterie et teslasmartcharge s'ajustent ensuite. Minimum 50 °C par défaut (réglable), pas de maximum (thermostat interne). Chauffe solaire en journée ; chauffe EDF en heure creuse de l'après-midi (selon vos plages) uniquement si soleil insuffisant ; quand la consommation retombe à 0 après avoir tourné, le ballon est « terminé » pour la journée (et coupé, option). Si le ballon est encore froid à la fin de l'HC : demande Discord (ask) pour compléter avec EDF hors HC — jamais avec la batterie.
 9. **Chauffage / clim solaire** : on profite du soleil en journée pour économiser le soir, quitte à dépasser la consigne (« boost »). Les thermostats existants gèrent le soir. Saison automatique selon la moyenne 24 h des 2 sondes extérieures (chauffage < 15 °C, froid > 24 °C). Les clims suivent le principe 13.
 10. **Batterie jamais chargée par EDF.**
 11. **Aperçu « si piloté »** : là où le plugin ne commande pas réellement (interrupteur rouge, simulation, voyant rouge), le moteur est appelé à blanc et l'avis de chaque équipement (verdict + raison, `info['equips']`) est affiché dans sa case. Chaque voyant répond à « si je le basculais au vert » : passe de base = équipements verts seuls (interrupteur rouge ou simulation, avec l'aperçu des limites) ; une passe par équipement rouge = verts + lui seul. Chaque passe a sa propre mémoire, réduite aux minuteries de situation (`inj_since`, `imp_since`, `inj_any_since`, `tesla_prev_w`, `tesla_off_since`, `ecs_edf`), jamais les traces de ses ordres imaginaires, pour ne pas clignoter. `hoy_hidden` est repris de la mémoire réelle quand le vrai pilotage agit. Rien n'est jamais appliqué, et la mémoire réelle n'est pas touchée.
@@ -83,7 +80,7 @@ Livré (voir le changelog) :
 
 À venir :
 
-- Délestage selon la somme des puissances (abonnement 9 kVA), planning de présence et confort/éco par pièce, ouvertures, widget : barre HC/HP, statistiques.
+- Délestage selon la somme des puissances (puissance souscrite), planning de présence et confort/éco par pièce, ouvertures, widget : barre HC/HP, statistiques.
 - MeteoFull (températures prévues) pour la clim et les radiateurs, coûts HC/HP, panel.
 - Climatisation : le soir, « Off » ou « état d'avant » (remettre l'état d'avant la journée au lieu de couper) ; **apprentissage** de la consommation de la clim selon l'écart de consigne ; simulateur avec clims ; ventilation, ailettes, modes Auto et Déshumidification ; MeteoFull.
 - **v1.0** : documentation complète, tests sur Jeedom réel, soumission au market.

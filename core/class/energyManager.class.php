@@ -132,7 +132,7 @@ class energyManager extends eqLogic {
 
 	/**
 	 * Trace d'une commande info pour les journaux : nom, valeur, date de la valeur et date du dernier relevé.
-	 * Exemple : #[Victron][MultiPlus][Retour onduleur]# = 0 (valeur du 08/12 18:10:02, relevée à 18:17:15)
+	 * Exemple : #[Objet][Équipement][Commande]# = 0 (valeur du JJ/MM hh:mm:ss, relevée à hh:mm:ss)
 	 */
 	private static function cmdTrace($_human) {
 		$cmd = self::resolveCmd($_human);
@@ -2002,7 +2002,7 @@ class energyManager extends eqLogic {
 		$mention = self::discordMention();
 		$text = ($_level === 'critical' ? '🚨 ' . ($mention !== '' ? $mention . ' ' : '') : '⚠️ ') . '**Energy Manager** (' . date('d/m H:i:s') . ') : ' . $_message;
 		if (strpos($hook, '#') === 0) {
-			// commande de message Jeedom (ex. plugin Discord : #[Communication][Discord Solaire][Envoi message]#)
+			// commande de message Jeedom (ex. plugin Discord : #[Communication][Discord][Envoi message]#)
 			$cmd = self::resolveCmd($hook);
 			if ($cmd === null || $cmd->getType() !== 'action') {
 				log::add('energyManager', 'warning', 'Notification Discord impossible à ' . date('H:i:s') . ' : la commande « ' . $hook . ' » est introuvable ou n\'est pas une commande d\'action.');

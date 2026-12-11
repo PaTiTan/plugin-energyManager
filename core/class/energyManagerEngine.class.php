@@ -1160,7 +1160,7 @@ class energyManagerEngine {
 	}
 
 	/**
-	 * Lit les plages d'heures creuses : texte "00:50-06:50;14:20-16:20".
+	 * Lit les plages d'heures creuses : texte "01:00-07:00;14:00-16:00".
 	 * (pas de JSON : Jeedom décode automatiquement les valeurs de configuration qui en ont l'allure)
 	 * @return array liste de array(debutMin, finMin, 'HC')
 	 */

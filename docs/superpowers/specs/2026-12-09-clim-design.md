@@ -2,7 +2,7 @@
 
 ## Intention
 
-Utiliser le surplus solaire dans la climatisation réversible Mitsubishi (tri-split MXZ-3F68VF4, 3 unités intérieures MSZ-AY25VGK dans les chambres de l'étage) au lieu de le perdre par écrêtage. Une clim chauffe (ou refroidit) 3 à 4 fois plus qu'un radiateur pour le même kWh : c'est le meilleur endroit où ranger le soleil de la journée.
+Utiliser le surplus solaire dans la climatisation réversible Mitsubishi (tri-split : une unité extérieure, plusieurs unités intérieures) au lieu de le perdre par écrêtage. Une clim chauffe (ou refroidit) 3 à 4 fois plus qu'un radiateur pour le même kWh : c'est le meilleur endroit où ranger le soleil de la journée.
 
 Chaque split est piloté par un ESP32-C3 (ESPHome, liaison CN105) relié à Jeedom en MQTT (jMQTT). Le plugin ne commande que le **mode** et la **consigne** ; c'est la clim (Inverter) qui choisit sa puissance. La consigne sert donc de « robinet » : plus elle s'écarte de la température de la pièce, plus la clim consomme.
 

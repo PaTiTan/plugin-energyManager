@@ -104,7 +104,7 @@ Les textes réutilisent les raisons déjà produites par le moteur, sans le nom 
 
 ### Journal
 
-Une ligne au niveau Info **quand le verdict d'un équipement change** (pas quand seuls les chiffres bougent, pour ne pas inonder le journal). Exemple : `[APERÇU] Radiateur bureau : ALLUMERAIT — surplus 1 450 W ≥ 1 000 W : …`. Même règle pour `preview_limits` quand la liste des limites concernées change. Les derniers verdicts sont gardés dans le cache `energyManager::preview_last`.
+Une ligne au niveau Info **quand le verdict d'un équipement change** (pas quand seuls les chiffres bougent, pour ne pas inonder le journal). Exemple : `[APERÇU] Radiateur 1 : ALLUMERAIT — surplus 1 450 W ≥ 1 000 W : …`. Même règle pour `preview_limits` quand la liste des limites concernées change. Les derniers verdicts sont gardés dans le cache `energyManager::preview_last`.
 
 ### Widget (dashboard et mobile)
 
@@ -113,7 +113,7 @@ Une ligne au niveau Info **quand le verdict d'un équipement change** (pas quand
 - Encadré dans la case, affiché quand la case n'est pas réellement commandée (même règle que le serveur, d'après `act`, `sim` et `piloted` déjà connus du widget) **et** que le texte n'est pas vide :
 
 ```
-┌ Radiateur bureau ─────── ● ┐
+┌ Radiateur 1 ──────────── ● ┐
 │ 0 W · OFF                   │
 │ ┌ Si piloté ──────────────┐ │
 │ │ ALLUMERAIT              │ │

@@ -637,7 +637,7 @@ $r = energyManagerEngine::decide(base(array('stale' => array('grid'), 'season' =
 check('données périmées : mémoire des clims gardée', $r['mem']['clim'] === $m['clim']);
 
 // 25. Plages d'heures creuses (texte du sélecteur)
-$slots = energyManagerEngine::parseSlots('00:50-06:50;14:20-16:20');
+$slots = energyManagerEngine::parseSlots('01:00-07:00;14:00-16:00');
 check('plages : 2 plages lues', count($slots) === 2);
 check('plages : 15h = HC', energyManagerEngine::slotAt($slots, 15 * 60) === 'HC');
 check('plages : 10h = HP', energyManagerEngine::slotAt($slots, 10 * 60) === 'HP');
@@ -647,7 +647,7 @@ $nuit = energyManagerEngine::parseSlots('22:00-06:00');
 check('plage à cheval sur minuit : 23h = HC', energyManagerEngine::slotAt($nuit, 23 * 60) === 'HC');
 check('plage à cheval sur minuit : 7h = HP', energyManagerEngine::slotAt($nuit, 7 * 60) === 'HP');
 check('plages : texte invalide = aucune plage', count(energyManagerEngine::parseSlots('n\'importe quoi')) === 0);
-check('plages : valeur déjà décodée par Jeedom = aucune plage, sans erreur', count(energyManagerEngine::parseSlots(array(array('s' => '00:50')))) === 0);
+check('plages : valeur déjà décodée par Jeedom = aucune plage, sans erreur', count(energyManagerEngine::parseSlots(array(array('s' => '01:00')))) === 0);
 check('plages : format 22h00 accepté', count(energyManagerEngine::parseSlots('22h00-06h00')) === 1);
 
 echo PHP_EOL . ($fail === 0 ? 'Tous les tests passent.' : $fail . ' test(s) en échec.') . PHP_EOL;
