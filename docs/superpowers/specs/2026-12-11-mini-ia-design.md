@@ -1,6 +1,6 @@
 # « Mini IA » : anticipation et dialogue — conception
 
-Date : 2026-12-11. Statut : à valider.
+Date : 2026-12-11. Statut : validée (v0.16 livrée ; maquette de la v0.17 validée).
 
 ## 1. Intention
 
@@ -125,11 +125,20 @@ Raisons affichées (avis, journal, fenêtre) : « batterie en décharge de 640 W
 - **Réel** : le plugin agrège lui-même, par quart d'heure, production, consommation maison et SOC depuis minuit (mémoire cache, pas de lecture d'historique pour le widget).
 - Commandes info nouvelles sur le Gestionnaire : « Plan » (JSON du plan et du réel), « Habitudes » (origine et état : complètes / partielles / absentes), « Rendement batterie ».
 
-### 5.5 Courbes dans le widget
+### 5.5 Courbes dans le widget (maquette validée : option B, « résumé repliable »)
 
-- Une courbe de la journée prévue sur laquelle la journée réelle se dessine au fil de l'eau : soleil prévu et réel, consommation habituelle et réelle, SOC prévu et réel, plages HC en fond. Bascule « Aujourd'hui / Demain ».
-- Dessin en SVG dans le template, sans bibliothèque, à partir de la commande « Plan ».
-- **L'aspect (disposition, couleurs, taille, place dans le widget) est à maquetter et faire valider par l'utilisateur avant le plan de la version qui l'implémente.**
+- **Ligne de résumé**, toujours visible sous le schéma : une mini-courbe de la batterie d'aujourd'hui (réel en trait plein, prévu en pointillés, réserve de nuit en pointillés fins), puis deux lignes de texte : l'essentiel d'aujourd'hui (« Batterie pleine vers 15 h · EDF prévu 2,4 kWh (1,9 en HC) ») et de demain (« Demain gris : période grise dès 6 h » ou « Demain : 17 kWh de soleil, batterie pleine vers 13 h »). Un bouton **Voir la journée / Replier**.
+- **Ouverte**, la courbe complète : bascule **Aujourd'hui / Demain** ; deux bandes, en haut le soleil et la consommation de la maison hors équipements pilotés (kW, prévu en pointillés sur toute la journée, réel en trait plein jusqu'à maintenant, aire sous le soleil réel), en bas la batterie (%), réel jusqu'à maintenant puis prévu à partir de maintenant, réserve de nuit en pointillés ; plages d'heures creuses en fond ; trait vertical à l'heure actuelle ; légende ; phrase de résumé du jour affiché.
+- Repliée par défaut ; l'état ouvert n'est pas mémorisé d'un affichage à l'autre.
+- Dessin en SVG dans le template (dashboard et mobile identiques), sans bibliothèque, à partir de la commande « Plan ». Couleurs du widget : soleil #f5a623, maison #4ec9b0, batterie #3ecf63, heures creuses #4a90d9 à 12 %.
+
+### 5.5 bis Équipements pilotés actifs dans le schéma
+
+- Au-dessus de la case **Maison** du schéma apparaissent les équipements que le plugin **fait consommer à l'instant** : un ballon ou un radiateur qu'il a allumé (mode auto), une clim qu'il a démarrée et qu'il régule (ou laisse au repos), une Tesla qui charge en mode solaire. Pas un équipement seulement vert mais éteint ou en attente, ni un équipement forcé ON à la main.
+- Chaque équipement : une petite case (nom, puissance, origine de l'énergie) reliée à la maison par un fil avec un **flux animé**. **La couleur dit d'où vient l'énergie** : orange = soleil direct, vert = prêt de la batterie (règle du prêt accordée pendant une décharge), bleu = EDF (chauffe EDF du ballon, complément validé).
+- Les clims d'une même unité extérieure partagée forment une seule case (puissance du groupe, comptée une fois).
+- Au plus trois cases, les plus gros consommateurs d'abord, puis « +N ».
+- Le moteur fournit la liste (`info['flows']` : id, origine) ; le plugin l'expose dans une commande info « Flux pilotés » (JSON : nom, puissance, origine) que le widget lit.
 
 ### 5.6 Fenêtre de dialogue
 
@@ -184,7 +193,7 @@ Semaines d'habitudes 5 ; rendement aller-retour 85 % ; démarrage en soleil dire
 Une conception, quatre versions, un plan d'implémentation par version :
 
 1. **v0.16 — Soleil direct, prêt de la batterie, période grise et rendement** : § 5.1, 5.2.
-2. **v0.17 — Habitudes, plan et courbes** : § 5.3, 5.4, 5.5 et l'anticipation 1. Maquette des courbes validée avant le plan.
+2. **v0.17 — Habitudes, plan et courbes** : § 5.3, 5.4, 5.5, 5.5 bis et l'anticipation 1. Maquette validée (option B, plus les équipements actifs au-dessus de la maison).
 3. **v0.18 — Fenêtre de dialogue et imprévus** : § 5.6, 5.7 (plan du jour, bilan, explications, imprévus 1 et 2). Maquette de la fenêtre validée avant le plan.
 4. **v0.19 — Propositions et apprentissage** : § 5.8 (2 à 5), 5.9.
 
