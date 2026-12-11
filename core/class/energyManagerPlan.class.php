@@ -163,34 +163,42 @@ class energyManagerPlan {
 
 	/**
 	 * Textes du plan : deux lignes de résumé (widget replié) et une phrase par jour (widget ouvert).
-	 * @param array $ctx weekday_today, weekday_tomorrow (0 = lundi), habits ('complete'|'partial'|'none')
+	 * @param array $ctx weekday_today, weekday_tomorrow (0 = lundi), habits ('complete'|'partial'|'none'),
+	 *                   sun_n (facultatif) : soleil prévu en scénario normal, aujourd'hui et demain (kWh) ; le plan, lui, suit le scénario prudent
 	 * @return array line1, line2, today, tomorrow
 	 */
 	public static function summary(array $plan, array $ctx) {
 		$t = $plan['days'][0];
 		$m = $plan['days'][1];
+		$sunN = (isset($ctx['sun_n']) && is_array($ctx['sun_n'])) ? $ctx['sun_n'] : array(null, null);
 		$line1 = self::battery($t, true) . ' · ' . self::edf($t, true);
 		if (!$m['known']) {
 			$line2 = 'Demain : prévision inconnue';
 		} elseif ($m['grey_from'] !== null) {
 			$line2 = 'Demain gris : période grise dès ' . $m['grey_from'] . ' h';
 		} else {
-			$line2 = 'Demain : ' . self::kwh(array_sum($m['sun'])) . ' kWh de soleil, ' . self::battery($m, false);
+			$line2 = 'Demain : ' . self::kwh(is_numeric($sunN[1] ?? null) ? $sunN[1] : array_sum($m['sun'])) . ' kWh de soleil, ' . self::battery($m, false);
 		}
 		$habits = isset($ctx['habits']) ? $ctx['habits'] : 'none';
 		return array(
 			'line1' => $line1,
 			'line2' => $line2,
-			'today' => self::dayText('Aujourd’hui', $t, isset($ctx['weekday_today']) ? (int) $ctx['weekday_today'] : 0, $habits),
-			'tomorrow' => self::dayText('Demain', $m, isset($ctx['weekday_tomorrow']) ? (int) $ctx['weekday_tomorrow'] : 0, $habits),
+			'today' => self::dayText('Aujourd’hui', $t, isset($ctx['weekday_today']) ? (int) $ctx['weekday_today'] : 0, $habits, $sunN[0] ?? null),
+			'tomorrow' => self::dayText('Demain', $m, isset($ctx['weekday_tomorrow']) ? (int) $ctx['weekday_tomorrow'] : 0, $habits, $sunN[1] ?? null),
 		);
 	}
 
-	private static function dayText($label, array $d, $weekday, $habits) {
+	private static function dayText($label, array $d, $weekday, $habits, $sunNormal = null) {
 		$cons = self::kwh(array_sum($d['cons']));
 		$wd = self::DAYS[max(0, min(6, $weekday))];
 		$txt = $label . ' : ';
-		$txt .= $d['known'] ? self::kwh(array_sum($d['sun'])) . ' kWh de soleil prévus, ' : 'soleil inconnu (pas de prévision), ';
+		if (!$d['known']) {
+			$txt .= 'soleil inconnu (pas de prévision), ';
+		} elseif (is_numeric($sunNormal)) {
+			$txt .= self::kwh($sunNormal) . ' kWh de soleil prévus (' . self::kwh(array_sum($d['sun'])) . ' si plus de nuages), ';
+		} else {
+			$txt .= self::kwh(array_sum($d['sun'])) . ' kWh de soleil prévus, ';
+		}
 		if ($habits === 'none') {
 			$txt .= 'la maison consomme environ ' . $cons . ' kWh (talon, habitudes pas encore apprises).';
 		} else {
