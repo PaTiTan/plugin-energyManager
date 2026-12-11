@@ -2071,7 +2071,7 @@ class energyManager extends eqLogic {
 	/**
 	 * Prévision solaire : équipement Solcast (commandes retrouvées par leur nom, valeurs en Wh),
 	 * sinon la commande générique cmd_forecast_kwh (kWh restants, sans détail horaire).
-	 * Solcast en erreur ou prévision de plus de 6 h : ignorée (le ballon suit alors le soleil du moment).
+	 * Solcast en erreur ou prévision récupérée un autre jour qu'aujourd'hui : ignorée (le ballon suit alors le soleil du moment).
 	 * @return array kwh (restant aujourd'hui), low_kwh (pessimiste), hourly (heure 0-23 => kWh ou null) ; null si inconnu
 	 */
 	public static function readSolcast() {
@@ -2131,14 +2131,14 @@ class energyManager extends eqLogic {
 			} elseif ($isJ0) {
 				$kwh = is_numeric($v) ? (float) $v / 1000 : null;
 				$date = $cmd->getCollectDate();
-				$age = ($date === '' || $date === null) ? 0 : max(0, time() - strtotime($date));
+				$age = ($date === '' || $date === null) ? null : strtotime($date);
 			} elseif ($isLow) {
 				$low = is_numeric($v) ? (float) $v / 1000 : null;
 			} elseif ($hour >= 0 && $hour < 24) {
 				$hourly[$hour] = is_numeric($v) ? (float) $v / 1000 : null;
 			}
 		}
-		if ($kwh === null || $age > 21600) {
+		if ($kwh === null || !energyManagerEngine::solcastFresh($age, time())) {
 			return $none;
 		}
 		if (count(array_filter($hourly, 'is_numeric')) === 0) {

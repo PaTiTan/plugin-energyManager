@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.18.1
+
+- **Correctif : la prévision Solcast était ignorée dès qu'elle avait plus de 6 h**, ce qui donnait « soleil inconnu » et « demain : prévision inconnue » en fin de journée (Solcast limite ses appels et n'est rafraîchi que quelques fois par jour). Elle reste désormais valable toute la journée où elle a été récupérée ; la veille, elle est ignorée.
+- Textes du plan : l'unité manquante est ajoutée (« la maison en consomme 0,6 kWh d'habitude »).
+
 ## 0.18.0
 
 Troisième étape de la « mini IA » : le plugin te parle dans le widget, et te prévient quand la journée ne se passe pas comme prévu.

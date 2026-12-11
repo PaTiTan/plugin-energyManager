@@ -753,5 +753,12 @@ check('plages : texte invalide = aucune plage', count(energyManagerEngine::parse
 check('plages : valeur déjà décodée par Jeedom = aucune plage, sans erreur', count(energyManagerEngine::parseSlots(array(array('s' => '01:00')))) === 0);
 check('plages : format 22h00 accepté', count(energyManagerEngine::parseSlots('22h00-06h00')) === 1);
 
+// Fraîcheur de la prévision Solcast : récupérée aujourd'hui = valable toute la journée (Solcast limite ses appels), hier ou jamais = ignorée
+$noon = strtotime('2026-12-11 17:07:00');
+check('Solcast récupéré à 6 h, lu à 17 h : valable', energyManagerEngine::solcastFresh(strtotime('2026-12-11 06:12:00'), $noon) === true);
+check('Solcast récupéré hier soir, lu à 5 h : ignoré', energyManagerEngine::solcastFresh(strtotime('2026-12-10 22:30:00'), strtotime('2026-12-11 05:00:00')) === false);
+check('Solcast sans date de collecte : valable (comme avant)', energyManagerEngine::solcastFresh(null, $noon) === true);
+check('Solcast daté du futur (horloge) : valable', energyManagerEngine::solcastFresh($noon + 600, $noon) === true);
+
 echo PHP_EOL . ($fail === 0 ? 'Tous les tests passent.' : $fail . ' test(s) en échec.') . PHP_EOL;
 exit($fail === 0 ? 0 : 1);
