@@ -53,6 +53,7 @@ class energyManagerEngine {
 		'grey_margin'       => 5,     // points de SOC au-dessus de la réserve de nuit pour sortir de la période grise
 		'grey_eval'         => 900,   // s - période grise réévaluée au plus toutes les 15 min
 		'grey_min_change'   => 3600,  // s - au plus un changement d'état de la période grise par heure
+		'grey_morning'      => 360,   // minute du jour (6 h) : entrée en période grise possible de cette heure jusqu'au soir seulement
 		'restart_min'       => 180,   // s - après une coupure pour décharge, attente minimale avant de redémarrer le même consommateur
 		'settle'            => 30,    // s - attente après un démarrage avant le suivant
 		'min_pv'            => 300,   // W - en dessous, on considère qu'il n'y a pas de soleil
@@ -657,7 +658,10 @@ class energyManagerEngine {
 		} elseif ($now - (int) $mem['grey_eval'] >= $cfg['grey_eval']) {
 			$mem['grey_eval'] = $now;
 			$greyProj = (isset($s['forecast_hourly']) && is_array($s['forecast_hourly'])) ? self::projectEvening($s, $cfg, $equips, (float) $cfg['charge_max']) : $soc;
-			$greyNow = ((int) $mem['grey'] === 1) ? ($greyProj < $cfg['night_reserve'] + $cfg['grey_margin']) : ($greyProj < $cfg['night_reserve']);
+			// La réserve de nuit est une cible du SOIR : la nuit, la batterie descend normalement en dessous. On n'entre donc en période
+			// grise qu'entre le matin et le soir ; la nuit, la décision prise avant le soir tient (on peut seulement en sortir).
+			$greyDay = ($minuteNow >= $cfg['grey_morning'] && $minuteNow < $cfg['evening']);
+			$greyNow = ((int) $mem['grey'] === 1) ? ($greyProj < $cfg['night_reserve'] + $cfg['grey_margin']) : ($greyDay && $greyProj < $cfg['night_reserve']);
 			if (($greyNow ? 1 : 0) !== (int) $mem['grey'] && ((int) $mem['grey_changed'] === 0 || $now - (int) $mem['grey_changed'] >= $cfg['grey_min_change'])) {
 				$mem['grey'] = $greyNow ? 1 : 0;
 				$mem['grey_changed'] = $now;

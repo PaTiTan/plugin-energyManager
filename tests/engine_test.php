@@ -703,6 +703,19 @@ check('G6 Tesla + période grise : un seul 0 W, raison Tesla', $a !== null && $a
 $r = energyManagerEngine::decide(base(array('soc' => 30, 'inv_limit' => 0, 'cfg' => array('night_reserve' => 50),
 	'mem' => array('grey' => 1, 'grey_eval' => 1000000 - 100, 'grey_changed' => 1000000 - 100, 'tesla_off_since' => 1000000 - 600))));
 check('G6b Tesla arrêtée, période grise : reste à 0 W', find_action($r, 'inv_limit') === null);
+// relecture finale : la nuit, la batterie descend normalement sous la réserve (cible du soir) : ce n'est pas une période grise
+$r = energyManagerEngine::decide(base(array('minute' => 22 * 60, 'pv' => 0, 'batt' => -500, 'soc' => 40, 'inv_limit' => 4000, 'cfg' => array('night_reserve' => 50),
+	'mem' => array('tesla_off_since' => 1000000 - 600))));
+check('G7 nuit, SOC sous la réserve : pas d\'entrée en période grise', find_action($r, 'inv_limit') === null && $r['mem']['grey'] === 0);
+$r = energyManagerEngine::decide(base(array('minute' => 3 * 60, 'pv' => 0, 'batt' => -500, 'soc' => 25, 'inv_limit' => 4000, 'cfg' => array('night_reserve' => 50),
+	'mem' => array('tesla_off_since' => 1000000 - 600))));
+check('G7b 3 h du matin : la batterie finit la nuit', find_action($r, 'inv_limit') === null && $r['mem']['grey'] === 0);
+$r = energyManagerEngine::decide(base(array('minute' => 7 * 60, 'pv' => 100, 'soc' => 25, 'inv_limit' => 4000, 'cfg' => array('night_reserve' => 50),
+	'mem' => array('tesla_off_since' => 1000000 - 600))));
+check('G7c matin gris (7 h) : entrée en période grise', ($a = find_action($r, 'inv_limit')) !== null && $a['value'] == 0 && $r['mem']['grey'] === 1);
+$r = energyManagerEngine::decide(base(array('minute' => 22 * 60, 'pv' => 0, 'soc' => 30, 'inv_limit' => 0, 'cfg' => array('night_reserve' => 50),
+	'mem' => array('grey' => 1, 'grey_changed' => 1000000 - 4000, 'tesla_off_since' => 1000000 - 600))));
+check('G7d période grise la nuit : la garde continue', find_action($r, 'inv_limit') === null && $r['mem']['grey'] === 1);
 
 // 25. Plages d'heures creuses (texte du sélecteur)
 $slots = energyManagerEngine::parseSlots('01:00-07:00;14:00-16:00');
