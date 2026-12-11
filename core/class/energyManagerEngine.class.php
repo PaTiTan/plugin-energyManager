@@ -129,6 +129,7 @@ class energyManagerEngine {
 				'message' => 'Donnée obsolète ou absente : ' . implode(', ', $stale) . '. Aucun pilotage.');
 			$out['info']['decision'] = 'Sécurité : données obsolètes, aucun pilotage';
 			$out['info']['equips'] = self::avisNone($s, $out['info']['decision']);
+			$out['info']['flows'] = array();
 			return $out;
 		}
 		foreach (array('grid', 'pv', 'soc') as $k) {
@@ -137,6 +138,7 @@ class energyManagerEngine {
 					'message' => 'Donnée incohérente (' . $k . ' absente). Aucun pilotage.');
 				$out['info']['decision'] = 'Sécurité : donnée absente (' . $k . ')';
 				$out['info']['equips'] = self::avisNone($s, $out['info']['decision']);
+				$out['info']['flows'] = array();
 				return $out;
 			}
 		}
@@ -145,6 +147,7 @@ class energyManagerEngine {
 				'message' => 'Donnée incohérente : SOC=' . $s['soc'] . '% PV=' . $s['pv'] . 'W. Aucun pilotage.');
 			$out['info']['decision'] = 'Sécurité : données incohérentes';
 			$out['info']['equips'] = self::avisNone($s, $out['info']['decision']);
+			$out['info']['flows'] = array();
 			return $out;
 		}
 
@@ -236,7 +239,7 @@ class energyManagerEngine {
 				}
 			}
 			// pertes de la batterie : ce qui y entre est réduit de √η, ce qui en sort coûte 1/√η
-			$netKwh = $forecast - $cfg['talon'] * $hoursLeft / 1000 - $ecsKwh;
+			$netKwh = $forecast - self::consBetween($s, $cfg, $minuteNow, (int) $cfg['evening']) - $ecsKwh;
 			$netKwh = ($netKwh > 0) ? $netKwh * self::effCharge($cfg) : $netKwh / self::effCharge($cfg);
 			$projected = $soc + ($netKwh / max(1.0, (float) $cfg['batt_kwh'])) * 100;
 		}
@@ -771,7 +774,32 @@ class energyManagerEngine {
 			'clim' => ($climRes !== null) ? $climRes['state'] : array(),
 			'clim_events' => ($climRes !== null) ? $climRes['events'] : array(),
 		);
+		// Équipements que le plugin fait consommer à l'instant, et d'où vient leur énergie (widget)
+		$solarSrc = ($draw >= $cfg['batt_draw_off'] && $loan['ok']) ? 'batterie' : 'soleil';
+		$flows = array();
+		foreach ($cands as $e) {
+			if ($e['mode'] !== 'auto' || !$e['_want'] || self::alreadyOff($out['actions'], $e['id'])) {
+				continue;
+			}
+			$onNow = $e['is_on'] || self::alreadyOn($out['actions'], $e['id']);
+			if ($onNow) {
+				$flows[] = array('id' => (int) $e['id'], 'src' => ($e['_source'] === 'edf') ? 'edf' : $solarSrc);
+			}
+		}
+		if ($climRes !== null) {
+			foreach ($climRes['state'] as $id => $cs) {
+				if (in_array($cs['state'], array('regul', 'rest'), true)) {
+					$flows[] = array('id' => (int) $id, 'src' => $solarSrc);
+				}
+			}
+		}
+		foreach ($equips as $e) {
+			if ($e['type'] === 'tesla' && $e['mode'] === 'auto' && !empty($e['active']) && (float) $e['power_real'] >= $cfg['tesla_min_w']) {
+				$flows[] = array('id' => (int) $e['id'], 'src' => 'soleil');
+			}
+		}
 		$mem['draw_cut'] = $drawCut;
+		$out['info']['flows'] = $flows;
 		$out['info']['loan'] = $loan['why'];
 		$out['info']['grey'] = $mem['grey'];
 		$out['info']['grey_proj'] = isset($mem['grey_proj']) ? $mem['grey_proj'] : null;
@@ -1057,6 +1085,24 @@ class energyManagerEngine {
 		return array('eff' => max(0.5, min(1.0, $pct / 100)), 'n' => $n, 'origin' => 'default');
 	}
 
+	/** Consommation de la maison (hors équipements) pendant une fraction de l'heure $h : habitudes du jour, sinon le talon. */
+	private static function consKwh(array $s, array $cfg, $h, $frac) {
+		$v = (isset($s['cons_hourly']) && is_array($s['cons_hourly']) && isset($s['cons_hourly'][(int) $h])) ? $s['cons_hourly'][(int) $h] : null;
+		return (is_numeric($v) ? (float) $v : (float) $cfg['talon'] / 1000) * $frac;
+	}
+
+	/** Consommation de la maison (hors équipements) entre deux minutes du jour (kWh). */
+	private static function consBetween(array $s, array $cfg, $fromMin, $toMin) {
+		$sum = 0.0;
+		for ($h = (int) floor($fromMin / 60); $h < 24 && $h * 60 < $toMin; $h++) {
+			$overlap = min($toMin, ($h + 1) * 60) - max($fromMin, $h * 60);
+			if ($overlap > 0) {
+				$sum += self::consKwh($s, $cfg, $h, $overlap / 60);
+			}
+		}
+		return $sum;
+	}
+
 	private static function median(array $values) {
 		sort($values);
 		$n = count($values);
@@ -1120,7 +1166,7 @@ class energyManagerEngine {
 			}
 			$frac = $overlap / 60;
 			$v = isset($s['forecast_hourly'][$h]) ? $s['forecast_hourly'][$h] : null;
-			$net = (is_numeric($v) ? (float) $v * $ratio * $frac : 0.0) - (float) $cfg['talon'] / 1000 * $frac;
+			$net = (is_numeric($v) ? (float) $v * $ratio * $frac : 0.0) - self::consKwh($s, $cfg, $h, $frac);
 			foreach ($ecs as $i => $b) {
 				if ($net <= 0) {
 					break;
@@ -1302,7 +1348,7 @@ class energyManagerEngine {
 				$sun += (float) $v * $overlap / 60;
 			}
 		}
-		$sun = max(0.0, $sun * self::cloudRatio($s) - (float) $cfg['talon'] * max(0, $end - $minute) / 60 / 1000);
+		$sun = max(0.0, $sun * self::cloudRatio($s) - self::consBetween($s, $cfg, $minute, $end));
 
 		$hcEnd = (isset($s['hc_afternoon_end']) && is_numeric($s['hc_afternoon_end'])) ? (int) $s['hc_afternoon_end'] : $end;
 		$power = max(0.001, (isset($e['power_theo']) ? (float) $e['power_theo'] : 0) / 1000);
@@ -1365,6 +1411,15 @@ class energyManagerEngine {
 
 	private static function hm($_minute) {
 		return sprintf('%02dh%02d', floor($_minute / 60), $_minute % 60);
+	}
+
+	private static function alreadyOn(array $actions, $id) {
+		foreach ($actions as $a) {
+			if ($a['type'] === 'equip' && $a['id'] == $id && $a['cmd'] === 'on') {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	private static function alreadyOff(array $actions, $id) {

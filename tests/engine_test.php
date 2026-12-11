@@ -717,6 +717,28 @@ $r = energyManagerEngine::decide(base(array('minute' => 22 * 60, 'pv' => 0, 'soc
 	'mem' => array('grey' => 1, 'grey_changed' => 1000000 - 4000, 'tesla_off_since' => 1000000 - 600))));
 check('G7d période grise la nuit : la garde continue', find_action($r, 'inv_limit') === null && $r['mem']['grey'] === 1);
 
+// 43. Équipements actifs et origine de leur énergie (v0.17)
+$fl = function ($r) { $o = array(); foreach ($r['info']['flows'] as $f) { $o[$f['id']] = $f['src']; } return $o; };
+$r = energyManagerEngine::decide(base(array('grid' => -1100, 'equips' => array(rad(1)))));
+check('F1 radiateur allumé ce cycle au soleil', $fl($r) === array(1 => 'soleil'));
+$r = energyManagerEngine::decide(base(array('equips' => array(rad(1, array('is_on' => true, 'power_real' => 1000, 'mode' => 'on'))))));
+check('F2 forcé ON à la main : absent', $fl($r) === array());
+$r = energyManagerEngine::decide(base(array('equips' => array(rad(1, array('is_on' => false))))));
+check('F3 vert mais éteint : absent', $fl($r) === array());
+$r = energyManagerEngine::decide(base(array_merge($hcS, array('equips' => array($ecsCold)))));
+check('F4 chauffe EDF du ballon : edf', $fl($r) === array(50 => 'edf'));
+$r = energyManagerEngine::decide(base(array('soc' => 90, 'batt' => -640, 'forecast_kwh' => 30, 'forecast_low_kwh' => 30, 'forecast_hourly' => $sunD,
+	'equips' => array($radOn), 'mem' => array('draw_since' => 1000000 - 61))));
+check('F5 décharge avec prêt accordé : batterie', $fl($r) === array(1 => 'batterie'));
+$r = energyManagerEngine::decide(base(array('equips' => array($teslaCh))));
+check('F6 Tesla qui charge en solaire : soleil', $fl($r) === array(90 => 'soleil'));
+$r = energyManagerEngine::decide(base(array('stale' => array('grid'), 'equips' => array($radOn))));
+check('F7 données périmées : aucun flux', empty($r['info']['flows']));
+$r = energyManagerEngine::decide(base(array('season' => 'heat', 'equips' => array(climEq(7, array('mode_read' => 'heat', 'setpoint' => 20))), 'mem' => $m)));
+check('F8 clim allumée et régulée par le plugin : soleil', $fl($r) === array(7 => 'soleil'));
+$r = energyManagerEngine::decide(base(array('season' => 'heat', 'equips' => array(climEq(7, array('mode_read' => 'off'))))));
+check('F8b clim éteinte : absente', $fl($r) === array());
+
 // 25. Plages d'heures creuses (texte du sélecteur)
 $slots = energyManagerEngine::parseSlots('01:00-07:00;14:00-16:00');
 check('plages : 2 plages lues', count($slots) === 2);
