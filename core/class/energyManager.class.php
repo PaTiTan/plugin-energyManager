@@ -1042,7 +1042,14 @@ class energyManager extends eqLogic {
 			if (count($series) === 0 || $series[0][0] > $from + 86400) {
 				$partial = true; // historique plus court que la période apprise (commande historisée depuis peu)
 			}
-			$others[] = energyManagerHabits::hourlyKwh($series, $from, $todayStart);
+			$hourlyEq = energyManagerHabits::hourlyKwh($series, $from, $todayStart);
+			if (energyManagerHabits::incoherent($hourlyEq, $hourlyHouse)) {
+				$partial = true;
+				log::add('energyManager', 'warning', 'Habitudes : l\'historique de « ' . $cmd->getHumanName() . ' » (' . self::avgPerDay($hourlyEq, $weeks)
+					. ' kWh/j) dépasse celui de la maison (' . self::avgPerDay($hourlyHouse, $weeks) . ' kWh/j) : il est ignoré. Vérifiez qu\'il revient bien à 0 quand l\'équipement s\'arrête.');
+				continue;
+			}
+			$others[] = $hourlyEq;
 			$detail[] = '« ' . $eq->getName() . ' » ' . self::avgPerDay(end($others), $weeks) . ' kWh/j (' . $cmd->getHumanName() . ')';
 		}
 		log::add('energyManager', 'info', 'Habitudes : maison ' . self::avgPerDay($hourlyHouse, $weeks) . ' kWh/j (' . $house->getHumanName() . ') ; à retirer : '

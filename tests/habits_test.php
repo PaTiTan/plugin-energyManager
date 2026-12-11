@@ -45,5 +45,11 @@ $txt = energyManagerHabits::toText($g2);
 check('H8 texte aller-retour', energyManagerHabits::fromText($txt) == $g2 && substr_count($txt, ';') === 167);
 check('H8b texte illisible : null', energyManagerHabits::fromText('1;2;3') === null);
 
+// Source incohérente : un équipement qui « consomme » plus que la maison entière (historique qui ne revient pas à 0)
+$hs = array(0 => 1.0, 3600 => 1.0, 7200 => 1.0);
+check('H9 équipement plus gros que la maison : incohérent', energyManagerHabits::incoherent(array(0 => 2.0, 3600 => 2.0, 7200 => 2.0), $hs) === true);
+check('H9b équipement plausible : gardé', energyManagerHabits::incoherent(array(0 => 0.0, 3600 => 0.4, 7200 => 0.2), $hs) === false);
+check('H9c équipement sans mesure : pas incohérent', energyManagerHabits::incoherent(array(), $hs) === false);
+
 echo PHP_EOL . ($fail === 0 ? 'Tous les tests passent.' : $fail . ' test(s) en échec.') . PHP_EOL;
 exit($fail === 0 ? 0 : 1);
