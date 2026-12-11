@@ -123,5 +123,7 @@ $pm = energyManagerPreview::mem(array('clim' => array('day' => '20261210', 'abov
 check('mémoire de l\'aperçu : minuteries clim gardées', $pm['clim']['above_since'] === 5);
 check('mémoire de l\'aperçu : ordres imaginaires oubliés', !isset($pm['clim']['groups']) && !isset($pm['clim']['splits']));
 
+check('mémoire de l\'aperçu : minuteries v0.16 gardées', count(array_diff(array('draw_since', 'grey', 'grey_eval', 'grey_changed'), energyManagerPreview::MEM_KEEP)) === 0 && !in_array('draw_cut', energyManagerPreview::MEM_KEEP, true));
+
 echo PHP_EOL . ($fail === 0 ? 'Tous les tests passent.' : $fail . ' test(s) en échec.') . PHP_EOL;
 exit($fail === 0 ? 0 : 1);
