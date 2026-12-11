@@ -130,6 +130,7 @@ Raisons affichées (avis, journal, fenêtre) : « batterie en décharge de 640 W
 - **Ligne de résumé**, toujours visible sous le schéma : une mini-courbe de la batterie d'aujourd'hui (réel en trait plein, prévu en pointillés, réserve de nuit en pointillés fins), puis deux lignes de texte : l'essentiel d'aujourd'hui (« Batterie pleine vers 15 h · EDF prévu 2,4 kWh (1,9 en HC) ») et de demain (« Demain gris : période grise dès 6 h » ou « Demain : 17 kWh de soleil, batterie pleine vers 13 h »). Un bouton **Voir la journée / Replier**.
 - **Ouverte**, la courbe complète : bascule **Aujourd'hui / Demain** ; deux bandes, en haut le soleil et la consommation de la maison hors équipements pilotés (kW, prévu en pointillés sur toute la journée, réel en trait plein jusqu'à maintenant, aire sous le soleil réel), en bas la batterie (%), réel jusqu'à maintenant puis prévu à partir de maintenant, réserve de nuit en pointillés ; plages d'heures creuses en fond ; trait vertical à l'heure actuelle ; légende ; phrase de résumé du jour affiché.
 - Repliée par défaut ; l'état ouvert n'est pas mémorisé d'un affichage à l'autre.
+- **Depuis la v0.18** (maquette de la fenêtre de dialogue) : la journée s'ouvre **par-dessus le schéma**, à sa place, avec un bouton **Fermer** ; elle ne pousse plus le bas du widget.
 - Dessin en SVG dans le template (dashboard et mobile identiques), sans bibliothèque, à partir de la commande « Plan ». Couleurs du widget : soleil #f5a623, maison #4ec9b0, batterie #3ecf63, heures creuses #4a90d9 à 12 %.
 
 ### 5.5 bis Équipements pilotés actifs dans le schéma
@@ -153,7 +154,12 @@ Raisons affichées (avis, journal, fenêtre) : « batterie en décharge de 640 W
 - **Conservation** : 7 jours ou 50 messages. Pastille « non lu » sur le widget tant qu'une question attend ou qu'un message n'a pas été vu (vu = fenêtre ouverte).
 - **Données** : commande info « Dialogue » (JSON) ; commande action « Répondre » (sous-type message, contenu `id;OUI` ou `id;NON`) ; commande action « Dialogue lu ». La logique (création, expiration, réponse, règles apprises) est dans une classe pure `energyManagerDialog`.
 - **Phrases** préparées à l'avance, complétées avec les chiffres calculés.
-- **L'aspect de la fenêtre est à maquetter avec les courbes (§ 5.5).**
+- **Aspect (maquette validée : option B, sur un widget de 1400 × 800)** :
+  - un bouton **Messages** à droite de la ligne « Pilotage actif », avec une pastille orange portant le nombre de messages non lus et de questions en attente ;
+  - il ouvre un **volet à droite, par-dessus le schéma** (500 px, toute la largeur si le widget est plus étroit) : titre, boutons **Tout lu** et **Fermer**, liste qui défile ; chaque message porte son type en couleur (plan du jour, explication, imprévu, bilan, question), son heure (« 14:02 », « hier 21:05 », « 09/12 07:42 ») et une pastille s'il est non lu ;
+  - **un seul volet ouvert à la fois** (messages ou journée) ; ouvrir l'un ferme l'autre ;
+  - **tout tient dans le cadre du widget** quand sa taille est fixée (redimensionnement Jeedom) : le schéma se réduit à la hauteur laissée par le résumé, les équipements et les réglages ; les volets se superposent au schéma et défilent si besoin. Sans taille fixée (mobile), le schéma garde sa largeur et un volet ouvert lui donne au moins 320 px de haut ;
+  - ouvrir le volet marque les messages comme lus.
 
 ### 5.7 Imprévus
 
@@ -194,7 +200,7 @@ Une conception, quatre versions, un plan d'implémentation par version :
 
 1. **v0.16 — Soleil direct, prêt de la batterie, période grise et rendement** : § 5.1, 5.2.
 2. **v0.17 — Habitudes, plan et courbes** : § 5.3, 5.4, 5.5, 5.5 bis et l'anticipation 1. Maquette validée (option B, plus les équipements actifs au-dessus de la maison).
-3. **v0.18 — Fenêtre de dialogue et imprévus** : § 5.6, 5.7 (plan du jour, bilan, explications, imprévus 1 et 2). Maquette de la fenêtre validée avant le plan.
+3. **v0.18 — Fenêtre de dialogue et imprévus** : § 5.6, 5.7 (plan du jour, bilan, explications, imprévus 1 et 2). Maquette validée : option B (bouton Messages, volet par-dessus le schéma, journée par-dessus le schéma, tout tient dans le cadre). La commande « Répondre » et les boutons OUI / NON sont livrés ; les questions elles-mêmes arrivent en v0.19.
 4. **v0.19 — Propositions et apprentissage** : § 5.8 (2 à 5), 5.9.
 
 Tests : `tests/habits_test.php`, `tests/plan_test.php`, `tests/dialog_test.php`, compléments à `engine_test.php` (soleil direct), `charge_test.php` (projections) et `widget_check.js`. Documentation utilisateur et changelog à chaque version.
