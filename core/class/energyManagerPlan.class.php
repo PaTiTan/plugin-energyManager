@@ -202,7 +202,7 @@ class energyManagerPlan {
 		if ($habits === 'none') {
 			$txt .= 'la maison consomme environ ' . $cons . ' kWh (talon, habitudes pas encore apprises).';
 		} else {
-			$txt .= 'la maison en consomme ' . $cons . ' d’habitude un ' . $wd . ($habits === 'partial' ? ' (habitudes partielles)' : '') . '.';
+			$txt .= 'la maison en consomme ' . $cons . ' kWh d’habitude un ' . $wd . ($habits === 'partial' ? ' (habitudes partielles)' : '') . '.';
 		}
 		if ($d['grey_from'] !== null) {
 			$txt .= ' Période grise dès ' . $d['grey_from'] . ' h : la batterie se charge sans se décharger.';

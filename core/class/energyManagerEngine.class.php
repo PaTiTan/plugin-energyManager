@@ -1517,4 +1517,15 @@ class energyManagerEngine {
 		$r = $socMin + ((float) $needKwh * (1 + $margin / 100) / $cap) * 100;
 		return round(max($socMin + 10, min(95, $r)));
 	}
+
+	/**
+	 * Une prévision Solcast est valable si elle a été récupérée aujourd'hui (Solcast limite ses appels par jour :
+	 * elle n'est rafraîchie que quelques fois, et reste juste entre deux). Sans date de collecte : valable.
+	 */
+	public static function solcastFresh($collectTs, $now) {
+		if ($collectTs === null || $collectTs === false) {
+			return true;
+		}
+		return date('Ymd', (int) $collectTs) >= date('Ymd', (int) $now);
+	}
 }
