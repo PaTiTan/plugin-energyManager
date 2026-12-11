@@ -86,6 +86,28 @@ for (const version of ['dashboard', 'mobile']) {
 	check(version + ' : W3 monté par le plugin', / sel/.test(cls(d['chg-low-u1'])) && / eff/.test(cls(d['chg-high-u1'])) && ((d['chga-u1'] || {}).textContent || '').indexOf('auto ↑') !== -1)
 	check(version + ' : W4 raison affichée', ((d['chw-u1'] || {}).textContent || '') === 'Charge batterie : auto ↑ à fond : faible insuffisante : 51 % prévus à 19h00 < 55 %')
 	check(version + ' : W5 raison en texte, pas en HTML', d['chw-u1'] !== undefined && d['chw-u1'].innerHTML === '')
+
+	// v0.17 : résumé repliable, courbes du plan, équipements actifs au-dessus de la maison
+	const planOk = JSON.stringify({ v: 1, at: '14:30', now_h: 14.5, reserve: 55, hc: [[60, 420], [840, 960]],
+		days: [{ sun: Array(24).fill(0.5), cons: Array(24).fill(0.4), soc: Array(25).fill(60), edf_hc: 1.9, edf_hp: 0.5, lost: 0, full_at: 15, grey_from: null, known: true, text: 'Aujourd’hui : test' },
+			{ sun: Array(24).fill(0.1), cons: Array(24).fill(0.5), soc: Array(25).fill(45), edf_hc: 5, edf_hp: 11, lost: 0, full_at: null, grey_from: 6, known: true, text: 'Demain : test' }],
+		real: { sun: [0, 0.1], cons: [0.4, 0.5], soc: [60, 59] }, line1: 'Batterie pleine vers 15 h · EDF prévu 2,4 kWh (1,9 en HC)', line2: 'Demain gris : période grise dès 6 h' })
+	let w = run(code, Object.assign({}, base, { plan_val: planOk, flows_val: '[]' }), [])
+	check(version + ' W1 résumé affiché', w['s1-u1'].textContent.indexOf('Batterie pleine vers 15 h') === 0 && w['s2-u1'].textContent === 'Demain gris : période grise dès 6 h')
+	check(version + ' W2 replié par défaut', w['day-u1'].style.display === 'none' && w['tog-u1'].textContent === 'Voir la journée')
+	w['tog-u1'].onclick()
+	check(version + ' W3 ouvert : courbe et texte du jour', w['day-u1'].style.display !== 'none' && w['chart-u1'].innerHTML.indexOf('<polyline') !== -1 && w['dtxt-u1'].textContent === 'Aujourd’hui : test')
+	w['dm-u1'].onclick()
+	check(version + ' W3b demain : texte de demain, pas de trait « maintenant »', w['dtxt-u1'].textContent === 'Demain : test' && w['chart-u1'].innerHTML.indexOf('14:30') === -1)
+	w = run(code, Object.assign({}, base, { plan_val: '{cassé', flows_val: 'x' }), [])
+	check(version + ' W4 plan et flux illisibles : résumé masqué, aucun équipement', w['sum-u1'].style.display === 'none' && w['act-u1'].innerHTML === '')
+	const fl = (n) => JSON.stringify(Array.from({ length: n }, (_, i) => ({ n: 'Équip ' + i, w: 1000 - i, s: ['soleil', 'batterie', 'edf'][i % 3] })))
+	w = run(code, Object.assign({}, base, { plan_val: planOk, flows_val: fl(2) }), [])
+	check(version + ' W5 deux équipements : deux cases, flux orange et vert', (w['act-u1'].innerHTML.match(/<rect /g) || []).length === 2 && w['act-u1'].innerHTML.indexOf('#3ecf63') !== -1)
+	w = run(code, Object.assign({}, base, { plan_val: planOk, flows_val: fl(5) }), [])
+	check(version + ' W6 cinq équipements : trois cases et +2', (w['act-u1'].innerHTML.match(/<rect /g) || []).length === 3 && w['act-u1'].innerHTML.indexOf('+2') !== -1)
+	w = run(code, Object.assign({}, base, { plan_val: planOk, flows_val: JSON.stringify([{ n: '<b>x</b>', w: 500, s: 'soleil' }]) }), [])
+	check(version + ' W7 nom échappé', w['act-u1'].innerHTML.indexOf('<b>') === -1 && w['act-u1'].innerHTML.indexOf('&lt;b&gt;') !== -1)
 }
 check('dashboard et mobile identiques', scriptOf('dashboard').replace(/\s+/g, ' ') === scriptOf('mobile').replace(/\s+/g, ' '))
 
