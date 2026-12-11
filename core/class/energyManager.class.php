@@ -1013,6 +1013,7 @@ class energyManager extends eqLogic {
 		}
 		$hourlyHouse = energyManagerHabits::hourlyKwh(self::historySeries($house->getId(), $from - 86400, $todayStart), $from, $todayStart);
 		$others = array();
+		$detail = array();
 		$partial = false;
 		foreach (eqLogic::byType('energyManager') as $eq) {
 			$type = $eq->getConfiguration('eqType', 'simple');
@@ -1042,7 +1043,10 @@ class energyManager extends eqLogic {
 				$partial = true; // historique plus court que la période apprise (commande historisée depuis peu)
 			}
 			$others[] = energyManagerHabits::hourlyKwh($series, $from, $todayStart);
+			$detail[] = '« ' . $eq->getName() . ' » ' . self::avgPerDay(end($others), $weeks) . ' kWh/j (' . $cmd->getHumanName() . ')';
 		}
+		log::add('energyManager', 'info', 'Habitudes : maison ' . self::avgPerDay($hourlyHouse, $weeks) . ' kWh/j (' . $house->getHumanName() . ') ; à retirer : '
+			. (count($detail) ? implode(' ; ', $detail) : 'aucun équipement'));
 		$g = energyManagerHabits::grid(energyManagerHabits::subtract($hourlyHouse, $others), $weeks, $todayStart);
 		if ($g['grid'] === null) {
 			$save(null, $today . '|' . $g['days'] . '|none');
@@ -1052,6 +1056,12 @@ class energyManager extends eqLogic {
 		$state = ($partial || !$g['complete']) ? 'partial' : 'complete';
 		$save(energyManagerHabits::toText($g['grid']), $today . '|' . $g['days'] . '|' . $state);
 		log::add('energyManager', 'info', 'Habitudes apprises sur ' . $g['days'] . ' jours (' . ($state === 'complete' ? 'complètes' : 'partielles') . ').');
+	}
+
+	/** Énergie moyenne par jour (kWh, 1 décimale) d'une série horaire ; sert au journal d'apprentissage. */
+	private static function avgPerDay(array $_hourly, $_weeks) {
+		$days = max(1, count($_hourly) / 24);
+		return str_replace('.', ',', sprintf('%.1f', array_sum($_hourly) / $days));
 	}
 
 	/** État des habitudes : complete, partial ou none, et nombre de jours. */

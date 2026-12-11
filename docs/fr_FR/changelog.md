@@ -4,6 +4,8 @@
 
 - **Correctif : la prévision Solcast était ignorée dès qu'elle avait plus de 6 h**, ce qui donnait « soleil inconnu » et « demain : prévision inconnue » en fin de journée (Solcast limite ses appels et n'est rafraîchi que quelques fois par jour). Elle reste désormais valable toute la journée où elle a été récupérée ; la veille, elle est ignorée.
 - Textes du plan : l'unité manquante est ajoutée (« la maison en consomme 0,6 kWh d'habitude »).
+- **Journal des habitudes** : à chaque apprentissage, une ligne détaille les kWh par jour de la commande Maison et de chaque équipement retiré (« Habitudes : maison 14,8 kWh/j … ; à retirer : … »), pour repérer une source qui viderait la maison. Les habitudes sont réapprises après la mise à jour.
+- La liste « Unité de l'ordre et du retour de charge » était affichée vide tant que la clé n'existait pas (le plugin utilisait déjà les ampères) : elle est enregistrée à l'installation.
 
 ## 0.18.0
 
