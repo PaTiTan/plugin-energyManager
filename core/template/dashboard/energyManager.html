@@ -48,14 +48,49 @@
 		.emw-#uid# .dayhd .btn.active { background:#4ec9b0; color:#0b1620; border-color:#4ec9b0 }
 		.emw-#uid# .leg { display:flex; flex-wrap:wrap; gap:12px; font-size:11px; color:#8fb0c4 }
 		.emw-#uid# .dtxt { font-size:12px; color:#e8f3fa; line-height:1.35; margin-top:4px }
+		/* v0.18 : bouton Messages, volets par-dessus le schéma, schéma ajusté au cadre */
+		.emw-#uid# .master { display:flex; align-items:center; gap:4px }
+		.emw-#uid# .emsg { margin-left:auto; border-radius:12px; padding:1px 10px }
+		.emw-#uid# .emsg.new { border-color:#f5a623 }
+		.emw-#uid# .emsg.active { background:#4ec9b0; color:#0b1620; border-color:#4ec9b0 }
+		.emw-#uid# .msgn { display:inline-block; min-width:16px; padding:0 4px; margin-left:4px; border-radius:8px; background:#f5a623; color:#0b1620; font-size:10px; font-weight:bold; line-height:16px; text-align:center }
+		.emw-#uid# .sch { position:relative }
+		.emw-#uid# .sch.fit > svg.schema { position:absolute; top:0; left:0; width:100%; height:100% }
+		.emw-#uid# .ovl { position:absolute; z-index:3; background:#101b25; border:1px solid #3b556b; border-radius:8px; box-sizing:border-box; display:flex; flex-direction:column; overflow:hidden }
+		.emw-#uid# .ovl.dayo { top:0; left:0; right:0; bottom:0; padding:6px 10px; gap:4px; overflow-y:auto }
+		.emw-#uid# .ovl.dayo .dayhd { margin-top:0 }
+		.emw-#uid# .ovl.msgs { top:0; right:0; bottom:0; width:500px; max-width:100%; border-color:#4ec9b0; box-shadow:-8px 0 24px rgba(0,0,0,0.5) }
+		.emw-#uid# .chw { position:relative; flex:1 1 0; min-height:140px }
+		.emw-#uid# .chw svg { position:absolute; top:0; left:0; width:100%; height:100% }
+		.emw-#uid# .dlgh { display:flex; align-items:center; gap:6px; padding:6px 8px; border-bottom:1px solid #3b556b; font-size:13px; color:#e8f3fa }
+		.emw-#uid# .dlgh .dlgt { flex:1 1 auto }
+		.emw-#uid# .dlist { flex:1 1 0; min-height:0; overflow-y:auto; padding:4px }
+		.emw-#uid# .dm { padding:6px 8px; border-radius:6px; text-align:left }
+		.emw-#uid# .dm.ask { background:#1b2a38 }
+		.emw-#uid# .dh { display:flex; align-items:baseline; gap:8px }
+		.emw-#uid# .dk { font-size:10px; font-weight:bold; letter-spacing:0.05em; min-width:84px }
+		.emw-#uid# .dtm { font-size:11px; color:#8fb0c4 }
+		.emw-#uid# .dn { width:7px; height:7px; border-radius:50%; background:#f5a623; display:inline-block }
+		.emw-#uid# .dx { font-size:12px; line-height:1.4; color:#e8f3fa; margin-top:2px }
+		.emw-#uid# .dx.old { color:#8fb0c4 }
+		.emw-#uid# .dq { display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin-top:4px }
+		.emw-#uid# .dq .btn { padding:1px 14px; font-weight:bold }
+		.emw-#uid# .dq .dyes { background:#3ecf63; border-color:#3ecf63; color:#0b1620 }
+		.emw-#uid# .dq .dno { background:transparent; border-color:#8fb0c4; color:#e8f3fa }
+		.emw-#uid# .du { font-size:11px; color:#8fb0c4 }
+		.emw-#uid# .de { font-size:11px; color:#8fb0c4; font-style:italic; margin-top:2px }
+		.emw-#uid# .da { font-size:11px; color:#3ecf63; margin-top:2px }
+		.emw-#uid# .dempty { font-size:12px; color:#8fb0c4; padding:8px }
 	</style>
 	<center class="widget-name">
 		<a href="#eqLink#" class="reportModeHidden">#name_display# <span class="object_name">#object_name#</span></a>
 		<span class="sim" id="sim-#uid#">SIMULATION</span>
 	</center>
-	<div class="emw-#uid#">
-		<div class="master"><span class="led r" id="led-#uid#" title="Pilotage par energyManager : cliquer pour activer / désactiver"></span> <span id="ledtxt-#uid#"></span></div>
-		<svg viewBox="0 0 560 250" xmlns="http://www.w3.org/2000/svg">
+	<div class="emw-#uid#" id="emw-#uid#">
+		<div class="master"><span class="led r" id="led-#uid#" title="Pilotage par energyManager : cliquer pour activer / désactiver"></span> <span id="ledtxt-#uid#"></span>
+			<a class="btn btn-xs btn-default emsg" id="msg-#uid#" title="Messages du plugin"><i class="far fa-comment"></i> Messages<span class="msgn" id="msgn-#uid#" style="display:none"></span></a></div>
+		<div class="sch" id="sch-#uid#">
+		<svg class="schema" viewBox="0 0 560 250" xmlns="http://www.w3.org/2000/svg">
 			<!-- fils -->
 			<path class="wire" d="M120 45 H280 V105"/>
 			<path class="wire" d="M120 125 H210"/>
@@ -76,17 +111,23 @@
 			<g class="node bat" transform="translate(10,175)"><rect width="200" height="60"/><title id="chgt-#uid#"></title><text class="lbl" x="80" y="18">🔋 BATTERIE</text><text class="val" id="bat-#uid#" x="80" y="45">-- % · -- W</text><text class="chga" id="chga-#uid#" x="160" y="56"></text><g class="cl" id="chg-high-#uid#"><rect x="164" y="5" width="30" height="15"/><text x="179" y="16">fond</text></g><g class="cl" id="chg-medium-#uid#"><rect x="164" y="23" width="30" height="15"/><text x="179" y="34">moy.</text></g><g class="cl" id="chg-low-#uid#"><rect x="164" y="41" width="30" height="15"/><text x="179" y="52">faible</text></g></g>
 			<g class="node" transform="translate(300,175)"><rect width="250" height="60"/><text class="lbl" x="125" y="16">LIMITES</text><text id="lim-#uid#" x="125" y="34" style="font-size:12px">Hoymiles -- · charge --</text><text id="lim2-#uid#" x="125" y="51" style="font-size:12px">onduleur --</text></g>
 		</svg>
+		<!-- journée et messages : par-dessus le schéma, un seul à la fois -->
+		<div class="ovl dayo" id="day-#uid#" style="display:none">
+			<div class="dayhd"><span class="dayt">Journée prévue</span><a class="btn btn-xs btn-default" id="dt-#uid#">Aujourd'hui</a><a class="btn btn-xs btn-default" id="dm-#uid#">Demain</a> <a class="btn btn-xs btn-default" id="dayx-#uid#">Fermer</a></div>
+			<div class="chw"><svg id="chart-#uid#" viewBox="0 0 600 192" role="img" aria-label="Soleil, maison et batterie, prévus et réels, heure par heure"></svg></div>
+			<div class="leg"><span style="color:#f5a623">Soleil (bande pâle : si plus de nuages)</span><span style="color:#4ec9b0">Maison (hors équipements pilotés)</span><span style="color:#3ecf63">Batterie</span><span>— réel · - - prévu</span></div>
+			<div class="dtxt" id="dtxt-#uid#"></div>
+		</div>
+		<div class="ovl msgs" id="dlg-#uid#" style="display:none">
+			<div class="dlgh"><span class="dlgt">Messages du plugin</span><a class="btn btn-xs btn-default" id="dread-#uid#">Tout lu</a><a class="btn btn-xs btn-default" id="dclose-#uid#">Fermer</a></div>
+			<div class="dlist" id="dlist-#uid#"></div>
+		</div>
+		</div>
 		<div class="sum" id="sum-#uid#" style="display:none">
 			<div class="sumrow">
 				<svg id="sumsvg-#uid#" viewBox="0 0 120 30" aria-hidden="true"></svg>
 				<div class="sumtxt"><div id="s1-#uid#"></div><div class="s2" id="s2-#uid#"></div></div>
 				<a class="btn btn-xs btn-default" id="tog-#uid#">Voir la journée</a>
-			</div>
-			<div id="day-#uid#" style="display:none">
-				<div class="dayhd"><span class="dayt">Journée prévue</span><a class="btn btn-xs btn-default" id="dt-#uid#">Aujourd'hui</a><a class="btn btn-xs btn-default" id="dm-#uid#">Demain</a></div>
-				<svg id="chart-#uid#" viewBox="0 0 600 192" role="img" aria-label="Soleil, maison et batterie, prévus et réels, heure par heure"></svg>
-				<div class="leg"><span style="color:#f5a623">Soleil (bande pâle : si plus de nuages)</span><span style="color:#4ec9b0">Maison (hors équipements pilotés)</span><span style="color:#3ecf63">Batterie</span><span>— réel · - - prévu</span></div>
-				<div class="dtxt" id="dtxt-#uid#"></div>
 			</div>
 		</div>
 		<div class="dec" id="plim-#uid#" style="display:none" title="Ce que le plugin ferait des limites s'il pilotait"></div>
@@ -117,7 +158,7 @@
 			var V = { pv: '#pv_val#', grid: '#grid_val#', batt: '#batt_val#', soc: '#soc_val#', house: '#house_val#', inj: '#injection_val#',
 				hoy: '#hoy_limit_val#', chg: '#charge_limit_val#', inv: '#inv_limit_val#', dec: '#decision_val#', sim: '#sim_info_val#', prio: '#tesla_priority_info_val#', tgt: '#batt_target_info_val#', act: '#active_info_val#', thr: '#threshold_info_val#', rsv: '#reserve_info_val#', rauto: '#reserve_auto_info_val#', rtxt: '#reserve_text_val#', plim: '#preview_limits_val#',
 				chl: '#charge_level_val#', che: '#charge_level_eff_val#', chw: '#charge_level_why_val#', season: '#season_val#',
-				plan: '#plan_val#', flows: '#flows_val#' }
+				plan: '#plan_val#', flows: '#flows_val#', dlg: '#dialog_val#' }
 			var consumers = #consumers#
 			var el = function (id) { return document.getElementById(id + '-' + uid) }
 			var num = function (v) { var n = parseFloat(v); return isNaN(n) ? 0 : n }
@@ -183,7 +224,8 @@
 			var parseJ = function (t) { try { var o = JSON.parse(String(t)); return (o && typeof o === 'object') ? o : null } catch (e) { return null } }
 			var SRC = { soleil: ['#f5a623', 'soleil'], batterie: ['#3ecf63', 'prêt batterie'], edf: ['#4a90d9', 'EDF'] }
 			var nf = function (v, d) { return Number(v).toFixed(d) }
-			var dayIdx = 0, openDay = false, lastSum = null, lastChart = null, lastAct = null
+			// volet ouvert par-dessus le schéma : null, 'day' (journée) ou 'msgs' (messages) ; un seul à la fois
+			var dayIdx = 0, panel = null, lastSum = null, lastChart = null, lastAct = null
 			// lignes brisées : un segment par suite de points connus
 			function lines(pts, color, dash, width) {
 				var out = '', cur = []
@@ -210,11 +252,13 @@
 			}
 			function drawSummary(plan) {
 				var sum = el('sum')
-				if (!plan || !Array.isArray(plan.days) || plan.days.length < 2) { sum.style.display = 'none'; return }
+				if (!plan || !Array.isArray(plan.days) || plan.days.length < 2) { sum.style.display = 'none'; el('day').style.display = 'none'; return }
 				sum.style.display = ''
 				el('s1').textContent = String(plan.line1 || '')
 				el('s2').textContent = String(plan.line2 || '')
-				el('tog').textContent = openDay ? 'Replier' : 'Voir la journée'
+				var openDay = (panel === 'day')
+				el('tog').textContent = openDay ? 'Fermer la journée' : 'Voir la journée'
+				el('tog').className = 'btn btn-xs btn-default' + (openDay ? ' active' : '')
 				el('day').style.display = openDay ? '' : 'none'
 				var d0 = plan.days[0], real = plan.real || {}, nowH = num(plan.now_h), sx = function (h) { return h * 5 }, sy = function (p) { return 28 - num(p) / 100 * 26 }
 				var rs = (real.soc || []).map(function (v, h) { return v === null ? null : [sx(h), sy(v)] }).concat([[sx(nowH), sy(plan.soc_now)]])
@@ -236,7 +280,7 @@
 				})
 				h += '<line x1="36" y1="96" x2="576" y2="96" stroke="#3b556b"/><line x1="36" y1="172" x2="576" y2="172" stroke="#3b556b"/>'
 				h += '<line x1="36" x2="576" y1="' + nf(SY(plan.reserve), 1) + '" y2="' + nf(SY(plan.reserve), 1) + '" stroke="#3ecf63" stroke-dasharray="1 3"/>'
-					+ '<text x="574" y="' + nf(SY(plan.reserve) - 3, 1) + '" style="font-size:9px;fill:#3ecf63" text-anchor="end">réserve de nuit</text>'
+					+ '<text x="40" y="' + nf(SY(plan.reserve) + 10, 1) + '" style="font-size:9px;fill:#3ecf63">réserve de nuit</text>'
 				if (today) {
 					var rsun = hourly(real.sun, PY).filter(function (p) { return p !== null })
 					if (rsun.length > 1) { h += '<polygon points="' + nf(rsun[0][0], 1) + ',96 ' + rsun.map(function (p) { return nf(p[0], 1) + ',' + nf(p[1], 1) }).join(' ') + ' ' + nf(rsun[rsun.length - 1][0], 1) + ',96" fill="#f5a623" fill-opacity="0.22"/>' }
@@ -270,10 +314,81 @@
 				el('dt').className = 'btn btn-xs btn-default' + (today ? ' active' : '')
 				el('dm').className = 'btn btn-xs btn-default' + (today ? '' : ' active')
 			}
+			// ---- v0.18 : fenêtre de dialogue ----
+			var DK = { plan: ['PLAN DU JOUR', '#4ec9b0'], expl: ['EXPLICATION', '#8fb0c4'], imprevu: ['IMPRÉVU', '#f5a623'], bilan: ['BILAN', '#4a90d9'], question: ['QUESTION', '#e8f3fa'] }
+			// lu (fenêtre ouverte) et réponses : affichés tout de suite, le démon les enregistre au cycle suivant
+			var readAt = 0, answered = {}, lastDlg = null
+			var p2 = function (x) { return (x < 10 ? '0' : '') + x }
+			function tlabel(t) {
+				var d = new Date(t * 1000), n = new Date(), y = new Date(n.getFullYear(), n.getMonth(), n.getDate() - 1), hm = p2(d.getHours()) + ':' + p2(d.getMinutes())
+				if (d.toDateString() === n.toDateString()) { return hm }
+				if (d.toDateString() === y.toDateString()) { return 'hier ' + hm }
+				return p2(d.getDate()) + '/' + p2(d.getMonth() + 1) + ' ' + hm
+			}
+			function dlgMsgs() { var o = parseJ(V.dlg); return (o && Array.isArray(o.msgs)) ? o.msgs : [] }
+			function qState(m, now) {
+				if (!m.q || typeof m.q !== 'object') { return '' }
+				var a = m.q.a || answered[m.id] || null
+				if (a) { return String(a) }
+				return (num(m.q.until) < now) ? 'exp' : 'wait'
+			}
+			function unreadOf(msgs, now) {
+				var n = 0
+				msgs.forEach(function (m) { if ((num(m.r) === 0 && num(m.t) > readAt) || qState(m, now) === 'wait') { n++ } })
+				return n
+			}
+			function drawDialog() {
+				var msgs = dlgMsgs(), now = Date.now() / 1000, h = ''
+				msgs.forEach(function (m) {
+					var qs = qState(m, now), unread = (num(m.r) === 0 && num(m.t) > readAt) || qs === 'wait', k = DK[m.k] || DK.expl
+					h += '<div class="dm' + (qs === 'wait' ? ' ask' : '') + '"><div class="dh"><span class="dk" style="color:' + k[1] + '">' + k[0] + '</span><span class="dtm">' + esc(tlabel(num(m.t))) + '</span>'
+						+ (unread ? '<span class="dn" title="non lu"></span>' : '') + '</div><div class="dx' + (qs === 'exp' ? ' old' : '') + '">' + esc(m.x || '') + '</div>'
+					if (qs === 'wait') {
+						h += '<div class="dq"><a class="btn btn-xs dyes" data-q="' + num(m.id) + '" data-a="OUI">OUI</a><a class="btn btn-xs dno" data-q="' + num(m.id) + '" data-a="NON">NON</a>'
+							+ '<span class="du">Réponse avant ' + esc(tlabel(num(m.q.until)).replace(/^hier /, '')) + ' ; sinon ' + esc(m.q.def || 'je garde ma règle') + '.</span></div>'
+					} else if (qs === 'OUI' || qs === 'NON') {
+						h += '<div class="da">Ta réponse : ' + qs + '</div>'
+					} else if (qs === 'exp') {
+						h += '<div class="de">Sans réponse, j’ai gardé ma règle.</div>'
+					}
+					h += '</div>'
+				})
+				if (msgs.length === 0) { h = '<div class="dempty">Pas encore de message : le plan du jour arrive avec le soleil.</div>' }
+				if (h !== lastDlg) { el('dlist').innerHTML = h; lastDlg = h }
+				var n = unreadOf(msgs, now), b = el('msgn')
+				b.textContent = (n > 0) ? String(n) : ''
+				b.style.display = (n > 0) ? '' : 'none'
+				el('msg').className = 'btn btn-xs btn-default emsg' + ((panel === 'msgs') ? ' active' : (n > 0 ? ' new' : ''))
+				el('dlg').style.display = (panel === 'msgs') ? '' : 'none'
+			}
+			function markRead() {
+				var msgs = dlgMsgs(), now = Date.now() / 1000, had = msgs.some(function (m) { return num(m.r) === 0 && num(m.t) > readAt })
+				readAt = now
+				if (had) { jeedom.cmd.execute({ id: '#dialog_read_id#' }) }
+			}
+			// cadre du widget fixé (redimensionné dans Jeedom) : le schéma prend la hauteur laissée par le reste, rien ne dépasse ;
+			// cadre libre (mobile) : le schéma garde sa largeur, un volet ouvert lui donne au moins 320 px
+			function fit() {
+				var e = el('emw'), s = el('sch'), root = e ? e.parentNode : null
+				if (!s || !s.style) { return }
+				var fixed = !!(root && root.style && /px$/.test(String(root.style.height || '')) && typeof root.getBoundingClientRect === 'function' && typeof e.getBoundingClientRect === 'function')
+				if (!fixed) {
+					s.style.height = ''
+					s.style.minHeight = panel ? '320px' : ''
+					s.className = 'sch'
+					return
+				}
+				var top = e.getBoundingClientRect().top - root.getBoundingClientRect().top
+				var others = num(e.offsetHeight) - num(s.offsetHeight)
+				s.style.height = Math.max(140, Math.floor(num(root.clientHeight) - top - others - 4)) + 'px'
+				s.style.minHeight = ''
+				s.className = 'sch fit'
+			}
 			function render() {
 				if (!alive()) { return }
 				drawActive()
 				drawSummary(parseJ(V.plan))
+				drawDialog()
 				el('pv').textContent = fmt(V.pv)
 				el('gridl').textContent = num(V.grid) < 0 ? '⚡ INJECTION EDF' : '⚡ SOUTIRAGE EDF'
 				el('grid').textContent = fmt(Math.abs(num(V.grid)))
@@ -323,6 +438,7 @@
 						+ esc(c.name) + (isClim ? climBox(c, i) : '<b>' + Math.round(c.power) + ' W</b>' + esc(c.status)) + previewBox(c, real) + '</div>'
 				})
 				if (html !== lastHtml) { document.getElementById('cons-' + uid).innerHTML = html; lastHtml = html }
+				fit()
 			}
 			function bind(cmdId, key) {
 				hook(cmdId, function (o) { V[key] = val(o); schedule() })
@@ -333,7 +449,7 @@
 			bind('#preview_limits_id#', 'plim')
 			bind('#charge_level_id#', 'chl'); bind('#charge_level_eff_id#', 'che'); bind('#charge_level_why_id#', 'chw')
 			bind('#season_id#', 'season')
-			bind('#plan_id#', 'plan'); bind('#flows_id#', 'flows')
+			bind('#plan_id#', 'plan'); bind('#flows_id#', 'flows'); bind('#dialog_id#', 'dlg')
 			consumers.forEach(function (c, i) {
 				hook(c.power_id, function (o) { consumers[i].power = num(val(o)); schedule() })
 				hook(c.piloted_id, function (o) { consumers[i].piloted = (String(val(o)) !== '0') ? 1 : 0; schedule() })
@@ -355,7 +471,27 @@
 			el('rsv').oninput = function () { V.rsv = this.value; el('rsvv').textContent = Math.round(num(this.value)) + ' %' }
 			el('thr').onchange = function () { V.thr = this.value; jeedom.cmd.execute({ id: '#threshold_set_id#', value: { slider: this.value } }); this.blur(); render() }
 			el('rsv').onchange = function () { V.rsv = this.value; jeedom.cmd.execute({ id: '#reserve_set_id#', value: { slider: this.value } }); this.blur(); render() }
-			el('tog').onclick = function () { openDay = !openDay; lastChart = null; render() }
+			el('tog').onclick = function () { panel = (panel === 'day') ? null : 'day'; lastChart = null; render() }
+			el('dayx').onclick = function () { panel = null; render() }
+			el('msg').onclick = function () {
+				panel = (panel === 'msgs') ? null : 'msgs'
+				if (panel === 'msgs') { markRead() }
+				render()
+			}
+			el('dread').onclick = function () { markRead(); render() }
+			el('dclose').onclick = function () { panel = null; render() }
+			el('dlist').onclick = function (ev) {
+				var t = ev.target
+				if (!t || !t.getAttribute || t.getAttribute('data-q') === null) { return }
+				var id = parseInt(t.getAttribute('data-q'), 10), a = (t.getAttribute('data-a') === 'NON') ? 'NON' : 'OUI'
+				answered[id] = a
+				jeedom.cmd.execute({ id: '#dialog_reply_id#', value: { title: 'energyManager', message: id + ';' + a } })
+				render()
+			}
+			// redimensionnement du widget dans Jeedom : le schéma suit
+			if (typeof ResizeObserver === 'function') {
+				try { var ro = new ResizeObserver(function () { if (alive()) { fit() } else { ro.disconnect() } }); ro.observe(el('emw').parentNode) } catch (e) {}
+			}
 			el('dt').onclick = function () { dayIdx = 0; lastChart = null; render() }
 			el('dm').onclick = function () { dayIdx = 1; lastChart = null; render() }
 			el('led').onclick = function () { jeedom.cmd.execute({ id: (String(V.act) !== '0') ? '#active_off_id#' : '#active_on_id#' }) }
