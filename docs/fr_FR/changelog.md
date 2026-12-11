@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.18.0
+
+Troisième étape de la « mini IA » : le plugin te parle dans le widget, et te prévient quand la journée ne se passe pas comme prévu.
+
+- **Fenêtre de dialogue** : bouton **Messages** à droite de « Pilotage actif », avec une pastille orange (messages non lus, questions en attente). Il ouvre un volet par-dessus le schéma : chaque message a son type, son heure et son texte, le plus récent en haut. Ouvrir le volet marque les messages comme lus ; **Tout lu** et **Fermer** dans l'en-tête.
+- **Ce que le plugin écrit** : le **plan du jour** (au premier soleil, au plus tard 9 h) ; le **bilan du soir** à 20 h (kWh achetés à EDF, dont en heures creuses, kWh renvoyés au réseau, et ce qui est prévu demain) ; une **explication** quand une décision notable change (charge de la batterie montée ou redescendue, période grise, chauffe EDF du ballon onduleur à 0 W, prêt de la batterie, coupure pour décharge), une au plus par sujet et par heure. En simulation, les explications commencent par « Simulation : ».
+- **Imprévus** : consommation de la maison (hors équipements pilotés) au-dessus de l'habitude de plus de 1 kWh et de 50 % sur les 2 dernières heures ; soleil très en dessous de la prévision (moins de 60 % depuis le matin) au point que la réserve de nuit ou la chauffe du ballon au soleil ne tiennent plus. Message dans la fenêtre et message **Discord** court : « energyManager a besoin de toi : … Viens voir la fenêtre du widget. » Au plus un par sujet et par jour, trois par jour, rien entre 22 h et 7 h (le message attend). Pas de Discord en simulation. Les alertes techniques ne changent pas.
+- **Questions OUI / NON** : la commande **Répondre** et les boutons sont prêts ; les premières questions arrivent avec la 0.19.
+- **Widget qui tient dans son cadre** : quand la taille du widget est fixée dans Jeedom, le schéma se réduit à la hauteur laissée par le reste ; **Voir la journée** s'ouvre désormais par-dessus le schéma (avec **Fermer**) au lieu de pousser le bas du widget. Sans taille fixée (mobile), le schéma garde sa largeur.
+- **Configuration** : section « Fenêtre de dialogue et imprévus » (heure du bilan, seuils des imprévus, silence Discord).
+- **Nouvelles commandes** du Gestionnaire : Dialogue (info), Répondre (`numéro;OUI` ou `numéro;NON`), Dialogue lu.
+- Tests : `tests/dialog_test.php`, compléments dans `tests/widget_check.js`.
+
 ## 0.17.0
 
 Deuxième étape de la « mini IA » : le plugin apprend tes habitudes et prévoit ta journée et celle du lendemain.
