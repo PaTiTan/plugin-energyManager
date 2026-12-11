@@ -48,5 +48,12 @@ check('P9b demain gris, habitudes partielles', $s['line2'] === 'Demain gris : p�
 $s = energyManagerPlan::summary(energyManagerPlan::build($in(array('tomorrow' => array('sun' => null, 'cons' => $cons)))), array('weekday_today' => 4, 'weekday_tomorrow' => 5, 'habits' => 'none'));
 check('P9c demain inconnu, pas d\'habitudes', $s['line2'] === 'Demain : prévision inconnue' && strpos($s['today'], 'talon') !== false);
 
+// P10. Soleil normal et scénario « plus de nuages » dans les textes (affichage)
+$s = energyManagerPlan::summary(energyManagerPlan::build($in(array())), array('weekday_today' => 4, 'weekday_tomorrow' => 5, 'habits' => 'complete', 'sun_n' => array(32.5, 30)));
+check('P10 texte : soleil normal puis scénario prudent', strpos($s['today'], '32,5 kWh de soleil prévus (20 si plus de nuages)') !== false);
+check('P10b demain : soleil normal dans la ligne 2', strpos($s['line2'], 'Demain : 30 kWh de soleil') === 0);
+$s = energyManagerPlan::summary(energyManagerPlan::build($in(array())), array('weekday_today' => 4, 'weekday_tomorrow' => 5, 'habits' => 'complete'));
+check('P10c sans soleil normal : texte inchangé', strpos($s['today'], '20 kWh de soleil prévus, la maison') !== false);
+
 echo PHP_EOL . ($fail === 0 ? 'Tous les tests passent.' : $fail . ' test(s) en échec.') . PHP_EOL;
 exit($fail === 0 ? 0 : 1);

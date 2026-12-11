@@ -1163,7 +1163,14 @@ class energyManager extends eqLogic {
 			'ecs' => $ecs, 'grey' => isset($mem['grey']) && (int) $mem['grey'] === 1,
 			'grey_morning' => 360, 'grey_margin' => 5, 'evening' => (int) $cfg['evening'],
 		));
-		$sm = energyManagerPlan::summary($plan, array('weekday_today' => $wd, 'weekday_tomorrow' => ($wd + 1) % 7, 'habits' => self::habitsState()['state']));
+		// affichage : prévision normale (le plan, lui, suit le scénario prudent « plus de nuages »)
+		$sunTodayN = self::sunHourly(array('hourly' => $_state['forecast_hourly'], 'kwh' => null, 'low_kwh' => null), 1.0);
+		$sunTomorrowN = self::sunHourly(isset($_state['forecast_tomorrow']) && is_array($_state['forecast_tomorrow'])
+			? array('hourly' => $_state['forecast_tomorrow']['hourly'], 'kwh' => null, 'low_kwh' => null) : null, 1.0);
+		$plan['days'][0]['sun_n'] = $sunTodayN;
+		$plan['days'][1]['sun_n'] = $sunTomorrowN;
+		$sm = energyManagerPlan::summary($plan, array('weekday_today' => $wd, 'weekday_tomorrow' => ($wd + 1) % 7, 'habits' => self::habitsState()['state'],
+			'sun_n' => array($sunTodayN === null ? null : array_sum($sunTodayN), $sunTomorrowN === null ? null : array_sum($sunTomorrowN))));
 		$plan['days'][0]['text'] = $sm['today'];
 		$plan['days'][1]['text'] = $sm['tomorrow'];
 		// journée réelle : moyennes horaires (kW = kWh de l'heure) et SOC au début de chaque heure

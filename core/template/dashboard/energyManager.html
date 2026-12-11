@@ -85,7 +85,7 @@
 			<div id="day-#uid#" style="display:none">
 				<div class="dayhd"><span class="dayt">Journée prévue</span><a class="btn btn-xs btn-default" id="dt-#uid#">Aujourd'hui</a><a class="btn btn-xs btn-default" id="dm-#uid#">Demain</a></div>
 				<svg id="chart-#uid#" viewBox="0 0 600 192" role="img" aria-label="Soleil, maison et batterie, prévus et réels, heure par heure"></svg>
-				<div class="leg"><span style="color:#f5a623">Soleil</span><span style="color:#4ec9b0">Maison (hors équipements pilotés)</span><span style="color:#3ecf63">Batterie</span><span>— réel · - - prévu</span></div>
+				<div class="leg"><span style="color:#f5a623">Soleil (bande pâle : si plus de nuages)</span><span style="color:#4ec9b0">Maison (hors équipements pilotés)</span><span style="color:#3ecf63">Batterie</span><span>— réel · - - prévu</span></div>
 				<div class="dtxt" id="dtxt-#uid#"></div>
 			</div>
 		</div>
@@ -241,7 +241,17 @@
 					var rsun = hourly(real.sun, PY).filter(function (p) { return p !== null })
 					if (rsun.length > 1) { h += '<polygon points="' + nf(rsun[0][0], 1) + ',96 ' + rsun.map(function (p) { return nf(p[0], 1) + ',' + nf(p[1], 1) }).join(' ') + ' ' + nf(rsun[rsun.length - 1][0], 1) + ',96" fill="#f5a623" fill-opacity="0.22"/>' }
 				}
-				h += lines(hourly(d.sun, PY), '#f5a623', true, 1.5) + lines(hourly(d.cons, PY), '#4ec9b0', true, 1.5)
+				// soleil : prévision normale en pointillés, scénario prudent (celui des décisions) en bande pâle en dessous
+				if (Array.isArray(d.sun_n) && Array.isArray(d.sun)) {
+					var up = hourly(d.sun_n, PY), lo = hourly(d.sun, PY), band = []
+					up.forEach(function (p) { if (p !== null) { band.push(nf(p[0], 1) + ',' + nf(p[1], 1)) } })
+					lo.slice().reverse().forEach(function (p) { if (p !== null) { band.push(nf(p[0], 1) + ',' + nf(p[1], 1)) } })
+					if (band.length > 2) { h += '<polygon data-k="band" points="' + band.join(' ') + '" fill="#f5a623" fill-opacity="0.12" stroke="none"/>' }
+					h += lines(up, '#f5a623', true, 1.5)
+				} else {
+					h += lines(hourly(d.sun, PY), '#f5a623', true, 1.5)
+				}
+				h += lines(hourly(d.cons, PY), '#4ec9b0', true, 1.5)
 				var socF = []
 				if (today) {
 					h += lines(hourly(real.sun, PY), '#f5a623', false, 2) + lines(hourly(real.cons, PY), '#4ec9b0', false, 2)
