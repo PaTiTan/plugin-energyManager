@@ -21,8 +21,9 @@ function jsStr (v) {
 }
 
 // Exécute le script du widget dans un faux DOM et renvoie les éléments créés.
-function run (code, vals, consumers) {
-	const els = {}
+function run (code, vals, consumers, pre) {
+	const els = Object.assign({}, pre || {})
+	const calls = []
 	const el = (id) => {
 		if (!els[id]) {
 			els[id] = { id, textContent: '', innerHTML: '', className: '', value: '', disabled: false, style: {}, attrs: {},
@@ -37,8 +38,9 @@ function run (code, vals, consumers) {
 		return /_id$/.test(k) ? '0' : ''
 	})
 	const document = { getElementById: el, activeElement: null }
-	const jeedom = { cmd: { update: {}, addUpdateFunction () {}, execute () {} } }
+	const jeedom = { cmd: { update: {}, addUpdateFunction () {}, execute (o) { calls.push(o) } } }
 	new Function('document', 'jeedom', 'setTimeout', src)(document, jeedom, (fn) => fn())
+	Object.defineProperty(els, '__calls', { value: calls, enumerable: false })
 	return els
 }
 
@@ -116,6 +118,56 @@ for (const version of ['dashboard', 'mobile']) {
 	check(version + ' W8b sans prévision normale : pas de bande', w['chart-u1'].innerHTML.indexOf('data-k="band"') === -1)
 	w = run(code, Object.assign({}, base, { plan_val: planOk, flows_val: JSON.stringify([{ n: '<b>x</b>', w: 500, s: 'soleil' }]) }), [])
 	check(version + ' W7 nom échappé', w['act-u1'].innerHTML.indexOf('<b>') === -1 && w['act-u1'].innerHTML.indexOf('&lt;b&gt;') !== -1)
+
+	// v0.18 : fenêtre de dialogue (bouton Messages, volet par-dessus le schéma), journée par-dessus le schéma, schéma ajusté au cadre
+	const t0 = Math.floor(Date.now() / 1000)
+	const dlg = (msgs) => JSON.stringify({ v: 1, unread: 0, msgs: msgs })
+	const two = dlg([{ id: 2, t: t0 - 60, k: 'imprevu', x: 'La maison <b>consomme</b> plus', r: 0 }, { id: 1, t: t0 - 3600, k: 'plan', x: 'Aujourd’hui : plan', r: 0 }])
+	w = run(code, Object.assign({}, base, { plan_val: planOk, dialog_val: two }), [])
+	check(version + ' W9 pastille : nombre de non lus', w['msgn-u1'].textContent === '2' && w['msgn-u1'].style.display !== 'none')
+	w = run(code, Object.assign({}, base, { plan_val: planOk, dialog_val: dlg([{ id: 1, t: t0 - 60, k: 'plan', x: 'lu', r: 1 }]) }), [])
+	check(version + ' W9b aucun non lu : pastille masquée', w['msgn-u1'].style.display === 'none')
+	w = run(code, Object.assign({}, base, { plan_val: planOk, dialog_val: two, dialog_read_id: '77' }), [])
+	w['tog-u1'].onclick()
+	w['msg-u1'].onclick()
+	const readCalls = w.__calls.filter((c) => String(c.id) === '77')
+	check(version + ' W10 Messages : volet ouvert, journée fermée, « lu » envoyé', w['dlg-u1'].style.display !== 'none' && w['day-u1'].style.display === 'none' && readCalls.length === 1
+		&& w['msgn-u1'].style.display === 'none')
+	w['msg-u1'].onclick()
+	check(version + ' W10b second clic : volet fermé', w['dlg-u1'].style.display === 'none')
+	const list = w['dlist-u1'].innerHTML
+	check(version + ' W11 liste : type, texte échappé, plus récent en tête', list.indexOf('IMPRÉVU') !== -1 && list.indexOf('IMPRÉVU') < list.indexOf('PLAN DU JOUR')
+		&& list.indexOf('<b>consomme') === -1 && list.indexOf('&lt;b&gt;consomme') !== -1)
+	const qWait = dlg([{ id: 5, t: t0 - 60, k: 'question', x: 'Je garde la batterie ?', r: 0, q: { until: t0 + 3600, def: 'je fais comme d’habitude', a: null } }])
+	w = run(code, Object.assign({}, base, { plan_val: planOk, dialog_val: qWait, dialog_reply_id: '88' }), [])
+	const hq = w['dlist-u1'].innerHTML
+	check(version + ' W12 question : OUI / NON', hq.indexOf('data-a="OUI"') !== -1 && hq.indexOf('data-a="NON"') !== -1 && hq.indexOf('sinon je fais comme d’habitude') !== -1)
+	const yes = { getAttribute: (k) => ({ 'data-q': '5', 'data-a': 'OUI' })[k] === undefined ? null : ({ 'data-q': '5', 'data-a': 'OUI' })[k] }
+	w['dlist-u1'].onclick({ target: yes })
+	const rep = w.__calls.filter((c) => String(c.id) === '88')
+	check(version + ' W12b clic OUI : réponse envoyée et affichée', rep.length === 1 && rep[0].value.message === '5;OUI' && w['dlist-u1'].innerHTML.indexOf('Ta réponse : OUI') !== -1
+		&& w['dlist-u1'].innerHTML.indexOf('data-a="OUI"') === -1)
+	const qExp = dlg([{ id: 6, t: t0 - 7200, k: 'question', x: 'Ancienne question ?', r: 1, q: { until: t0 - 60, def: 'd', a: null } }])
+	w = run(code, Object.assign({}, base, { plan_val: planOk, dialog_val: qExp }), [])
+	check(version + ' W13 question expirée', w['dlist-u1'].innerHTML.indexOf('Sans réponse, j’ai gardé ma règle.') !== -1 && w['dlist-u1'].innerHTML.indexOf('data-a=') === -1
+		&& w['msgn-u1'].style.display === 'none')
+	w = run(code, Object.assign({}, base, { plan_val: planOk, dialog_val: two }), [])
+	w['msg-u1'].onclick()
+	w['tog-u1'].onclick()
+	check(version + ' W14 journée : messages fermés, « Fermer la journée »', w['dlg-u1'].style.display === 'none' && w['day-u1'].style.display !== 'none' && w['tog-u1'].textContent === 'Fermer la journée')
+	w['dayx-u1'].onclick()
+	check(version + ' W14b Fermer : journée fermée', w['day-u1'].style.display === 'none' && w['tog-u1'].textContent === 'Voir la journée')
+	const root = { style: { height: '800px' }, clientHeight: 800, getBoundingClientRect: () => ({ top: 100 }) }
+	const pre = () => ({ 'emw-u1': { id: 'emw-u1', style: {}, attrs: {}, offsetHeight: 900, parentNode: root, getBoundingClientRect: () => ({ top: 130 }), setAttribute () {}, getAttribute () { return null } },
+		'sch-u1': { id: 'sch-u1', style: {}, attrs: {}, className: 'sch', offsetHeight: 600, setAttribute () {}, getAttribute () { return null } } })
+	w = run(code, Object.assign({}, base, { plan_val: planOk }), [], pre())
+	check(version + ' W15 cadre fixé : schéma à la hauteur libre', w['sch-u1'].style.height === '466px' && /\bfit\b/.test(w['sch-u1'].className))
+	root.style.height = ''
+	w = run(code, Object.assign({}, base, { plan_val: planOk }), [], pre())
+	check(version + ' W15b cadre libre : hauteur naturelle', w['sch-u1'].style.height === '' && !/\bfit\b/.test(w['sch-u1'].className))
+	let crash = false
+	try { w = run(code, Object.assign({}, base, { plan_val: planOk, dialog_val: '{cassé' }), []) } catch (e) { crash = true }
+	check(version + ' W16 dialogue illisible : pas d\'erreur, pastille masquée, liste vide', !crash && w['msgn-u1'].style.display === 'none' && w['dlist-u1'].innerHTML.indexOf('class="dm') === -1)
 }
 check('dashboard et mobile identiques', scriptOf('dashboard').replace(/\s+/g, ' ') === scriptOf('mobile').replace(/\s+/g, ' '))
 
