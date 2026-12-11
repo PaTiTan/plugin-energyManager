@@ -24,9 +24,11 @@ php tests/preview_test.php
 php tests/charge_test.php
 php tests/jeedom_rules_test.php
 php tests/clim_test.php
+php tests/habits_test.php
+php tests/plan_test.php
 ```
 
-Attendu : « No syntax errors detected » pour chaque fichier, puis cinq fois `Tous les tests passent.`
+Attendu : « No syntax errors detected » pour chaque fichier, puis sept fois `Tous les tests passent.`
 Si Node est installé, `node tests/widget_check.js` vérifie aussi le script du widget (attendu : `widget OK`).
 Si une ligne est en erreur, envoyez-la : c'est le premier contrôle du code.
 
@@ -97,6 +99,13 @@ Le simulateur (page du plugin) ne gère pas les clims.
 ## 8. Mettre à jour
 
 Quand une nouvelle version est publiée, relancez la mise à jour du plugin depuis **Plugins → Gestion des plugins**.
+
+### Vérifier le plan (0.17.0)
+
+1. **Historisez la commande Maison** (sa configuration avancée, case Historiser) si ce n'est pas déjà fait : les habitudes s'apprennent sur son historique.
+2. Le lendemain après 3 h (ou au démarrage du démon s'il n'a encore rien appris), le journal (niveau Info) contient « Habitudes apprises sur N jours » ; la commande **Habitudes** du Gestionnaire dit leur état.
+3. Sous le schéma du widget, la ligne de résumé apparaît dans les 15 minutes ; **Voir la journée** ouvre les courbes. Sans prévision du lendemain lisible, la deuxième ligne dit « Demain : prévision inconnue » : vérifiez alors les noms des commandes J+1 de l'équipement Solcast.
+4. Hors simulation, un équipement que le plugin allume apparaît au-dessus de la maison.
 
 ### Vérifier le soleil direct (0.16.0)
 

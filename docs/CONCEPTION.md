@@ -46,6 +46,8 @@ Plugin Jeedom (4.6.2, PHP 8.2, français uniquement). Objectif : **ne jamais pr�
     - **Période grise** : quand le SOC prévu au soir (prévision pessimiste, sinon SOC actuel) est sous la réserve de nuit, onduleur à 0 W en continu ; libération à réserve + 5 points ; réévaluée toutes les 15 min, au plus un changement par heure (option, activée). Entrée seulement entre 6 h et l'heure du soir : la réserve est une cible du soir, et la nuit la batterie descend normalement en dessous.
     - **Arbitrage de l'onduleur** : 0 W s'il y a au moins une raison, dans l'ordre Tesla en charge, chauffe EDF du ballon, période grise ; sinon maximum (30 s après l'arrêt de la Tesla).
 
+15. **Habitudes et plan** (spec § 5.3-5.5 bis) : consommation de la maison hors équipements du plugin apprise une fois par jour sur l'historique de la commande Maison (moins l'historique des équipements), grille 7 jours × 24 heures de médianes sur 5 semaines (3 à 8), case connue dès 3 valeurs, jour retenu à 20 heures mesurées, grille dès 7 jours. Ces habitudes remplacent le talon dans les prévisions du soir (curseur de charge, réserve de nuit du ballon, plan du ballon). Plan heure par heure jusqu'au lendemain 24:00 (soleil pessimiste, habitudes, ballon, batterie avec ses pertes, achats EDF HC/HP, soleil perdu, période grise), recalculé toutes les 15 min et publié dans la commande « Plan » ; le widget en montre un résumé repliable et les courbes. Les équipements que le plugin fait consommer apparaissent au-dessus de la maison, la couleur du flux disant l'origine de l'énergie (soleil, prêt de la batterie, EDF).
+
 ## 3. Architecture
 
 ```
@@ -55,12 +57,14 @@ core/class/    energyManager.class.php        eqLogic + cmd + démon + E/S Jeedo
                energyManagerEngine.class.php  moteur PUR (aucune E/S), testé et simulable
                energyManagerPreview.class.php aperçu « si piloté » PUR : passes fantômes, mémoires, textes, journal
                energyManagerClim.class.php    clims PUR, appelé par le moteur : détection des commandes jMQTT, matin/soir, régulation de consigne, avis, mémoire
+               energyManagerHabits.class.php  habitudes PUR : énergie horaire d'une série, grille 7 x 24 de médianes, texte
+               energyManagerPlan.class.php    plan PUR : simulation heure par heure jusqu'au lendemain soir, textes du résumé
                (moteur : chargeLevel/projectEvening pour le curseur de charge, ecsNeed/ecsLearnedNeed/ecsEnergyStep pour le ballon)
 core/ajax/     simulateur (moteur sur valeurs saisies)
 core/template/ widget powerFlow (dashboard + mobile)
 desktop/       page des équipements, simulateur, JS, CSS
 docs/          documentation utilisateur (fr_FR) et ce document
-tests/         php tests/engine_test.php (moteur), php tests/preview_test.php (aperçu), php tests/charge_test.php (curseur, ballon), php tests/clim_test.php (clims), php tests/jeedom_rules_test.php (règles Jeedom), node tests/widget_check.js (widget)
+tests/         php tests/engine_test.php (moteur), php tests/preview_test.php (aperçu), php tests/charge_test.php (curseur, ballon), php tests/clim_test.php (clims), php tests/jeedom_rules_test.php (règles Jeedom), php tests/habits_test.php (habitudes), php tests/plan_test.php (plan), node tests/widget_check.js (widget)
 ```
 
 Équipements : `manager` (un seul, porte le widget et les sélecteurs), `simple` (radiateur), `ecs`, `tesla`, `clim` (un par split).
@@ -86,6 +90,7 @@ Livré (voir le changelog) :
 - **v0.14** : curseur de charge de la batterie (jamais sous le choix, monté si la réserve de nuit est en danger), énergie du ballon apprise.
 - **v0.15** : pilotage des climatisations (tri-split Mitsubishi, ESP32 en jMQTT) par la consigne, module `energyManagerClim`, widget et aperçu.
 - **v0.16** : soleil direct d'abord, règle du prêt de la batterie, chauffe EDF du ballon onduleur à 0 W, période grise, rendement de la batterie (première version de la « mini IA », spec `2026-12-11-mini-ia-design.md`).
+- **v0.17** : habitudes de consommation, plan jusqu'au lendemain soir, résumé repliable et courbes dans le widget, équipements actifs au-dessus de la maison.
 
 À venir :
 
@@ -96,6 +101,7 @@ Livré (voir le changelog) :
 
 ## 6. Points ouverts
 
+- Habitudes et prévision du lendemain (0.17) : à vérifier sur un Jeedom réel, la lecture de l'historique (`history::all`) et les noms des commandes Solcast du lendemain (« Prévision J+1 », « Prévision J+1 avec plus de nuages », « Jour 1 entre XXh et YYh »).
 - Rendement de la batterie (0.16) : selon les compteurs choisis (côté batterie en continu, ou côté alternatif), la mesure inclut ou non les pertes du chargeur et de l'onduleur ; à confirmer sur une installation réelle.
 - Climatisation tri-split : codée en 0.15, à valider sur la clim réelle (consigne de repos pièce ∓ 1 °C : la clim coupe-t-elle bien son compresseur sans s'arrêter ? délai d'écho de l'ESP à confirmer) ; mise en service en simulation d'abord.
 - Prévisions : Solcast en place pour le ballon (0.12) ; MeteoFull réservé à la clim et aux radiateurs ; prévision J+1 non utilisée.
