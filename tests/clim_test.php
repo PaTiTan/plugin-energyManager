@@ -144,6 +144,14 @@ $r = energyManagerClim::decide(array($a, $b), ctx(array('now' => 1001000, 'impor
 check('baisse : radiateur délesté d\'abord', $r['actions'] === array());
 $r = energyManagerClim::decide(array($a, $b), ctx(array('now' => 1001000, 'import' => 1200, 'imp_since' => 1001000 - 30, 'rad_shed' => true)), $mem2);
 check('baisse : > 1 000 W → repos direct', find_action($r, 'clim_setpoint', array('id' => 1, 'value' => 18.5)) !== null);
+// décharge de la batterie comptée comme un soutirage (v0.16)
+$r = energyManagerClim::decide(array($a, $b), ctx(array('now' => 1001000, 'draw' => 800, 'draw_active' => true)), $mem2);
+$x = find_action($r, 'clim_setpoint', array('id' => 1, 'value' => 19.5));
+check('décharge batterie : le moins prioritaire baisse de 0,5', $x !== null && strpos($x['reason'], 'décharge batterie 800 W') !== false);
+$r = energyManagerClim::decide(array($a, $b), ctx(array('now' => 1001000, 'draw' => 1200, 'draw_active' => true)), $mem2);
+check('décharge batterie > 1 000 W : repos direct', find_action($r, 'clim_setpoint', array('id' => 1, 'value' => 18.5)) !== null);
+$r = energyManagerClim::decide(array($a, $b), ctx(array('now' => 1001000, 'draw' => 800, 'draw_active' => false)), $mem2);
+check('décharge non retenue : rien ne baisse', find_action($r, 'clim_setpoint', array('id' => 1)) === null);
 // Froid
 $r = energyManagerClim::decide(array(clim(1, array('setpoint' => 25, 'room_temp' => 27.2))), ctx(array('now' => 1000600, 'season' => 'cool')), array('above_since' => 1000000));
 check('Froid : repos pièce + 1 → 28 puis mode cool', $r['actions'][0]['value'] == 28.0 && $r['actions'][1]['value'] === 'cool');

@@ -45,7 +45,10 @@ class energyManagerEngine {
 		'inj_critical_hold' => 20,    // s - durée d'injection critique avant alerte
 		'imp_off'           => 150,   // W - soutirage au-delà duquel on délestre
 		'imp_hold'          => 30,    // s - durée de soutirage avant délestage
-		'start_ratio'       => 0.7,   // part de la puissance théorique qui doit être disponible pour démarrer
+		'start_ratio'       => 1.0,   // part de la puissance théorique que le soleil doit couvrir pour démarrer (soleil direct : 100 %)
+		'batt_draw_off'     => 300,   // W - décharge de la batterie au-delà de laquelle un consommateur solaire est délesté (sans prêt)
+		'batt_draw_hold'    => 60,    // s - durée de cette décharge avant délestage
+		'restart_min'       => 180,   // s - après une coupure pour décharge, attente minimale avant de redémarrer le même consommateur
 		'settle'            => 30,    // s - attente après un démarrage avant le suivant
 		'min_pv'            => 300,   // W - en dessous, on considère qu'il n'y a pas de soleil
 		'tesla_margin'      => 300,   // W - marge laissée à teslasmartcharge en mode solaire
@@ -107,7 +110,7 @@ class energyManagerEngine {
 		$cfg = array_merge(self::DEFAULTS, $cfgIn);
 		$mem = array_merge(array(
 			'inj_since' => 0, 'imp_since' => 0, 'inj_any_since' => 0, 'last_start' => 0, 'last_hoy_write' => 0, 'hoy_hidden' => 0, 'tesla_prev_w' => 0, 'tesla_off_since' => 0,
-			'charge_auto' => 'low', 'charge_down_since' => 0,
+			'charge_auto' => 'low', 'charge_down_since' => 0, 'draw_since' => 0, 'draw_cut' => array(),
 		), isset($s['mem']) ? $s['mem'] : array());
 		$out = array('actions' => array(), 'alerts' => array(), 'info' => array(), 'mem' => $mem);
 		$now = (int) $s['now'];
@@ -234,6 +237,20 @@ class energyManagerEngine {
 		$ecsMayTake = ($projected >= $cfg['night_reserve']);
 		$ecsAvail = $ecsMayTake ? $potential : $injection;
 		$s['_potential'] = $ecsAvail;
+
+		// Soleil direct d'abord : un consommateur lancé au soleil ne doit pas tirer sur la batterie, sauf si elle peut le lui prêter
+		// (nuit couverte ET soleil perdu d'ici le soir pour la recharger). Une décharge durable sans prêt vaut un soutirage EDF.
+		$battMeasured = (isset($s['batt']) && is_numeric($s['batt']));
+		$draw = $battMeasured ? max(0.0, -(float) $s['batt']) : 0.0;
+		$mem['draw_since'] = ($draw >= $cfg['batt_draw_off']) ? ($mem['draw_since'] ?: $now) : 0;
+		$loan = self::loanAllowed($s, $cfg, $equips, $projected, $draw, $teslaSolar && $teslaRoom);
+		$drawShed = $battMeasured && $daytime && $mem['draw_since'] > 0 && ($now - $mem['draw_since']) >= $cfg['batt_draw_hold'] && !$loan['ok'];
+		$drawCut = is_array($mem['draw_cut']) ? $mem['draw_cut'] : array();
+		foreach ($drawCut as $id => $t) {
+			if ($now - (int) $t >= $cfg['restart_min']) {
+				unset($drawCut[$id]);
+			}
+		}
 		$waiting = array();
 
 		// Climatisations confiées au moteur (module energyManagerClim) : contexte commun au curseur de charge et à la section 4.
@@ -251,6 +268,7 @@ class energyManagerEngine {
 			'now' => $now, 'pv' => $pv, 'injection' => $injection, 'import' => $import,
 			'hoy_hidden' => (float) $mem['hoy_hidden'], 'imp_since' => (int) $mem['imp_since'],
 			'tesla_holds' => $teslaHolds, 'started' => false, 'last_start' => (int) $mem['last_start'], 'rad_shed' => false,
+			'draw' => $drawShed ? $draw : 0.0, 'draw_active' => $drawShed, // décharge sans prêt : comptée comme un soutirage
 			'season' => (isset($s['season']) && in_array($s['season'], array('heat', 'cool', 'off'), true)) ? $s['season'] : 'off',
 			'simulation' => !empty($s['simulation']), // rien n'est envoyé : la dernière consigne simulée fait foi
 			'cfg' => $cfg,
@@ -363,7 +381,10 @@ class energyManagerEngine {
 		// 4b. délestage : soutirage durable (supérieur au seuil imp_off et à la tolérance de marge Tesla), ou plus de soleil, on coupe le moins
 		// prioritaire alimenté en solaire. Pas de délestage tant que la Tesla charge réellement (c'est elle qui régule le soutirage).
 		$shedding = $mem['imp_since'] > 0 && ($now - $mem['imp_since']) >= $cfg['imp_hold'] && !($teslaSolar && $teslaPower >= $cfg['tesla_min_w']);
-		if ($shedding || !$daytime) {
+		// décharge sans prêt seule : on nomme la vraie raison (l'énergie passerait par la batterie et ses pertes)
+		$byDraw = $drawShed && !$shedding;
+		$lossPct = round((1 - max(0.5, min(1.0, (float) $cfg['batt_eff']))) * 100);
+		if ($shedding || $drawShed || !$daytime) {
 			// en journée, le ballon passe avant les clims : il n'est pas délesté tant qu'une clim allumée par le plugin peut encore baisser
 			$climsLower = $daytime && count($clims) > 0 && energyManagerClim::canLower($clims, $climCtx, $climMem);
 			$rev = array_reverse($cands);
@@ -371,11 +392,17 @@ class energyManagerEngine {
 				if ($e['is_on'] && $e['mode'] === 'auto' && $e['_source'] === 'solar'
 					&& !self::alreadyOff($out['actions'], $e['id'])) {
 					if ($e['type'] === 'ecs' && $climsLower) {
-						$avis[$e['id']] = array('verdict' => 'keep_on', 'text' => 'soutirage EDF de ' . round($import) . ' W : les climatisations baissent d\'abord');
+						$avis[$e['id']] = array('verdict' => 'keep_on', 'text' => ($byDraw ? 'batterie en décharge de ' . round($draw) . ' W' : 'soutirage EDF de ' . round($import) . ' W') . ' : les climatisations baissent d\'abord');
 						continue;
 					}
-					$out['actions'][] = array('type' => 'equip', 'id' => $e['id'], 'cmd' => 'off',
-						'reason' => $daytime ? 'soutirage EDF de ' . round($import) . ' W : délestage' : 'plus de production solaire');
+					if ($byDraw) {
+						$reason = 'batterie en décharge de ' . round($draw) . ' W depuis ' . ($now - $mem['draw_since']) . ' s : ' . (isset($e['name']) ? $e['name'] : 'le consommateur')
+							. ' passerait par la batterie (aller-retour ≈ ' . $lossPct . ' % de pertes) — ' . $loan['why'];
+						$drawCut[(string) $e['id']] = $now;
+					} else {
+						$reason = $daytime ? 'soutirage EDF de ' . round($import) . ' W : délestage' : 'plus de production solaire';
+					}
+					$out['actions'][] = array('type' => 'equip', 'id' => $e['id'], 'cmd' => 'off', 'reason' => $reason);
 					$avis[$e['id']] = array('verdict' => 'off', 'text' => end($out['actions'])['reason']);
 					if ($e['type'] === 'simple') {
 						$radShed = true;
@@ -455,6 +482,13 @@ class energyManagerEngine {
 			if (!$isEcs && !$radAllowed) {
 				$wantsPending = true;
 				$txt = 'les climatisations passent d\'abord (consigne sous leur plafond)';
+				$waiting[] = $e['name'] . ' attend : ' . $txt;
+				$avis[$e['id']] = array('verdict' => 'wait', 'text' => $txt);
+				continue;
+			}
+			if (isset($drawCut[(string) $e['id']])) {
+				$wantsPending = true;
+				$txt = 'coupé pour décharge de la batterie : redémarrage dans ' . max(1, (int) ceil(($cfg['restart_min'] - ($now - (int) $drawCut[(string) $e['id']])) / 60)) . ' min';
 				$waiting[] = $e['name'] . ' attend : ' . $txt;
 				$avis[$e['id']] = array('verdict' => 'wait', 'text' => $txt);
 				continue;
@@ -683,6 +717,8 @@ class energyManagerEngine {
 			'clim' => ($climRes !== null) ? $climRes['state'] : array(),
 			'clim_events' => ($climRes !== null) ? $climRes['events'] : array(),
 		);
+		$mem['draw_cut'] = $drawCut;
+		$out['info']['loan'] = $loan['why'];
 		$out['mem'] = $mem;
 		return $out;
 	}

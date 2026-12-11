@@ -166,7 +166,8 @@ class energyManagerClim {
 	 * @param array $clims splits du cycle : id, name, priority (1-3), group, online, cmds_ok, missing, mode_read,
 	 *                     setpoint, room_temp (null si inconnue ou périmée), comfort, max_heat, min_cool, midseason
 	 * @param array $ctx   now, pv, injection, import, hoy_hidden, imp_since, tesla_holds, started, last_start,
-	 *                     rad_shed, season ('heat'|'cool'|'off'), group_modes (groupe => modes lus), cfg
+	 *                     rad_shed, season ('heat'|'cool'|'off'), group_modes (groupe => modes lus), cfg,
+	 *                     draw (W) et draw_active : décharge de la batterie sans prêt, comptée comme un soutirage
 	 * @param array $mem   mémoire du module (day, above_since, below_since, groups, splits)
 	 * @return array actions, avis, events, state, stepped_up, rad_allowed, wants_more, mem
 	 */
@@ -345,7 +346,14 @@ class energyManagerClim {
 		$done = false;
 		$import = isset($ctx['import']) ? (float) $ctx['import'] : 0.0;
 		$impSince = isset($ctx['imp_since']) ? (int) $ctx['imp_since'] : 0;
-		if ($impSince > 0 && $now - $impSince >= self::cfg($ctx, 'imp_hold')) {
+		$byImport = ($impSince > 0 && $now - $impSince >= self::cfg($ctx, 'imp_hold'));
+		// décharge de la batterie sans prêt possible (moteur) : comptée comme un soutirage
+		$drawActive = !empty($ctx['draw_active']);
+		if ($drawActive) {
+			$import += isset($ctx['draw']) ? (float) $ctx['draw'] : 0.0;
+		}
+		$word = ($drawActive && !$byImport) ? 'décharge batterie' : 'soutirage';
+		if ($byImport || $drawActive) {
 			// Baisser : le split le moins prioritaire au-dessus du repos.
 			$toRest = $import >= self::cfg($ctx, 'clim_rest_import');
 			if ($toRest || empty($ctx['rad_shed'])) {
@@ -361,10 +369,10 @@ class energyManagerClim {
 					}
 					if ($toRest) {
 						$new = $floor;
-						$text = 'retour au repos ' . self::fmt($new) . ' °C : soutirage ' . (int) round($import) . ' W';
+						$text = 'retour au repos ' . self::fmt($new) . ' °C : ' . $word . ' ' . (int) round($import) . ' W';
 					} else {
 						$new = ($mode === 'heat') ? max(self::round05($k['sp'] - $step), $floor) : min(self::round05($k['sp'] + $step), $floor);
-						$text = 'consigne ' . self::fmt($new) . ' °C (repos ' . self::fmt($floor) . ') : soutirage ' . (int) round($import) . ' W';
+						$text = 'consigne ' . self::fmt($new) . ' °C (repos ' . self::fmt($floor) . ') : ' . $word . ' ' . (int) round($import) . ' W';
 					}
 					$new = self::bound($new, self::SETPOINT_MIN, self::SETPOINT_MAX);
 					$actions[] = array('type' => 'clim_setpoint', 'id' => $k['id'], 'value' => $new, 'reason' => $text);

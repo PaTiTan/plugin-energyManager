@@ -68,8 +68,8 @@ $r = energyManagerEngine::decide(base(array('soc' => 140)));
 check('SOC incohérent : aucune action', count($r['actions']) === 0 && $r['alerts'][0]['key'] === 'incoherent');
 
 // 3. Surplus suffisant : un radiateur démarre
-$r = energyManagerEngine::decide(base(array('grid' => -900, 'equips' => array(rad(1)))));
-check('surplus 900 W : radiateur ON', find_action($r, 'equip', array('id' => 1, 'cmd' => 'on')) !== null);
+$r = energyManagerEngine::decide(base(array('grid' => -1100, 'equips' => array(rad(1)))));
+check('surplus 1100 W : radiateur ON', find_action($r, 'equip', array('id' => 1, 'cmd' => 'on')) !== null);
 
 // 4. Surplus insuffisant : rien ne démarre
 $r = energyManagerEngine::decide(base(array('grid' => -300, 'equips' => array(rad(1)))));
@@ -184,7 +184,7 @@ check('ballon avant les radiateurs', find_action($r, 'equip', array('id' => 50, 
 // 24. Tesla solaire : on laisse sa marge avant de démarrer un autre consommateur
 // (priorité Batterie sous le seuil : la Tesla ne retient pas les autres, c'est bien la marge qui bloque : 900 < 1000 x 0,7 + 300)
 $r = energyManagerEngine::decide(base(array('soc' => 60, 'grid' => -900, 'cfg' => array('tesla_priority' => 'battery'), 'equips' => array($tesla, rad(1)))));
-check('marge Tesla 300 W : 900 < 700 + 300', find_action($r, 'equip', array('cmd' => 'on')) === null);
+check('marge Tesla 300 W : 900 < 1000 + 300', find_action($r, 'equip', array('cmd' => 'on')) === null);
 
 // 24b. Priorité Tesla : on attend qu'elle monte plutôt que de donner le surplus à un radiateur
 $teslaSolaire = array('id' => 90, 'type' => 'tesla', 'name' => 'Tesla', 'mode' => 'auto', 'active' => true, 'power_real' => 0, 'power_theo' => 7000, 'priority' => 1);
@@ -192,7 +192,7 @@ $r = energyManagerEngine::decide(base(array('grid' => -1200, 'cfg' => array('tes
 check('priorité Tesla : le radiateur attend', find_action($r, 'equip', array('cmd' => 'on')) === null);
 
 // 24c. Priorité Tesla : si elle ne réagit pas au bout du délai, on agit
-$r = energyManagerEngine::decide(base(array('grid' => -1200, 'cfg' => array('tesla_priority' => 'tesla'), 'equips' => array($teslaSolaire, rad(1)), 'mem' => array('inj_any_since' => 1000000 - 300))));
+$r = energyManagerEngine::decide(base(array('grid' => -1400, 'cfg' => array('tesla_priority' => 'tesla'), 'equips' => array($teslaSolaire, rad(1)), 'mem' => array('inj_any_since' => 1000000 - 300))));
 check('Tesla sans réaction après le délai : le radiateur démarre', find_action($r, 'equip', array('id' => 1, 'cmd' => 'on')) !== null);
 
 // 24d. Priorité Tesla : une grosse injection n'attend pas
@@ -209,7 +209,7 @@ check('Tesla à déclencher : 800 W > budget 500 W, réduction jusqu\'au budget 
 
 // 24f. Tesla déjà à fond : plus de place, les autres consommateurs peuvent démarrer
 $teslaPleine = array_merge($teslaSolaire, array('power_real' => 6900));
-$r = energyManagerEngine::decide(base(array('grid' => -1200, 'cfg' => array('tesla_priority' => 'tesla'), 'equips' => array($teslaPleine, rad(1)))));
+$r = energyManagerEngine::decide(base(array('grid' => -1400, 'cfg' => array('tesla_priority' => 'tesla'), 'equips' => array($teslaPleine, rad(1)))));
 check('Tesla à fond : le radiateur peut démarrer', find_action($r, 'equip', array('id' => 1, 'cmd' => 'on')) !== null);
 
 // 26. Réserve de nuit : SOC trop bas, le ballon ne prend pas le solaire destiné à la batterie
@@ -476,7 +476,7 @@ $r = energyManagerEngine::decide(base(array('soc' => 100, 'pv' => 1000, 'grid' =
 check('surplus masqué périmé (pv sous la limite) : aucun démarrage', find_action($r, 'equip', array('cmd' => 'on')) === null);
 
 // 36e. A6 : configuration vide / nulle / capacité nulle : valeurs par défaut, sans erreur
-$r = energyManagerEngine::decide(base(array('cfg' => array('inj_critical' => '', 'talon' => null, 'batt_kwh' => 0), 'forecast_kwh' => 5, 'grid' => -900, 'equips' => array(rad(1)))));
+$r = energyManagerEngine::decide(base(array('cfg' => array('inj_critical' => '', 'talon' => null, 'batt_kwh' => 0), 'forecast_kwh' => 5, 'grid' => -1100, 'equips' => array(rad(1)))));
 check('configuration vide ou nulle : valeurs par défaut, le radiateur démarre', find_action($r, 'equip', array('id' => 1, 'cmd' => 'on')) !== null);
 
 // 36f. A8 : délestage pendant que la Tesla est en solaire mais ne charge pas encore
@@ -550,10 +550,10 @@ $teslaPlug = array('id' => 90, 'type' => 'tesla', 'name' => 'Tesla', 'mode' => '
 	'tesla_mode' => 'Stand-By', 'power_real' => 0, 'power_theo' => 7000, 'priority' => 1);
 // 40a. surplus suffisant : on
 $r = energyManagerEngine::decide(base(array('grid' => -1450, 'equips' => array(rad(1)))));
-check('avis : allumerait', $v($r, 1)['verdict'] === 'on' && strpos($v($r, 1)['text'], 'surplus 1450 W ≥ 700 W') !== false);
+check('avis : allumerait', $v($r, 1)['verdict'] === 'on' && strpos($v($r, 1)['text'], 'surplus 1450 W ≥ 1000 W') !== false);
 // 40b. surplus insuffisant : wait, sans le nom
 $r = energyManagerEngine::decide(base(array('grid' => -300, 'equips' => array(rad(1)))));
-check('avis : attendrait', $v($r, 1)['verdict'] === 'wait' && strpos($v($r, 1)['text'], 'surplus 300 W < 700 W') !== false && strpos($v($r, 1)['text'], 'Radiateur 1') === false);
+check('avis : attendrait', $v($r, 1)['verdict'] === 'wait' && strpos($v($r, 1)['text'], 'surplus 300 W < 1000 W') !== false && strpos($v($r, 1)['text'], 'Radiateur 1') === false);
 // 40c. stabilisation
 $r = energyManagerEngine::decide(base(array('grid' => -1450, 'equips' => array(rad(1)), 'mem' => array('last_start' => 1000000 - 10))));
 check('avis : stabilisation', $v($r, 1)['verdict'] === 'wait' && strpos($v($r, 1)['text'], 'stabilisation') !== false);
@@ -635,6 +635,39 @@ check('curseur (prévision) : clim au plafond, la batterie prend tout', $r['info
 // données périmées : la mémoire des clims est gardée telle quelle
 $r = energyManagerEngine::decide(base(array('stale' => array('grid'), 'season' => 'heat', 'equips' => array(climEq(7)), 'mem' => $m)));
 check('données périmées : mémoire des clims gardée', $r['mem']['clim'] === $m['clim']);
+
+// 41. Soleil direct d'abord (v0.16)
+$r = energyManagerEngine::decide(base(array('grid' => -900, 'equips' => array(rad(1)))));
+check('D1 surplus 900 W < 100 % de 1000 W : attend', find_action($r, 'equip', array('cmd' => 'on')) === null && strpos($v($r, 1)['text'], 'surplus 900 W < 1000 W') !== false);
+$r = energyManagerEngine::decide(base(array('grid' => -1000, 'equips' => array(rad(1)))));
+check('D1b surplus 1000 W : démarre', find_action($r, 'equip', array('id' => 1, 'cmd' => 'on')) !== null);
+$radOn = rad(1, array('is_on' => true, 'power_real' => 1000));
+$r = energyManagerEngine::decide(base(array('batt' => -640, 'equips' => array($radOn), 'mem' => array('draw_since' => 1000000 - 61))));
+$a = find_action($r, 'equip', array('id' => 1, 'cmd' => 'off'));
+check('D2 décharge 640 W depuis 61 s, sans prévision : coupé', $a !== null && strpos($a['reason'], 'batterie en décharge de 640 W') !== false && strpos($a['reason'], '15 % de pertes') !== false);
+check('D2b coupure notée pour le redémarrage', isset($r['mem']['draw_cut'][1]));
+$r = energyManagerEngine::decide(base(array('batt' => -640, 'equips' => array($radOn), 'mem' => array('draw_since' => 1000000 - 30))));
+check('D2c décharge depuis 30 s : pas encore', find_action($r, 'equip', array('cmd' => 'off')) === null);
+$r = energyManagerEngine::decide(base(array('batt' => -640, 'equips' => array($radOn))));
+check('D2d début de décharge mémorisé', $r['mem']['draw_since'] === 1000000);
+$r = energyManagerEngine::decide(base(array('batt' => -200, 'equips' => array($radOn), 'mem' => array('draw_since' => 1000000 - 300))));
+check('D3 décharge 200 W (bruit) : rien, minuterie remise à zéro', find_action($r, 'equip', array('cmd' => 'off')) === null && $r['mem']['draw_since'] === 0);
+$sunD = array_fill(0, 24, 0.0); for ($h = 9; $h <= 18; $h++) { $sunD[$h] = 4.0; }
+$r = energyManagerEngine::decide(base(array('soc' => 90, 'batt' => -640, 'forecast_kwh' => 30, 'forecast_low_kwh' => 30, 'forecast_hourly' => $sunD,
+	'equips' => array($radOn), 'mem' => array('draw_since' => 1000000 - 61))));
+check('D4 prêt accordé : le radiateur reste', find_action($r, 'equip', array('cmd' => 'off')) === null && strpos($r['info']['loan'], 'prêt accordé') !== false);
+$teslaOn = array('id' => 90, 'type' => 'tesla', 'name' => 'Tesla', 'mode' => 'auto', 'active' => true, 'power_real' => 0, 'power_theo' => 7000, 'priority' => 1);
+$r = energyManagerEngine::decide(base(array('soc' => 90, 'batt' => -640, 'forecast_kwh' => 30, 'forecast_low_kwh' => 30, 'forecast_hourly' => $sunD,
+	'equips' => array($teslaOn, $radOn), 'mem' => array('draw_since' => 1000000 - 61))));
+check('D5 Tesla active : pas de prêt, coupé', find_action($r, 'equip', array('id' => 1, 'cmd' => 'off')) !== null);
+$r = energyManagerEngine::decide(base(array('batt' => null, 'equips' => array($radOn), 'mem' => array('draw_since' => 1000000 - 300))));
+check('D6 batterie non mesurée : aucune coupure sur décharge', find_action($r, 'equip', array('cmd' => 'off')) === null);
+$r = energyManagerEngine::decide(base(array('grid' => -1500, 'equips' => array(rad(1)), 'mem' => array('draw_cut' => array(1 => 1000000 - 60)))));
+check('D7 coupé il y a 1 min : attend le redémarrage', find_action($r, 'equip', array('cmd' => 'on')) === null && strpos($v($r, 1)['text'], 'redémarrage dans') !== false);
+$r = energyManagerEngine::decide(base(array('grid' => -1500, 'equips' => array(rad(1)), 'mem' => array('draw_cut' => array(1 => 1000000 - 200)))));
+check('D7b coupé il y a plus de 3 min : redémarre, trace purgée', find_action($r, 'equip', array('id' => 1, 'cmd' => 'on')) !== null && !isset($r['mem']['draw_cut'][1]));
+$r = energyManagerEngine::decide(base(array('batt' => -640, 'equips' => array(ecs(array('is_on' => true, 'power_real' => 2300)), $radOn), 'mem' => array('draw_since' => 1000000 - 61))));
+check('D8 un seul par cycle, radiateur avant ballon', find_action($r, 'equip', array('id' => 1, 'cmd' => 'off')) !== null && find_action($r, 'equip', array('id' => 50, 'cmd' => 'off')) === null);
 
 // 25. Plages d'heures creuses (texte du sélecteur)
 $slots = energyManagerEngine::parseSlots('01:00-07:00;14:00-16:00');
