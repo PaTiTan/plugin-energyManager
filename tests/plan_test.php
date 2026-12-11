@@ -1,0 +1,52 @@
+<?php
+/**
+ * Tests du plan heure par heure (sans Jeedom).
+ * Lancer :  php tests/plan_test.php
+ */
+require_once __DIR__ . '/../core/class/energyManagerPlan.class.php';
+
+$fail = 0;
+function check($name, $cond) {
+	global $fail;
+	echo ($cond ? '[ OK ] ' : '[FAIL] ') . $name . PHP_EOL;
+	if (!$cond) {
+		$fail++;
+	}
+}
+
+$sun = array_fill(0, 24, 0.0); for ($h = 9; $h <= 16; $h++) { $sun[$h] = 2.5; } // 20 kWh
+$cons = array_fill(0, 24, 0.5); // 12 kWh
+$in = function ($over) use ($sun, $cons) { return array_merge(array('minute' => 0, 'soc' => 50, 'cap_kwh' => 10, 'target' => 100, 'soc_min' => 10, 'reserve' => 40,
+	'eff' => 1.0, 'charge_max' => 3000, 'hc' => array(array(60, 420), array(840, 960)), 'hc_afternoon' => array(840, 960),
+	'today' => array('sun' => $sun, 'cons' => $cons), 'tomorrow' => array('sun' => $sun, 'cons' => $cons), 'ecs' => array(),
+	'grey' => false, 'grey_morning' => 360, 'grey_margin' => 5, 'evening' => 1140), $over); };
+$p = energyManagerPlan::build($in(array()));
+check('P1 nuit : la batterie fournit 0,5 kWh par heure', abs($p['days'][0]['soc'][1] - 45) < 0.01);
+check('P2 batterie pleine dans la journée', $p['days'][0]['full_at'] !== null && $p['days'][0]['full_at'] >= 9 && $p['days'][0]['full_at'] <= 16);
+check('P2b soleil en trop compté perdu', $p['days'][0]['lost'] > 0);
+$p = energyManagerPlan::build($in(array('soc' => 60)));
+check('P3 batterie suffisante : aucun achat', $p['days'][0]['edf_hc'] == 0 && $p['days'][0]['edf_hp'] == 0);
+$p = energyManagerPlan::build($in(array('soc' => 10)));
+check('P4 batterie au mini : 3 kWh en HC (1 h-7 h), 1,5 kWh en HP (0 h, 7 h, 8 h)', abs($p['days'][0]['edf_hc'] - 3.0) < 0.05 && abs($p['days'][0]['edf_hp'] - 1.5) < 0.05);
+$p = energyManagerPlan::build($in(array('eff' => 0.81, 'soc' => 50, 'minute' => 600)));
+check('P5 pertes : SOC plus bas qu\'à 100 %', $p['days'][0]['soc'][11] < energyManagerPlan::build($in(array('soc' => 50, 'minute' => 600)))['days'][0]['soc'][11]);
+check('P5b heures passées : SOC inconnu', $p['days'][0]['soc'][5] === null);
+$p = energyManagerPlan::build($in(array('tomorrow' => array('sun' => null, 'cons' => $cons))));
+check('P6 demain inconnu : pas de période grise, known faux', $p['days'][1]['known'] === false && $p['days'][1]['grey_from'] === null);
+$grey = array_fill(0, 24, 0.0); $grey[12] = 0.5;
+$p = energyManagerPlan::build($in(array('soc' => 20, 'tomorrow' => array('sun' => $grey, 'cons' => $cons))));
+check('P7 demain gris : période grise dès 6 h, batterie gardée', $p['days'][1]['grey_from'] === 6 && $p['days'][1]['soc'][7] >= $p['days'][1]['soc'][6]);
+$p = energyManagerPlan::build($in(array('grey' => true, 'soc' => 30, 'minute' => 420)));
+check('P7b garde en cours : levée à réserve + 5', $p['days'][0]['soc'][8] == 30 && $p['days'][0]['evening_soc'] > 45);
+$ecsIn = array(array('power' => 2000, 'today' => 3.0, 'tomorrow' => 3.0));
+$p = energyManagerPlan::build($in(array('ecs' => $ecsIn, 'today' => array('sun' => array_fill(0, 24, 0.0), 'cons' => $cons), 'minute' => 600)));
+check('P8 ballon sans soleil : chauffé en HC l\'après-midi (3 kWh) + maison pendant la garde (1 kWh)', abs($p['days'][0]['edf_hc'] - 4.0) < 0.1);
+$s = energyManagerPlan::summary(energyManagerPlan::build($in(array())), array('weekday_today' => 4, 'weekday_tomorrow' => 5, 'habits' => 'complete'));
+check('P9 résumé du jour', strpos($s['line1'], 'Batterie pleine vers') === 0 && strpos($s['today'], 'un vendredi') !== false);
+$s = energyManagerPlan::summary(energyManagerPlan::build($in(array('soc' => 20, 'tomorrow' => array('sun' => $grey, 'cons' => $cons)))), array('weekday_today' => 4, 'weekday_tomorrow' => 5, 'habits' => 'partial'));
+check('P9b demain gris, habitudes partielles', $s['line2'] === 'Demain gris : période grise dès 6 h' && strpos($s['today'], 'habitudes partielles') !== false);
+$s = energyManagerPlan::summary(energyManagerPlan::build($in(array('tomorrow' => array('sun' => null, 'cons' => $cons)))), array('weekday_today' => 4, 'weekday_tomorrow' => 5, 'habits' => 'none'));
+check('P9c demain inconnu, pas d\'habitudes', $s['line2'] === 'Demain : prévision inconnue' && strpos($s['today'], 'talon') !== false);
+
+echo PHP_EOL . ($fail === 0 ? 'Tous les tests passent.' : $fail . ' test(s) en échec.') . PHP_EOL;
+exit($fail === 0 ? 0 : 1);
