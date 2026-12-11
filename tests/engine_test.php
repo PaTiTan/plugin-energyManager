@@ -499,9 +499,9 @@ check('réduction critique 20 s après la précédente : limite à 3500 W', ($a 
 $r = energyManagerEngine::decide(base(array('batt' => null, 'soc' => 60, 'pv' => 3000, 'grid' => -20, 'hoy_limit' => 3000, 'mem' => array('last_hoy_write' => 1000000 - 60))));
 check('batterie inconnue : aucune libération de la limite', find_action($r, 'hoymiles') === null);
 
-// 36k. A12 : un ballon déjà chaud et terminé ne compte pas dans l'énergie à chauffer (SOC projeté = 40 + (5 - 0,4 x 7) / 16 x 100 = 54)
+// 36k. A12 : un ballon déjà chaud et terminé ne compte pas dans l'énergie à chauffer (SOC projeté = 40 + (5 - 0,4 x 7) x √0,85 / 16 x 100 = 52,7)
 $r = energyManagerEngine::decide(base(array('soc' => 40, 'forecast_kwh' => 5, 'equips' => array(ecs(array('done_today' => true, 'water_temp' => 55))))));
-check('ballon chaud et terminé : SOC projeté 54 %', $r['info']['night_projected'] == 54);
+check('ballon chaud et terminé : SOC projeté 53 %', $r['info']['night_projected'] == 53);
 
 // avis par équipement (info['equips']) : utilisé par l'aperçu « si piloté »
 $v = function ($r, $id) { return isset($r['info']['equips'][$id]) ? $r['info']['equips'][$id] : array('verdict' => '?', 'text' => ''); };

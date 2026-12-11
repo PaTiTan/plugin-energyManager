@@ -89,10 +89,10 @@ $morning = array_fill(0, 24, 0.0); foreach (array(9, 10, 11, 12) as $h) { $morni
 $sunny = array_fill(0, 24, 0.0); for ($h = 9; $h <= 18; $h++) { $sunny[$h] = 4.0; }
 // un radiateur qui veut du soleil (pièce à 18 °C) : le curseur a quelqu'un à qui laisser de la marge
 $st = function ($over) { return base(array_merge(array('minute' => 540, 'soc' => 30, 'charge_limit' => 3680, 'forecast_kwh' => 10, 'forecast_low_kwh' => 10, 'cfg' => array('night_reserve' => 50, 'charge_choice' => 'low'), 'equips' => array(rad(1))), $over)); };
-// faible : 51,25 % < 55 ; moyenne : 88,75 % => moyenne
+// faible : 49 % < 55 (rendement de la batterie compté) ; moyenne => moyenne
 $r = energyManagerEngine::decide($st(array('forecast_hourly' => $morning)));
 check('K1 soleil le matin : monte à moyenne', $r['info']['charge_level']['level'] === 'medium' && find_action($r, 'charge_limit')['value'] == 2500);
-check('K1b raison chiffrée', strpos($r['info']['charge_level']['why'], '51 %') !== false && strpos($r['info']['charge_level']['why'], '55 %') !== false);
+check('K1b raison chiffrée', strpos($r['info']['charge_level']['why'], '49 %') !== false && strpos($r['info']['charge_level']['why'], '55 %') !== false);
 $r = energyManagerEngine::decide($st(array('forecast_hourly' => $sunny)));
 check('K2 choix suffisant gardé', $r['info']['charge_level']['level'] === 'low' && find_action($r, 'charge_limit')['value'] == 1000);
 $r = energyManagerEngine::decide($st(array('forecast_hourly' => $sunny, 'cfg' => array('night_reserve' => 50, 'charge_choice' => 'high'))));
@@ -143,6 +143,31 @@ check('U10 retour 3680 lu en A (ancien bug) : illisible', energyManagerEngine::l
 check('U11 retour 193570 W : illisible', energyManagerEngine::limitFbWatts(193570, 'W', 52.6, 3680) === null);
 check('U12 retour non numérique : illisible', energyManagerEngine::limitFbWatts('', 'W', 52.6, 3680) === null);
 check('U13 retour un peu au-dessus du maximum (arrondi) : accepté', energyManagerEngine::limitFbWatts(3700, 'W', 52.6, 3680) == 3700);
+
+// R. Rendement de la batterie
+$e = energyManagerEngine::battEffDay(10, 8, 50, 50, 16);
+check('R1 SOC inchangé : 8 / 10 = 80 %', abs($e - 0.80) < 0.001);
+$e = energyManagerEngine::battEffDay(10, 7.2, 50, 52, 16);
+check('R2 SOC +2 points : ≈ 74,8 %', abs($e - 0.748) < 0.002);
+check('R3 moins de 2 kWh chargés : rejeté', energyManagerEngine::battEffDay(1.5, 1, 50, 50, 16) === null);
+check('R3b ΔSOC > 10 points : rejeté', energyManagerEngine::battEffDay(10, 5, 40, 55, 16) === null);
+check('R3c aberrant (> 110 %) : rejeté', energyManagerEngine::battEffDay(4, 6, 50, 50, 16) === null);
+check('R3d capacité nulle : rejeté', energyManagerEngine::battEffDay(10, 8, 50, 50, 0) === null);
+$h = '';
+foreach (array(0.9, 0.8, 0.85) as $v) { $h = energyManagerEngine::battEffAdd($h, $v); }
+check('R4 historique texte', $h === '0.900;0.800;0.850');
+for ($i = 0; $i < 20; $i++) { $h = energyManagerEngine::battEffAdd($h, 0.8); }
+check('R4b 14 valeurs gardées', count(energyManagerEngine::battEffParse($h)) === 14);
+check('R4c valeurs illisibles ignorées', energyManagerEngine::battEffParse('0.8;abc;;-1;0.9') == array(0.8, 0.9));
+$r = energyManagerEngine::battEffEffective(array(0.80, 0.86, 0.90), 85);
+check('R5 3 mesures : médiane, origine mesurée', abs($r['eff'] - 0.86) < 0.001 && $r['n'] === 3 && $r['origin'] === 'measured');
+$r = energyManagerEngine::battEffEffective(array(0.80, 0.86), 85);
+check('R5b moins de 3 mesures : réglage', abs($r['eff'] - 0.85) < 0.001 && $r['origin'] === 'default');
+$r = energyManagerEngine::battEffEffective(array(0.99, 1.05, 1.0), 85);
+check('R5c médiane bornée à 98 %', abs($r['eff'] - 0.98) < 0.001);
+$r = energyManagerEngine::battEffEffective(array(), 'abc');
+check('R5d réglage illisible : 85 %', abs($r['eff'] - 0.85) < 0.001);
+check('R6 √η', abs(energyManagerEngine::effCharge(array('batt_eff' => 0.81)) - 0.9) < 0.0001);
 
 echo PHP_EOL . ($fail === 0 ? 'Tous les tests passent.' : $fail . ' test(s) en échec.') . PHP_EOL;
 exit($fail === 0 ? 0 : 1);
