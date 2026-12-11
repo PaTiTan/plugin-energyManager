@@ -71,6 +71,7 @@ class energyManagerEngine {
 		'evening'           => 1140,  // minute du jour (19 h) : le soir, quand la production passe sous le talon
 		'talon'             => 400,   // W - consommation de base de la maison
 		'batt_kwh'          => 16,    // kWh - capacité de la batterie
+		'lost_margin_kwh'   => 1.0,   // kWh - marge de soleil « perdu sinon » exigée en plus du prêt (règle du prêt)
 		'batt_eff'          => 0.85,  // rendement aller-retour de la batterie (0-1) : réglage, ou médiane mesurée (energyManager::engineConfig)
 		'charge_low'        => 1000,  // W - curseur de charge « faible »
 		'charge_medium'     => 2500,  // W - curseur de charge « moyenne » (« à fond » = charge_max)
@@ -943,11 +944,22 @@ class energyManagerEngine {
 
 	/**
 	 * SOC prévu à l'heure du soir si la batterie charge au plus à $levelW, d'après la prévision Solcast horaire pessimiste.
-	 * Heure par heure (au prorata de l'heure en cours) : net = soleil - talon ; le ballon est servi d'abord (puissance théorique,
-	 * dans la limite de son besoin restant) ; la batterie prend min(net, niveau), ou fournit le manque quand le net est négatif.
 	 * @return float|null null sans prévision horaire
 	 */
 	public static function projectEvening(array $s, array $cfg, array $equips, $levelW) {
+		$sim = self::eveningSim($s, $cfg, $equips, $levelW);
+		return ($sim === null) ? null : $sim['soc'];
+	}
+
+	/**
+	 * Simulation jusqu'à l'heure du soir, d'après la prévision Solcast horaire pessimiste.
+	 * Heure par heure (au prorata de l'heure en cours) : net = soleil - talon ; le ballon est servi d'abord (puissance théorique,
+	 * dans la limite de son besoin restant) ; la batterie prend min(net, niveau) avec ses pertes, ou fournit le manque quand le net
+	 * est négatif. Est « perdu » le soleil que ni la maison, ni le ballon, ni la batterie ne prennent : la part au-dessus du niveau
+	 * de charge, et ce qui dépasserait la cible de la batterie (ramené côté maison).
+	 * @return array|null soc (%), lost (kWh) ; null sans prévision horaire
+	 */
+	public static function eveningSim(array $s, array $cfg, array $equips, $levelW) {
 		if (!isset($s['forecast_hourly']) || !is_array($s['forecast_hourly'])) {
 			return null;
 		}
@@ -957,6 +969,8 @@ class energyManagerEngine {
 		$cap = max(1.0, (float) $cfg['batt_kwh']);
 		$target = (float) $cfg['batt_target'];
 		$soc = (float) $s['soc'];
+		$eff = self::effCharge($cfg);
+		$lost = 0.0;
 		$ecs = array();
 		foreach ($equips as $e) {
 			if ($e['type'] !== 'ecs' || $e['mode'] !== 'auto' || !empty($e['force_edf'])) {
@@ -984,11 +998,53 @@ class energyManagerEngine {
 				$ecs[$i]['need'] -= $take;
 				$net -= $take;
 			}
-			$bat = ($net > 0) ? min($net, (float) $levelW / 1000 * $frac) : $net;
-			$bat = ($bat > 0) ? $bat * self::effCharge($cfg) : $bat / self::effCharge($cfg); // pertes de la batterie
-			$soc = min($target, $soc + $bat / $cap * 100);
+			if ($net > 0) {
+				$bat = min($net, (float) $levelW / 1000 * $frac);
+				$lost += $net - $bat;
+				$next = $soc + $bat * $eff / $cap * 100;
+				// ce que la batterie ne peut plus prendre au-delà de sa cible, ramené côté maison
+				$lost += max(0.0, $next - max($soc, $target)) / 100 * $cap / $eff;
+				$soc = min($target, $next);
+			} else {
+				$soc = $soc + $net / $eff / $cap * 100;
+			}
 		}
-		return $soc;
+		return array('soc' => $soc, 'lost' => $lost);
+	}
+
+	/** Soleil qui serait perdu d'ici le soir (kWh), batterie chargeant à fond ; null sans prévision horaire. */
+	public static function lostBeforeEvening(array $s, array $cfg, array $equips) {
+		$sim = self::eveningSim($s, $cfg, $equips, (float) $cfg['charge_max']);
+		return ($sim === null) ? null : $sim['lost'];
+	}
+
+	/**
+	 * Règle du prêt : la batterie ne prête à un consommateur que le soleil ne couvre pas que si la nuit reste couverte
+	 * ET que le soleil le lui rendra (assez de soleil perdu d'ici le soir pour la recharger).
+	 * @param float $projected SOC projeté au soir (calcul de decide())
+	 * @param float $drawW puissance prêtée (W), comptée sur une heure
+	 * @param bool $teslaActive Tesla en solaire avec de la place : c'est elle qui prendrait ce soleil
+	 * @return array ok (bool), why (texte)
+	 */
+	public static function loanAllowed(array $s, array $cfg, array $equips, $projected, $drawW, $teslaActive) {
+		if (!isset($s['batt']) || !is_numeric($s['batt'])) {
+			return array('ok' => false, 'why' => 'prêt refusé : batterie non mesurée');
+		}
+		if ($teslaActive) {
+			return array('ok' => false, 'why' => 'prêt refusé : la Tesla prendrait ce soleil');
+		}
+		if ((float) $projected < (float) $cfg['night_reserve']) {
+			return array('ok' => false, 'why' => 'prêt refusé : la nuit ne serait plus couverte (SOC projeté ' . round($projected) . ' % < réserve ' . round($cfg['night_reserve']) . ' %)');
+		}
+		$lost = self::lostBeforeEvening($s, $cfg, $equips);
+		if ($lost === null) {
+			return array('ok' => false, 'why' => 'prêt refusé : pas de prévision horaire');
+		}
+		$need = max(0.0, (float) $drawW) / 1000 + (float) $cfg['lost_margin_kwh'];
+		if ($lost < $need) {
+			return array('ok' => false, 'why' => 'prêt refusé : le soleil ne le lui rendrait pas (' . round($lost, 1) . ' kWh perdus prévus < ' . round($need, 1) . ' kWh)');
+		}
+		return array('ok' => true, 'why' => 'prêt accordé : ' . round($lost, 1) . ' kWh de soleil perdus sinon d\'ici ce soir');
 	}
 
 	/**
