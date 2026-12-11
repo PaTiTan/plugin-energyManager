@@ -48,6 +48,8 @@ Plugin Jeedom (4.6.2, PHP 8.2, français uniquement). Objectif : **ne jamais pr�
 
 15. **Habitudes et plan** (spec § 5.3-5.5 bis) : consommation de la maison hors équipements du plugin apprise une fois par jour sur l'historique de la commande Maison (moins l'historique des équipements), grille 7 jours × 24 heures de médianes sur 5 semaines (3 à 8), case connue dès 3 valeurs, jour retenu à 20 heures mesurées, grille dès 7 jours. Ces habitudes remplacent le talon dans les prévisions du soir (curseur de charge, réserve de nuit du ballon, plan du ballon). Plan heure par heure jusqu'au lendemain 24:00 (soleil pessimiste, habitudes, ballon, batterie avec ses pertes, achats EDF HC/HP, soleil perdu, période grise), recalculé toutes les 15 min et publié dans la commande « Plan » ; le widget en montre un résumé repliable et les courbes. Les équipements que le plugin fait consommer apparaissent au-dessus de la maison, la couleur du flux disant l'origine de l'énergie (soleil, prêt de la batterie, EDF).
 
+16. **Le plugin explique, il n'attend jamais** (spec § 5.6-5.7) : fenêtre de dialogue dans le widget (plan du jour, bilan du soir, explications des décisions notables, imprévus, questions OUI / NON non bloquantes). Les imprévus (consommation anormale, soleil très en dessous de la prévision au point que le plan ne tient plus) envoient un message Discord court, au plus un par sujet et par jour, trois par jour, jamais la nuit. Logique dans la classe pure `energyManagerDialog` ; magasin en cache, commande info « Dialogue » ; les clics du widget passent par une file appliquée par le démon (une seule écriture du magasin).
+
 ## 3. Architecture
 
 ```
@@ -59,12 +61,13 @@ core/class/    energyManager.class.php        eqLogic + cmd + démon + E/S Jeedo
                energyManagerClim.class.php    clims PUR, appelé par le moteur : détection des commandes jMQTT, matin/soir, régulation de consigne, avis, mémoire
                energyManagerHabits.class.php  habitudes PUR : énergie horaire d'une série, grille 7 x 24 de médianes, texte
                energyManagerPlan.class.php    plan PUR : simulation heure par heure jusqu'au lendemain soir, textes du résumé
+               energyManagerDialog.class.php  dialogue PUR : messages, explications, bilan, imprévus, limites Discord
                (moteur : chargeLevel/projectEvening pour le curseur de charge, ecsNeed/ecsLearnedNeed/ecsEnergyStep pour le ballon)
 core/ajax/     simulateur (moteur sur valeurs saisies)
 core/template/ widget powerFlow (dashboard + mobile)
 desktop/       page des équipements, simulateur, JS, CSS
 docs/          documentation utilisateur (fr_FR) et ce document
-tests/         php tests/engine_test.php (moteur), php tests/preview_test.php (aperçu), php tests/charge_test.php (curseur, ballon), php tests/clim_test.php (clims), php tests/jeedom_rules_test.php (règles Jeedom), php tests/habits_test.php (habitudes), php tests/plan_test.php (plan), node tests/widget_check.js (widget)
+tests/         php tests/engine_test.php (moteur), php tests/preview_test.php (aperçu), php tests/charge_test.php (curseur, ballon), php tests/clim_test.php (clims), php tests/jeedom_rules_test.php (règles Jeedom), php tests/habits_test.php (habitudes), php tests/plan_test.php (plan), php tests/dialog_test.php (dialogue), node tests/widget_check.js (widget)
 ```
 
 Équipements : `manager` (un seul, porte le widget et les sélecteurs), `simple` (radiateur), `ecs`, `tesla`, `clim` (un par split).
@@ -91,6 +94,7 @@ Livré (voir le changelog) :
 - **v0.15** : pilotage des climatisations (tri-split Mitsubishi, ESP32 en jMQTT) par la consigne, module `energyManagerClim`, widget et aperçu.
 - **v0.16** : soleil direct d'abord, règle du prêt de la batterie, chauffe EDF du ballon onduleur à 0 W, période grise, rendement de la batterie (première version de la « mini IA », spec `2026-12-11-mini-ia-design.md`).
 - **v0.17** : habitudes de consommation, plan jusqu'au lendemain soir, résumé repliable et courbes dans le widget, équipements actifs au-dessus de la maison.
+- **v0.18** : fenêtre de dialogue (plan du jour, bilan, explications, imprévus avec message Discord), widget qui tient dans son cadre.
 
 À venir :
 

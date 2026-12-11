@@ -26,6 +26,7 @@ php tests/jeedom_rules_test.php
 php tests/clim_test.php
 php tests/habits_test.php
 php tests/plan_test.php
+php tests/dialog_test.php
 ```
 
 Attendu : « No syntax errors detected » pour chaque fichier, puis sept fois `Tous les tests passent.`
@@ -99,6 +100,13 @@ Le simulateur (page du plugin) ne gère pas les clims.
 ## 8. Mettre à jour
 
 Quand une nouvelle version est publiée, relancez la mise à jour du plugin depuis **Plugins → Gestion des plugins**.
+
+### Vérifier la fenêtre de dialogue (0.18.0)
+
+1. Le bouton **Messages** apparaît à droite de « Pilotage actif ». Au premier soleil du matin (au plus tard 9 h), la pastille passe à 1 : le volet montre le **plan du jour**.
+2. À 20 h, le **bilan** arrive. Il faut que la commande Réseau soit lue ; sinon il est marqué « mesures incomplètes ».
+3. Si la taille du widget est fixée, ouvrez **Messages** puis **Voir la journée** : rien ne doit dépasser du cadre.
+4. Les messages Discord d'imprévu partent sur le canal des alertes, hors simulation.
 
 ### Vérifier le plan (0.17.0)
 
