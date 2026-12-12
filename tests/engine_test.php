@@ -439,13 +439,13 @@ check('réserve : 6 kWh + 15 % de marge sur 16 kWh + SOC mini = 53 %', energyMan
 check('réserve : plafonnée à 95 %', energyManagerEngine::reserveFromNeed(40, $cfgNuit) == 95.0);
 check('réserve : au moins SOC mini + 10 %', energyManagerEngine::reserveFromNeed(0.1, $cfgNuit) == 20.0);
 
-// 35. Aucune injection sans Tesla active : on réduit dès que l'injection dépasse la tolérance de mesure (50 W)
-$r = energyManagerEngine::decide(base(array('pv' => 3000, 'grid' => -300, 'batt' => 0, 'soc' => 100, 'equips' => array())));
-check('sans Tesla : injection de 300 W ramenée à zéro', ($a = find_action($r, 'hoymiles')) !== null && $a['value'] == 2700);
+// 35. Sans Tesla active : au-delà de la tolérance de 300 W (dernier recours), l'injection est ramenée à zéro
+$r = energyManagerEngine::decide(base(array('pv' => 3000, 'grid' => -400, 'batt' => 0, 'soc' => 100, 'equips' => array())));
+check('sans Tesla : injection de 400 W ramenée à zéro', ($a = find_action($r, 'hoymiles')) !== null && $a['value'] == 2600);
 
 $teslaDebranchee = array_merge($teslaEnCharge, array('active' => false, 'power_real' => 0, 'tesla_mode' => 'Stand-By', 'plugged' => false));
-$r = energyManagerEngine::decide(base(array('pv' => 3000, 'grid' => -300, 'batt' => 0, 'soc' => 100, 'equips' => array($teslaDebranchee))));
-check('Tesla non active : injection de 300 W ramenée à zéro', ($a = find_action($r, 'hoymiles')) !== null && $a['value'] == 2700);
+$r = energyManagerEngine::decide(base(array('pv' => 3000, 'grid' => -400, 'batt' => 0, 'soc' => 100, 'equips' => array($teslaDebranchee))));
+check('Tesla non active : injection de 400 W ramenée à zéro', ($a = find_action($r, 'hoymiles')) !== null && $a['value'] == 2600);
 
 // 35b. La batterie peut absorber davantage : on libère ce qu'elle peut prendre
 $r = energyManagerEngine::decide(base(array('soc' => 60, 'pv' => 3000, 'grid' => -20, 'batt' => 1000, 'hoy_limit' => 3000, 'equips' => array(),
@@ -760,6 +760,23 @@ check('Solcast récupéré hier soir, lu à 9 h : décalage 1 (son J+1 est aujou
 check('Solcast récupéré il y a 2 jours : ignoré', energyManagerEngine::solcastShift(strtotime('2026-12-10 20:45:00'), strtotime('2026-12-12 09:00:00')) === null);
 check('Solcast sans date de collecte : décalage 0 (comme avant)', energyManagerEngine::solcastShift(null, $noon) === 0);
 check('Solcast daté du futur (horloge) : décalage 0', energyManagerEngine::solcastShift($noon + 600, $noon) === 0);
+
+// Limitation Hoymiles = dernier recours : seuil de 300 W injectés, et pas tant qu'une clim peut encore monter
+$r = energyManagerEngine::decide(base(array('grid' => -79, 'pv' => 4000, 'equips' => array())));
+check('Hoymiles : 79 W injectés, pas de limitation (seuil 300 W)', find_action($r, 'hoymiles') === null);
+$r = energyManagerEngine::decide(base(array('grid' => -280, 'pv' => 4000, 'equips' => array())));
+check('Hoymiles : 280 W injectés, pas de limitation', find_action($r, 'hoymiles') === null);
+$r = energyManagerEngine::decide(base(array('grid' => -350, 'pv' => 4000, 'equips' => array())));
+check('Hoymiles : 350 W injectés et rien à démarrer, limitation à 3650 W', ($a = find_action($r, 'hoymiles')) !== null && $a['value'] == 3650);
+$mc = array('clim' => array('day' => date('Ymd', 1000000), 'above_since' => 990000, 'below_since' => 0,
+	'groups' => array('g' => array('started' => 1, 'stopped' => 0, 'last_step' => 0)),
+	'splits' => array(7 => array('origin' => 18, 'ceiling' => 23, 'mode' => 'heat', 'on_by_us' => 1))));
+$r = energyManagerEngine::decide(base(array('grid' => -400, 'season' => 'heat', 'equips' => array(climEq(7, array('mode_read' => 'heat', 'setpoint' => 20))), 'mem' => $mc)));
+check('Hoymiles : 400 W injectés, clim sous son plafond : la clim monte, Hoymiles attend', find_action($r, 'clim_setpoint', array('id' => 7)) !== null && find_action($r, 'hoymiles') === null);
+$r = energyManagerEngine::decide(base(array('grid' => -700, 'season' => 'heat', 'equips' => array(climEq(7, array('mode_read' => 'heat', 'setpoint' => 20))), 'mem' => $mc)));
+check('Hoymiles : 700 W (injection critique) : limitation malgré la clim', find_action($r, 'hoymiles') !== null);
+$r = energyManagerEngine::decide(base(array('grid' => -400, 'season' => 'heat', 'equips' => array(climEq(7, array('mode_read' => 'heat', 'setpoint' => 23))), 'mem' => $mc)));
+check('Hoymiles : 400 W injectés, clim au plafond : limitation', find_action($r, 'hoymiles') !== null);
 
 echo PHP_EOL . ($fail === 0 ? 'Tous les tests passent.' : $fail . ' test(s) en échec.') . PHP_EOL;
 exit($fail === 0 ? 0 : 1);

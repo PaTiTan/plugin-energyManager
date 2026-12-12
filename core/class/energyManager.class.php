@@ -882,6 +882,7 @@ class energyManager extends eqLogic {
 			'hoy_max' => (float) self::cfg('hoy_max', 7600),
 			'inj_critical' => (float) self::cfg('inj_critical', 500),
 			'inj_legal' => (float) self::cfg('inj_legal', 3000),
+			'hoy_inj_tol' => (float) self::cfg('hoy_inj_tol', 300),
 			'imp_off' => (float) self::cfg('imp_off', 150),
 			'min_pv' => (float) self::cfg('min_pv', 300),
 			'tesla_priority' => self::cfg('tesla_priority', 'tesla'),
