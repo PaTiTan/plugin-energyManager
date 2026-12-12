@@ -2199,6 +2199,10 @@ class energyManager extends eqLogic {
 			$fc = self::readCmd(self::cfg('cmd_forecast_kwh'));
 			$none['kwh'] = ($fc !== null && is_numeric($fc['value'])) ? (float) $fc['value'] : null;
 			self::solcastWhy('aucun équipement Solcast choisi dans la configuration (section Prévisions)', 'aucun équipement Solcast choisi dans la configuration (section Prévisions)');
+			if ((string) cache::byKey('energyManager::solcast_none')->getValue('') !== date('YmdH') . '|noid') {
+				cache::set('energyManager::solcast_none', date('YmdH') . '|noid');
+				log::add('energyManager', 'info', 'Solcast : aucun équipement choisi dans la configuration (valeur lue : « ' . (string) self::cfg('solcast_eqlogic', '') . ' »), prévision non utilisée.');
+			}
 			return $none;
 		}
 		$eq = eqLogic::byId($id);
@@ -2304,8 +2308,8 @@ class energyManager extends eqLogic {
 			? 'Solcast n\'a pas encore été rafraîchi depuis minuit (demain sera connu à son prochain rafraîchissement)'
 			: 'ni « Prévision J+1 » ni « Jour 1 entre XXh et YYh » lisibles dans l\'équipement Solcast');
 		self::solcastWhy($whyToday, $whyTomorrow);
-		if ((string) cache::byKey('energyManager::solcast_ok')->getValue('') !== date('Ymd')) {
-			cache::set('energyManager::solcast_ok', date('Ymd'));
+		if ((string) cache::byKey('energyManager::solcast_ok')->getValue('') !== date('YmdH')) {
+			cache::set('energyManager::solcast_ok', date('YmdH')); // une ligne par heure : le journal dit toujours où en est la prévision
 			log::add('energyManager', 'info', 'Solcast : prévision utilisée (' . $seen . ($shift === 1 ? ' ; récupérée hier, J+1 pris comme aujourd\'hui' : '') . ').');
 		}
 		return array('kwh' => $kwh, 'low_kwh' => $low, 'hourly' => $hourly, 'tomorrow' => $tomorrow);
