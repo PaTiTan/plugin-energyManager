@@ -2123,6 +2123,17 @@ class energyManager extends eqLogic {
 		return $v;
 	}
 
+	/** Prévision ignorée : une trace par heure et par raison dans le journal, puis la réponse « inconnu ». */
+	private static function solcastNone(array $_none, $_why) {
+		// une trace par heure et par raison : la prévision est lue à chaque cycle
+		$k = date('YmdH') . '|' . $_why;
+		if ((string) cache::byKey('energyManager::solcast_none')->getValue('') !== $k) {
+			cache::set('energyManager::solcast_none', $k);
+			log::add('energyManager', 'info', 'Solcast : prévision non utilisée : ' . $_why . '.');
+		}
+		return $_none;
+	}
+
 	/**
 	 * Prévision solaire : équipement Solcast (commandes retrouvées par leur nom, valeurs en Wh),
 	 * sinon la commande générique cmd_forecast_kwh (kWh restants, sans détail horaire).
@@ -2139,7 +2150,7 @@ class energyManager extends eqLogic {
 		}
 		$eq = eqLogic::byId($id);
 		if (!is_object($eq) || !$eq->getIsEnable()) {
-			return $none;
+			return self::solcastNone($none, 'équipement Solcast ' . $id . ' absent ou désactivé');
 		}
 		$kwh = null;
 		$low = null;
@@ -2181,7 +2192,7 @@ class energyManager extends eqLogic {
 			}
 			if ($isErr) {
 				if ((int) $v === 1) {
-					return $none;
+					return self::solcastNone($none, 'Solcast signale une erreur de récupération des données');
 				}
 			} elseif ($isJ0) {
 				$kwh = is_numeric($v) ? (float) $v / 1000 : null;
@@ -2195,7 +2206,7 @@ class energyManager extends eqLogic {
 		}
 		$shift = energyManagerEngine::solcastShift($age, time());
 		if ($shift === null) {
-			return $none;
+			return self::solcastNone($none, 'prévision récupérée le ' . date('d/m H:i', (int) $age) . ' (plus de 1 jour)');
 		}
 		if ($shift === 1) {
 			// récupérée hier (Solcast n'a pas été rafraîchi depuis minuit) : son J+1 est la prévision d'aujourd'hui, demain est inconnu
@@ -2205,13 +2216,13 @@ class energyManager extends eqLogic {
 			$t1 = array('kwh' => null, 'low_kwh' => null, 'hourly' => array_fill(0, 24, null));
 		}
 		if ($kwh === null) {
-			return $none;
+			return self::solcastNone($none, 'total « Prévision J+' . $shift . ' » illisible (récupérée le ' . (($age === null) ? '?' : date('d/m H:i', (int) $age)) . ')');
 		}
 		if (count(array_filter($hourly, 'is_numeric')) === 0) {
 			// commandes horaires introuvables (renommées ?) : pas de plan horaire plutôt qu'un soleil compté à zéro (EDF tous les jours)
 			if ((string) cache::byKey('energyManager::solcast_warn')->getValue('') !== date('Ymd')) {
 				cache::set('energyManager::solcast_warn', date('Ymd'));
-				log::add('energyManager', 'warning', 'Solcast : aucune commande « Jour 0 entre XXh et YYh » lisible, prévision horaire ignorée.');
+				log::add('energyManager', 'warning', 'Solcast : aucune commande « Jour ' . $shift . ' entre XXh et YYh » lisible (récupérée le ' . (($age === null) ? '?' : date('d/m H:i', (int) $age)) . '), prévision horaire ignorée.');
 			}
 			$hourly = null;
 		}
