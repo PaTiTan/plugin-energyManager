@@ -119,7 +119,7 @@
 			<div class="dtxt" id="dtxt-#uid#"></div>
 		</div>
 		<div class="ovl msgs" id="dlg-#uid#" style="display:none">
-			<div class="dlgh"><span class="dlgt">Messages du plugin</span><a class="btn btn-xs btn-default" id="dread-#uid#">Tout lu</a><a class="btn btn-xs btn-default" id="dclose-#uid#">Fermer</a></div>
+			<div class="dlgh"><span class="dlgt">Messages du plugin</span><a class="btn btn-xs btn-default" id="dread-#uid#" title="Éteint la pastille : ne supprime aucun message">Tout lu</a><a class="btn btn-xs btn-default" id="dplan-#uid#" title="Recalcule le plan et publie un nouveau message « plan du jour »">Nouveau plan</a><a class="btn btn-xs btn-default" id="dclose-#uid#">Fermer</a></div>
 			<div class="dlist" id="dlist-#uid#"></div>
 		</div>
 		</div>
@@ -479,6 +479,7 @@
 				render()
 			}
 			el('dread').onclick = function () { markRead(); render() }
+			el('dplan').onclick = function () { jeedom.cmd.execute({ id: '#dialog_plan_id#' }); this.blur() }
 			el('dclose').onclick = function () { panel = null; render() }
 			el('dlist').onclick = function (ev) {
 				var t = ev.target
