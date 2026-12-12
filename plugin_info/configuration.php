@@ -91,6 +91,7 @@ function em_val_row($key, $label, $default, $help = '', $unit = '') {
 		<?php em_val_row('alert_rearm', '{{Délai de réarmement d\'une alerte}}', '120', '{{Une alerte disparue n\'est réarmée qu\'après ce délai sans réapparaître (antirebond).}}', 's'); ?>
 		<?php em_val_row('inj_critical', '{{Injection critique}}', '500', '', 'W'); ?>
 		<?php em_val_row('inj_legal', '{{Injection maximale légale}}', '3000', '', 'W'); ?>
+		<?php em_val_row('hoy_inj_tol', '{{Injection tolérée avant limitation Hoymiles}}', '300', '{{La limitation des micro-onduleurs est le dernier recours : sans Tesla active, elle ne se déclenche qu\'au-dessus de cette injection, et jamais tant qu\'une clim peut encore monter (sauf injection critique).}}', 'W'); ?>
 
 		<legend><i class="fas fa-moon"></i> {{Batterie : réserve de nuit et ballon}}</legend>
 		<?php em_val_row('night_reserve', '{{Réserve de nuit manuelle (SOC à laisser au soir)}}', '50', '{{Utilisée quand le mode Auto du widget est désactivé (jauge du widget). Le ballon ne passe avant la batterie que si le SOC projeté au soir reste au-dessus.}}', '%'); ?>

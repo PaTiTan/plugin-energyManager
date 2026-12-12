@@ -39,6 +39,7 @@ class energyManagerEngine {
 		'hoy_max'           => 7600,  // W - limite maximale des micro-onduleurs
 		'hoy_step_up'       => 200,   // W - pas de remontée de la limite Hoymiles
 		'hoy_min_delta'     => 50,    // W - écart minimal pour écrire la limite Hoymiles (flash)
+		'hoy_inj_tol'       => 300,   // W - injection tolérée avant de limiter Hoymiles (dernier recours) quand la Tesla n'a pas de budget
 		'hoy_write_interval'=> 60,    // s - délai mini entre 2 écritures Hoymiles (hors injection critique)
 		'inj_critical'      => 500,   // W - injection considérée critique
 		'inj_legal'         => 3000,  // W - maximum légal (jamais atteint si tout va bien)
@@ -568,7 +569,10 @@ class energyManagerEngine {
 		$mem['tesla_prev_w'] = $teslaPower;
 
 		$allowed = ($budget !== null) ? (float) $budget : 0.0;
-		$band = ($budget !== null) ? (float) $cfg['hoy_band'] : (float) $cfg['hoy_min_delta'];
+		// La limitation Hoymiles est le dernier recours : pas en dessous de hoy_inj_tol d'injection (sans budget Tesla), et pas tant
+		// qu'une clim peut encore monter d'un pas (sauf injection critique : le pas de clim est lent, 0,5 °C toutes les 4 min).
+		$band = ($budget !== null) ? (float) $cfg['hoy_band'] : max((float) $cfg['hoy_min_delta'], (float) $cfg['hoy_inj_tol']);
+		$climPending = ($climRes !== null && !$radAllowed && $injection < $cfg['inj_critical']);
 		// injection qui restera quand le consommateur démarré dans ce cycle aura pris sa puissance
 		$injNet = max(0.0, $injection - $startedPower);
 		// Soutirage qui justifie de remettre la limite au maximum : au-delà de la tolérance Tesla et de l'écart minimal d'écriture (bruit de mesure)
@@ -576,7 +580,7 @@ class energyManagerEngine {
 
 		// Sans soleil (production < min_pv), une "injection" vient de la régulation du Victron, pas des panneaux :
 		// réduire la limite Hoymiles n'y changerait rien et userait sa mémoire flash.
-		if ($daytime && $injNet > $allowed + $band) {
+		if ($daytime && $injNet > $allowed + $band && !$climPending) {
 			// trop d'injection : on réduit juste ce qu'il faut pour revenir au budget (zéro sans Tesla active)
 			$newHoy = max(0, min($hoyLimit, $pv) - $injNet + $allowed);
 			if ($budget !== null) {
