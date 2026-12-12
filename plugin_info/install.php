@@ -70,6 +70,14 @@ function energyManager_defaults() {
 	}
 	// les habitudes sont réapprises au prochain cycle après une mise à jour (le journal détaille alors chaque source)
 	cache::set('energyManager::habits_day', '');
+	// mode réel : une clim « allumée » seulement en simulation (jamais commandée pour de vrai) est oubliée, elle refera la séquence du matin
+	if ((int) config::byKey('simulation', 'energyManager', 1) === 0) {
+		try {
+			energyManager::purgeSimClims();
+		} catch (Throwable $e) {
+			log::add('energyManager', 'error', 'Mise à jour : ' . $e->getMessage());
+		}
+	}
 }
 
 function energyManager_remove() {

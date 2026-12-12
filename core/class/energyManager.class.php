@@ -302,6 +302,14 @@ class energyManager extends eqLogic {
 			$hcAfternoon = $hcI['afternoon'];
 			$hcAfternoonEnd = $hcI['afternoon_end'];
 
+			// passage simulation -> réel détecté d'un cycle à l'autre, quel que soit le moyen (bouton du widget, page de configuration, scénario) :
+			// les clims « allumées » seulement en simulation sont oubliées et refont la séquence du matin avec de vrais ordres
+			$simNow = $simulation ? '1' : '0';
+			if ((string) cache::byKey('energyManager::sim_prev')->getValue('') === '1' && $simNow === '0') {
+				self::purgeSimClims();
+			}
+			cache::set('energyManager::sim_prev', $simNow);
+
 			$state = array(
 				'now' => $now, 'minute' => $minute,
 				'grid' => self::measure('cmd_grid', $stale, $staleAge),
