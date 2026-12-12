@@ -329,20 +329,39 @@ check('seuil à 100 % : la batterie passe d\'abord', find_action($r, 'charge_lim
 $r = energyManagerEngine::decide(base(array('pv' => 3000, 'grid' => 0, 'batt' => 500, 'cfg' => array('tesla_priority' => 'tesla'), 'equips' => array($teslaEnCharge))));
 check('Tesla en charge + priorité Tesla : charge batterie à 0 W', ($a = find_action($r, 'charge_limit')) !== null && $a['value'] == 0);
 
-// 30. Ballon "terminé" à midi mais l'eau est redescendue sous le minimum avant 16 h : on le rechauffe
+// 30. Une seule chauffe par jour : ballon « terminé » (thermostat atteint), l'eau redescend sous le minimum : on ne le rechauffe pas
 $r = energyManagerEngine::decide(base(array('minute' => 13 * 60, 'pv' => 4000, 'grid' => 0, 'batt' => 3000,
 	'equips' => array(ecs(array('done_today' => true, 'water_temp' => 45))))));
-check('ballon terminé mais froid (solaire) : rechauffe', find_action($r, 'equip', array('id' => 50, 'cmd' => 'on')) !== null);
+check('ballon terminé mais froid (solaire) : pas de réchauffage', find_action($r, 'equip', array('id' => 50, 'cmd' => 'on')) === null);
 
 $r = energyManagerEngine::decide(base(array('minute' => 15 * 60, 'pv' => 100, 'batt' => 0, 'hc_afternoon' => true,
 	'equips' => array(ecs(array('done_today' => true, 'water_temp' => 45))))));
-check('ballon terminé mais froid (HC d\'après-midi) : chauffe EDF', find_action($r, 'equip', array('id' => 50, 'cmd' => 'on')) !== null);
+check('ballon terminé mais froid (HC d\'après-midi) : pas de chauffe EDF', find_action($r, 'equip', array('id' => 50, 'cmd' => 'on')) === null);
 
 $r = energyManagerEngine::decide(base(array('minute' => 16 * 60 + 5, 'pv' => 3000, 'batt' => 0,
 	'equips' => array(ecs(array('done_today' => true, 'water_temp' => 45))))));
 $al = null;
 foreach ($r['alerts'] as $x) { if (strpos($x['key'], 'ecs_deadline') === 0) { $al = $x; } }
-check('ballon terminé mais froid à l\'échéance : pas de chauffe et alerte', find_action($r, 'equip', array('cmd' => 'on')) === null && $al !== null);
+check('ballon terminé mais froid à l\'échéance : ni chauffe ni alerte (une seule chauffe par jour)', find_action($r, 'equip', array('cmd' => 'on')) === null && $al === null);
+
+// 30b. Température minimale atteinte dans la journée : on le laisse finir jusqu'à son thermostat, puis plus de chauffe
+$r = energyManagerEngine::decide(base(array('minute' => 12 * 60, 'pv' => 4000, 'grid' => 0, 'batt' => 3000,
+	'equips' => array(ecs(array('hot_today' => true, 'min_temp' => 53, 'water_temp' => 53.5, 'is_on' => true, 'power_real' => 2300))))));
+check('53 °C atteints, ballon qui chauffe : on ne le coupe pas', find_action($r, 'equip', array('id' => 50, 'cmd' => 'off')) === null);
+$r = energyManagerEngine::decide(base(array('minute' => 13 * 60, 'pv' => 4000, 'grid' => 0, 'batt' => 3000,
+	'equips' => array(ecs(array('hot_today' => true, 'min_temp' => 53, 'water_temp' => 50, 'is_on' => false))))));
+check('53 °C atteints plus tôt, eau redescendue, ballon à l\'arrêt : pas de nouvelle chauffe', find_action($r, 'equip', array('id' => 50, 'cmd' => 'on')) === null);
+$r = energyManagerEngine::decide(base(array('minute' => 15 * 60, 'pv' => 100, 'batt' => 0, 'hc_afternoon' => true,
+	'equips' => array(ecs(array('hot_today' => true, 'min_temp' => 53, 'water_temp' => 50, 'is_on' => false))))));
+check('53 °C atteints, HC d\'après-midi : pas de chauffe EDF', find_action($r, 'equip', array('id' => 50, 'cmd' => 'on')) === null);
+$r = energyManagerEngine::decide(base(array('minute' => 16 * 60 + 5, 'pv' => 3000, 'batt' => 0,
+	'equips' => array(ecs(array('hot_today' => true, 'min_temp' => 53, 'water_temp' => 50, 'is_on' => false))))));
+$al = null;
+foreach ($r['alerts'] as $x) { if (strpos($x['key'], 'ecs_deadline') === 0) { $al = $x; } }
+check('53 °C atteints plus tôt : pas d\'alerte d\'échéance', $al === null);
+$r = energyManagerEngine::decide(base(array('minute' => 9 * 60, 'pv' => 4000, 'grid' => 0, 'batt' => 3000,
+	'equips' => array(ecs(array('min_temp' => 53, 'water_temp' => 45))))));
+check('jour suivant (rien atteint) : le ballon chauffe', find_action($r, 'equip', array('id' => 50, 'cmd' => 'on')) !== null);
 
 // 31. Tesla branchée : passage automatique en Solaire, une seule fois par branchement
 $teslaStandby = array('id' => 95, 'type' => 'tesla', 'name' => 'Tesla', 'mode' => 'auto', 'active' => false, 'power_real' => 0, 'power_theo' => 7200,
