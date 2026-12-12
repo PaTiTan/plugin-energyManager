@@ -22,8 +22,10 @@
 		.emw-#uid# .tile.on { border-color:#4ec9b0 }
 		.emw-#uid# .tile b { display:block; font-size:15px }
 		.emw-#uid# .ctl { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; align-items:center; font-size:12px }
-		.emw-#uid# .ctl .btn { padding:2px 8px }
-		.emw-#uid# .ctl .btn.active { background:#4ec9b0; color:#0b1620; border-color:#4ec9b0 }
+		.emw-#uid# .ctl .btn { padding:2px 8px; opacity:.55 }
+		.emw-#uid# .ctl .btn.active { opacity:1; background:#4ec9b0 !important; color:#0b1620 !important; border-color:#e8f3fa !important; font-weight:700; box-shadow:0 0 0 2px rgba(78,201,176,.6) }
+		.emw-#uid# .ctl .btn.active::before { content:'\2713\00a0' }
+		.emw-#uid# .ctl #bson-#uid#.active { background:#f5a623 !important; box-shadow:0 0 0 2px rgba(245,166,35,.6) }
 		.emw-#uid# .dec { margin-top:6px; font-size:11px; color:#8fb0c4 }
 		.emw-#uid# .led { display:inline-block; width:16px; height:16px; border-radius:50%; cursor:pointer; border:2px solid #0b1620; vertical-align:middle }
 		.emw-#uid# .led.g { background:#3ecf63; box-shadow:0 0 6px #3ecf63 }
@@ -237,17 +239,20 @@
 			function drawActive() {
 				var fl = parseJ(V.flows)
 				fl = Array.isArray(fl) ? fl : []
-				var n = Math.min(3, fl.length), xs = { 1: [455], 2: [380, 470], 3: [290, 380, 470] }[n] || [], h = ''
+				// une bulle par équipement (une par clim), 5 au plus, alignées à droite au-dessus de la maison
+				var n = Math.min(5, fl.length), h = ''
 				for (var i = 0; i < n; i++) {
-					var f = fl[i], src = SRC[f.s] || SRC.soleil, cx = xs[i] + 40
-					var wire = (cx === 495) ? 'M495 95 V48' : 'M495 95 V72 H' + cx + ' V48'
+					var f = fl[i], src = SRC[f.s] || SRC.soleil, x = 490 - (n - 1 - i) * 72, cx = x + 33
+					var wire = (Math.abs(cx - 495) < 3) ? 'M495 95 V44' : 'M495 95 V68 H' + cx + ' V44'
+					var main = (f.w === null || f.w === undefined) ? '<text x="33" y="26" style="font-size:10px;fill:#8fb0c4" text-anchor="middle">commune</text>'
+						: '<text x="33" y="26" style="font-size:12px;fill:#e8f3fa" text-anchor="middle">' + Math.round(num(f.w)) + ' W</text>'
 					h += '<path class="wire" d="' + wire + '"/><path class="flow on" stroke="' + src[0] + '" d="' + wire + '"/>'
-						+ '<g transform="translate(' + xs[i] + ',6)"><rect width="80" height="42" rx="8" fill="#1b2a38" stroke="' + src[0] + '" stroke-width="2"/>'
-						+ '<text x="40" y="13" style="font-size:10px;fill:#8fb0c4" text-anchor="middle">' + esc(String(f.n || '').slice(0, 14)) + '</text>'
-						+ '<text x="40" y="27" style="font-size:12px;fill:#e8f3fa" text-anchor="middle">' + Math.round(num(f.w)) + ' W</text>'
-						+ '<text x="40" y="38" style="font-size:9px;fill:' + src[0] + '" text-anchor="middle">' + src[1] + '</text></g>'
+						+ '<g transform="translate(' + x + ',2)">' + (f.t ? '<title>' + esc(String(f.t)) + '</title>' : '') + '<rect width="66" height="42" rx="8" fill="#1b2a38" stroke="' + src[0] + '" stroke-width="2"/>'
+						+ '<text x="33" y="12" style="font-size:9px;fill:#8fb0c4" text-anchor="middle">' + esc(String(f.n || '').slice(0, 12)) + '</text>'
+						+ main.replace(/y="26"/, 'y="25"')
+						+ '<text x="33" y="37" style="font-size:9px;fill:' + src[0] + '" text-anchor="middle">' + src[1] + '</text></g>'
 				}
-				if (fl.length > 3) { h += '<text x="550" y="64" style="font-size:12px;fill:#8fb0c4" text-anchor="end">+' + (fl.length - 3) + '</text>' }
+				if (fl.length > 5) { h += '<text x="' + (490 - 4 * 72 - 6) + '" y="26" style="font-size:12px;fill:#8fb0c4" text-anchor="end">+' + (fl.length - 5) + '</text>' }
 				if (h !== lastAct) { el('act').innerHTML = h; lastAct = h }
 			}
 			function drawSummary(plan) {
