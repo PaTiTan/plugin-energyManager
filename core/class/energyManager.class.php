@@ -2520,6 +2520,13 @@ class energyManager extends eqLogic {
 			if (!is_array($p) || !isset($p['t'], $p['value'])) {
 				continue;
 			}
+			if (($_now - (int) $p['t']) > 900) {
+				// ordre jamais confirmé depuis plus de 15 min (pilotage resté éteint, plugin arrêté…) : il ne dit plus rien de l'état actuel.
+				// On l'abandonne sans alerte ; si l'état voulu n'est pas atteint, le moteur renvoie l'ordre et il sera vérifié avec une relecture fraîche.
+				cache::set('energyManager::pending::' . $name, '{}');
+				log::add('energyManager', 'debug', 'Ordre ' . $name . ' en attente depuis ' . ($_now - (int) $p['t']) . ' s (envoyé à ' . self::hms($p['t']) . ') : abandonné sans alerte.');
+				continue;
+			}
 			$fb = self::readCmd(self::cfg($fbKey));
 			if ($fb === null) {
 				continue; // pas de retour configuré : rien à vérifier
