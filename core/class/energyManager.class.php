@@ -1181,7 +1181,7 @@ class energyManager extends eqLogic {
 		if (!is_object($main)) {
 			return;
 		}
-		$fp = md5(json_encode(array($_state['forecast_hourly'], isset($_state['forecast_tomorrow']) ? $_state['forecast_tomorrow'] : null, self::cfg('habits_meta', ''))));
+		$fp = md5(json_encode(array($_state['forecast_hourly'], isset($_state['forecast_tomorrow']) ? $_state['forecast_tomorrow'] : null, self::cfg('habits_meta', ''), self::cacheJson('energyManager::solcast_why'))));
 		$forced = (int) cache::byKey('energyManager::plan_renew')->getValue(0) > (int) cache::byKey('energyManager::plan_at')->getValue(0);
 		if (!$forced && $_now - (int) cache::byKey('energyManager::plan_at')->getValue(0) < 900 && (string) cache::byKey('energyManager::plan_fp')->getValue('') === $fp) {
 			return;
@@ -1233,7 +1233,8 @@ class energyManager extends eqLogic {
 		$plan['days'][0]['sun_n'] = $sunTodayN;
 		$plan['days'][1]['sun_n'] = $sunTomorrowN;
 		$sm = energyManagerPlan::summary($plan, array('weekday_today' => $wd, 'weekday_tomorrow' => ($wd + 1) % 7, 'habits' => self::habitsState()['state'],
-			'sun_n' => array($sunTodayN === null ? null : array_sum($sunTodayN), $sunTomorrowN === null ? null : array_sum($sunTomorrowN))));
+			'sun_n' => array($sunTodayN === null ? null : array_sum($sunTodayN), $sunTomorrowN === null ? null : array_sum($sunTomorrowN)),
+			'sun_why' => self::cacheJson('energyManager::solcast_why')));
 		$plan['days'][0]['text'] = $sm['today'];
 		$plan['days'][1]['text'] = $sm['tomorrow'];
 		// journée réelle : moyennes horaires (kW = kWh de l'heure) et SOC au début de chaque heure
@@ -2168,9 +2169,15 @@ class energyManager extends eqLogic {
 		return $v;
 	}
 
+	/** Raison de l'absence de prévision (aujourd'hui, demain) : écrite dans le texte du plan pour être lue sans ouvrir le journal. */
+	private static function solcastWhy($_today, $_tomorrow) {
+		cache::set('energyManager::solcast_why', json_encode(array($_today, $_tomorrow), JSON_UNESCAPED_UNICODE));
+	}
+
 	/** Prévision ignorée : une trace par heure et par raison dans le journal, puis la réponse « inconnu ». */
 	private static function solcastNone(array $_none, $_why) {
 		// une trace par heure et par raison : la prévision est lue à chaque cycle
+		self::solcastWhy($_why, $_why);
 		$k = date('YmdH') . '|' . $_why;
 		if ((string) cache::byKey('energyManager::solcast_none')->getValue('') !== $k) {
 			cache::set('energyManager::solcast_none', $k);
@@ -2191,6 +2198,7 @@ class energyManager extends eqLogic {
 		if ($id <= 0) {
 			$fc = self::readCmd(self::cfg('cmd_forecast_kwh'));
 			$none['kwh'] = ($fc !== null && is_numeric($fc['value'])) ? (float) $fc['value'] : null;
+			self::solcastWhy('aucun équipement Solcast choisi dans la configuration (section Prévisions)', 'aucun équipement Solcast choisi dans la configuration (section Prévisions)');
 			return $none;
 		}
 		$eq = eqLogic::byId($id);
@@ -2279,6 +2287,7 @@ class energyManager extends eqLogic {
 			}
 			$hourly = null;
 		}
+		$whyToday = ($hourly === null) ? 'aucune commande « Jour ' . $shift . ' entre XXh et YYh » lisible dans l\'équipement Solcast' : null;
 		// lendemain : horaire de Solcast, sinon le total J+1 réparti selon la forme horaire du jour ; rien de lisible : null
 		$tomorrow = null;
 		if (count(array_filter($t1['hourly'], 'is_numeric')) > 0) {
@@ -2291,6 +2300,10 @@ class energyManager extends eqLogic {
 			}
 			$tomorrow = array('kwh' => $t1['kwh'], 'low_kwh' => $t1['low_kwh'], 'hourly' => $spread);
 		}
+		$whyTomorrow = ($tomorrow !== null) ? null : (($shift === 1)
+			? 'Solcast n\'a pas encore été rafraîchi depuis minuit (demain sera connu à son prochain rafraîchissement)'
+			: 'ni « Prévision J+1 » ni « Jour 1 entre XXh et YYh » lisibles dans l\'équipement Solcast');
+		self::solcastWhy($whyToday, $whyTomorrow);
 		if ((string) cache::byKey('energyManager::solcast_ok')->getValue('') !== date('Ymd')) {
 			cache::set('energyManager::solcast_ok', date('Ymd'));
 			log::add('energyManager', 'info', 'Solcast : prévision utilisée (' . $seen . ($shift === 1 ? ' ; récupérée hier, J+1 pris comme aujourd\'hui' : '') . ').');

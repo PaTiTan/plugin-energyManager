@@ -180,20 +180,21 @@ class energyManagerPlan {
 			$line2 = 'Demain : ' . self::kwh(is_numeric($sunN[1] ?? null) ? $sunN[1] : array_sum($m['sun'])) . ' kWh de soleil, ' . self::battery($m, false);
 		}
 		$habits = isset($ctx['habits']) ? $ctx['habits'] : 'none';
+		$why = (isset($ctx['sun_why']) && is_array($ctx['sun_why'])) ? $ctx['sun_why'] : array(null, null);
 		return array(
 			'line1' => $line1,
 			'line2' => $line2,
-			'today' => self::dayText('Aujourd’hui', $t, isset($ctx['weekday_today']) ? (int) $ctx['weekday_today'] : 0, $habits, $sunN[0] ?? null),
-			'tomorrow' => self::dayText('Demain', $m, isset($ctx['weekday_tomorrow']) ? (int) $ctx['weekday_tomorrow'] : 0, $habits, $sunN[1] ?? null),
+			'today' => self::dayText('Aujourd’hui', $t, isset($ctx['weekday_today']) ? (int) $ctx['weekday_today'] : 0, $habits, $sunN[0] ?? null, $why[0] ?? null),
+			'tomorrow' => self::dayText('Demain', $m, isset($ctx['weekday_tomorrow']) ? (int) $ctx['weekday_tomorrow'] : 0, $habits, $sunN[1] ?? null, $why[1] ?? null),
 		);
 	}
 
-	private static function dayText($label, array $d, $weekday, $habits, $sunNormal = null) {
+	private static function dayText($label, array $d, $weekday, $habits, $sunNormal = null, $sunWhy = null) {
 		$cons = self::kwh(array_sum($d['cons']));
 		$wd = self::DAYS[max(0, min(6, $weekday))];
 		$txt = $label . ' : ';
 		if (!$d['known']) {
-			$txt .= 'soleil inconnu (pas de prévision), ';
+			$txt .= 'soleil inconnu (pas de prévision' . ((is_string($sunWhy) && $sunWhy !== '') ? ' : ' . $sunWhy : '') . '), ';
 		} elseif (is_numeric($sunNormal)) {
 			$txt .= self::kwh($sunNormal) . ' kWh de soleil prévus (' . self::kwh(array_sum($d['sun'])) . ' si plus de nuages), ';
 		} else {

@@ -48,6 +48,10 @@ check('P9b demain gris, habitudes partielles', $s['line2'] === 'Demain gris : p�
 $s = energyManagerPlan::summary(energyManagerPlan::build($in(array('tomorrow' => array('sun' => null, 'cons' => $cons)))), array('weekday_today' => 4, 'weekday_tomorrow' => 5, 'habits' => 'none'));
 check('P9c demain inconnu, pas d\'habitudes', $s['line2'] === 'Demain : prévision inconnue' && strpos($s['today'], 'talon') !== false);
 
+// P9d. la raison de l'absence de prévision est écrite dans le texte du jour concerné
+$s = energyManagerPlan::summary(energyManagerPlan::build($in(array('tomorrow' => array('sun' => null, 'cons' => $cons)))), array('weekday_today' => 4, 'weekday_tomorrow' => 5, 'habits' => 'complete', 'sun_why' => array(null, 'Solcast : équipement absent')));
+check('P9d raison de la prévision inconnue', strpos($s['tomorrow'], 'soleil inconnu (pas de prévision : Solcast : équipement absent)') !== false && strpos($s['today'], 'soleil inconnu') === false);
+
 // P10. Soleil normal et scénario « plus de nuages » dans les textes (affichage)
 $s = energyManagerPlan::summary(energyManagerPlan::build($in(array())), array('weekday_today' => 4, 'weekday_tomorrow' => 5, 'habits' => 'complete', 'sun_n' => array(32.5, 30)));
 check('P10 texte : soleil normal puis scénario prudent', strpos($s['today'], '32,5 kWh de soleil prévus (20 si plus de nuages)') !== false);
