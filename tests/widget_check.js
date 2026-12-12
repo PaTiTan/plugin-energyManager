@@ -107,7 +107,15 @@ for (const version of ['dashboard', 'mobile']) {
 	w = run(code, Object.assign({}, base, { plan_val: planOk, flows_val: fl(2) }), [])
 	check(version + ' W5 deux équipements : deux cases, flux orange et vert', (w['act-u1'].innerHTML.match(/<rect /g) || []).length === 2 && w['act-u1'].innerHTML.indexOf('#3ecf63') !== -1)
 	w = run(code, Object.assign({}, base, { plan_val: planOk, flows_val: fl(5) }), [])
-	check(version + ' W6 cinq équipements : trois cases et +2', (w['act-u1'].innerHTML.match(/<rect /g) || []).length === 3 && w['act-u1'].innerHTML.indexOf('+2') !== -1)
+	check(version + ' W6 cinq équipements : cinq cases, pas de +N', (w['act-u1'].innerHTML.match(/<rect /g) || []).length === 5 && w['act-u1'].innerHTML.indexOf('>+') === -1)
+	w = run(code, Object.assign({}, base, { plan_val: planOk, flows_val: fl(7) }), [])
+	check(version + ' W6b sept équipements : cinq cases et +2', (w['act-u1'].innerHTML.match(/<rect /g) || []).length === 5 && w['act-u1'].innerHTML.indexOf('+2') !== -1)
+	// chaque clim a sa bulle : la puissance de l'unité commune sur une seule, « commune » sur les autres, détail en infobulle
+	const climFl = JSON.stringify([{ n: 'Clim chambre', w: 222, s: 'soleil', c: 1, t: 'Chaud · consigne 21,5 °C · pièce 19,1 °C' }, { n: 'Clim Justine', w: null, s: 'soleil', c: 1, t: 'Chaud · consigne 20 °C' }, { n: 'Clim Raphael', w: null, s: 'soleil', c: 1 }])
+	w = run(code, Object.assign({}, base, { plan_val: planOk, flows_val: climFl }), [])
+	check(version + ' W9 trois clims : trois bulles, 222 W une fois, « commune » deux fois, infobulle',
+		(w['act-u1'].innerHTML.match(/<rect /g) || []).length === 3 && (w['act-u1'].innerHTML.match(/222 W/g) || []).length === 1
+		&& (w['act-u1'].innerHTML.match(/commune/g) || []).length === 2 && w['act-u1'].innerHTML.indexOf('<title>Chaud · consigne 21,5 °C · pièce 19,1 °C</title>') !== -1)
 	// soleil normal en pointillés, scénario prudent en bande pâle (quand le plan fournit sun_n)
 	const planN = JSON.parse(planOk); planN.days[0].sun_n = Array(24).fill(1.0); planN.days[1].sun_n = Array(24).fill(0.3)
 	w = run(code, Object.assign({}, base, { plan_val: JSON.stringify(planN), flows_val: '[]' }), [])

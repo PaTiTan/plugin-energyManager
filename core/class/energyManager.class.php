@@ -1478,7 +1478,9 @@ class energyManager extends eqLogic {
 
 	/**
 	 * Équipements que le plugin fait consommer, pour le widget : nom, puissance, origine (soleil, batterie, edf), du plus gros au plus petit.
-	 * Clims d'une même unité extérieure : une seule case. Interrupteur rouge ou simulation : aucun.
+	 * Chaque clim a sa bulle. Les clims d'une même unité extérieure partagent une puissance : elle n'est portée que par la première
+	 * (w = null pour les autres, le widget écrit « commune »), et les bulles d'un groupe restent côte à côte.
+	 * Interrupteur rouge ou simulation : aucun.
 	 */
 	private static function flowsList(array $_state, array $_result, $_simulation) {
 		if ($_simulation || (int) self::cfg('pilot_active', 1) !== 1 || !isset($_result['info']['flows']) || !is_array($_result['info']['flows'])) {
@@ -1488,30 +1490,62 @@ class energyManager extends eqLogic {
 		foreach ($_state['all_equips'] as $e) {
 			$byId[(int) $e['id']] = $e;
 		}
+		$short = function ($n) {
+			return trim((string) preg_replace('/^energy\s+/iu', '', (string) $n));
+		};
 		$out = array();
-		$groups = array();
+		$sum = array();
+		$best = array(); // groupe => array(puissance, id) de la clim qui porte la puissance commune (la plus chargée, puis la première)
 		foreach ($_result['info']['flows'] as $f) {
 			$e = isset($byId[(int) $f['id']]) ? $byId[(int) $f['id']] : null;
 			if ($e === null) {
 				continue;
 			}
-			if ($e['type'] === 'clim' && isset($e['group']) && $e['group'] === 'global') {
-				if (!isset($groups['global'])) {
-					$groups['global'] = count($out);
-					$out[] = array('n' => $e['name'], 'w' => 0.0, 's' => $f['src'], 'k' => 0);
-				}
-				$i = $groups['global'];
-				$out[$i]['w'] += (float) $e['power_real'];
-				$out[$i]['k']++;
-				if ($out[$i]['k'] > 1) {
-					$out[$i]['n'] = 'Clims';
-				}
+			if ($e['type'] !== 'clim') {
+				$out[] = array('n' => $short($e['name']), 'w' => (float) $e['power_real'], 's' => $f['src'], '_k' => (float) $e['power_real'], '_c' => 1);
 				continue;
 			}
-			$out[] = array('n' => $e['name'], 'w' => (float) $e['power_real'], 's' => $f['src'], 'k' => 1);
+			$shared = (isset($e['group']) && $e['group'] === 'global');
+			$g = $shared ? 'global' : ('own' . (int) $e['id']);
+			$sum[$g] = (isset($sum[$g]) ? $sum[$g] : 0.0) + (float) $e['power_real'];
+			$tip = array();
+			if (isset($e['mode_read']) && $e['mode_read'] !== null) {
+				$tip[] = self::climModeLabel($e['mode_read']);
+			}
+			if (isset($e['setpoint']) && is_numeric($e['setpoint'])) {
+				$tip[] = 'consigne ' . str_replace('.', ',', (string) round((float) $e['setpoint'], 1)) . ' °C';
+			}
+			if (isset($e['room_temp']) && is_numeric($e['room_temp'])) {
+				$tip[] = 'pièce ' . str_replace('.', ',', (string) round((float) $e['room_temp'], 1)) . ' °C';
+			}
+			$p = (float) $e['power_real'];
+			if (!isset($best[$g]) || $p > $best[$g][0] || ($p == $best[$g][0] && (int) $e['id'] < $best[$g][1])) {
+				$best[$g] = array($p, (int) $e['id']);
+			}
+			$out[] = array('n' => $short($e['name']), 'w' => 0.0, 's' => $f['src'], 't' => implode(' · ', $tip), '_g' => $g, '_id' => (int) $e['id'], '_k' => 0.0, '_c' => 0);
 		}
-		usort($out, function ($a, $b) { return ($b['w'] <=> $a['w']); });
-		return array_map(function ($o) { return array('n' => $o['n'], 'w' => round($o['w']), 's' => $o['s']); }, $out);
+		foreach ($out as $i => $o) {
+			if (isset($o['_g'])) {
+				$carrier = ($best[$o['_g']][1] === $o['_id']);
+				$out[$i]['_k'] = $sum[$o['_g']];
+				$out[$i]['_c'] = $carrier ? 1 : 0;
+				$out[$i]['w'] = $carrier ? $sum[$o['_g']] : null;
+			}
+		}
+		// du plus gros au plus petit ; les clims d'un même groupe restent ensemble, celle qui porte la puissance d'abord
+		usort($out, function ($a, $b) {
+			if ($b['_k'] != $a['_k']) {
+				return ($b['_k'] <=> $a['_k']);
+			}
+			return ($b['_c'] <=> $a['_c']);
+		});
+		return array_map(function ($o) {
+			$r = array('n' => $o['n'], 'w' => ($o['w'] === null) ? null : round($o['w']), 's' => $o['s']);
+			if (isset($o['t']) && $o['t'] !== '') {
+				$r['t'] = $o['t'];
+			}
+			return $r;
+		}, $out);
 	}
 
 	/** Construit la liste des équipements gérés pour le moteur. */
