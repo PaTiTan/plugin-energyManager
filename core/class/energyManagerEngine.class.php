@@ -1519,13 +1519,18 @@ class energyManagerEngine {
 	}
 
 	/**
-	 * Une prévision Solcast est valable si elle a été récupérée aujourd'hui (Solcast limite ses appels par jour :
-	 * elle n'est rafraîchie que quelques fois, et reste juste entre deux). Sans date de collecte : valable.
+	 * Âge d'une prévision Solcast en jours : 0 = récupérée aujourd'hui (valable toute la journée, Solcast limite ses appels
+	 * et n'est rafraîchi que quelques fois), 1 = récupérée hier (son J+1 est la prévision d'aujourd'hui), null = trop ancienne.
+	 * Sans date de collecte : 0.
 	 */
-	public static function solcastFresh($collectTs, $now) {
+	public static function solcastShift($collectTs, $now) {
 		if ($collectTs === null || $collectTs === false) {
-			return true;
+			return 0;
 		}
-		return date('Ymd', (int) $collectTs) >= date('Ymd', (int) $now);
+		$diff = (int) round((strtotime(date('Y-m-d', (int) $now)) - strtotime(date('Y-m-d', (int) $collectTs))) / 86400);
+		if ($diff <= 0) {
+			return 0;
+		}
+		return ($diff === 1) ? 1 : null;
 	}
 }

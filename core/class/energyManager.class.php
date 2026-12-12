@@ -2176,7 +2176,18 @@ class energyManager extends eqLogic {
 				$hourly[$hour] = is_numeric($v) ? (float) $v / 1000 : null;
 			}
 		}
-		if ($kwh === null || !energyManagerEngine::solcastFresh($age, time())) {
+		$shift = energyManagerEngine::solcastShift($age, time());
+		if ($shift === null) {
+			return $none;
+		}
+		if ($shift === 1) {
+			// récupérée hier (Solcast n'a pas été rafraîchi depuis minuit) : son J+1 est la prévision d'aujourd'hui, demain est inconnu
+			$kwh = $t1['kwh'];
+			$low = $t1['low_kwh'];
+			$hourly = $t1['hourly'];
+			$t1 = array('kwh' => null, 'low_kwh' => null, 'hourly' => array_fill(0, 24, null));
+		}
+		if ($kwh === null) {
 			return $none;
 		}
 		if (count(array_filter($hourly, 'is_numeric')) === 0) {
