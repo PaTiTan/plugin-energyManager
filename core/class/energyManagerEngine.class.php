@@ -233,7 +233,7 @@ class energyManagerEngine {
 				if ($e['type'] === 'ecs' && $e['mode'] === 'auto') {
 					$wt = (isset($e['water_temp']) && $e['water_temp'] !== null) ? (float) $e['water_temp'] : 20.0;
 					// ballon déjà chaud ou chauffé par EDF : il ne tire rien sur la batterie
-					if (!empty($e['force_edf']) || (!empty($e['done_today']) && $wt >= (isset($e['min_temp']) ? (float) $e['min_temp'] : 50))) {
+					if (!empty($e['force_edf']) || !empty($e['done_today']) || !empty($e['hot_today'])) {
 						continue;
 					}
 					$ecsKwh += self::ecsNeed($e, $cfg);
@@ -726,6 +726,9 @@ class energyManagerEngine {
 			}
 			$wt = (isset($e['water_temp']) && $e['water_temp'] !== null) ? $e['water_temp'] : null;
 			$coldNow = ($wt === null) || ($wt < (isset($e['min_temp']) ? $e['min_temp'] : 50));
+			if (!empty($e['done_today']) || !empty($e['hot_today'])) {
+				continue; // déjà chauffé (ou chaud) aujourd'hui : rien à signaler, une seule chauffe par jour
+			}
 			if ($coldNow && $minuteNow >= $cfg['ecs_deadline'] && $minuteNow < $cfg['ecs_deadline'] + 120) {
 				$out['alerts'][] = array('key' => 'ecs_deadline_' . $e['id'], 'level' => 'critical', 'once' => true,
 					'message' => 'Ballon « ' . $e['name'] . ' » : température nominale non atteinte à ' . self::hm($cfg['ecs_deadline'])
@@ -750,7 +753,7 @@ class energyManagerEngine {
 				}
 				$wt = (isset($e['water_temp']) && is_numeric($e['water_temp'])) ? (float) $e['water_temp'] : null;
 				$minT = isset($e['min_temp']) ? (float) $e['min_temp'] : 50;
-				if (!empty($e['done_today']) && $wt !== null && $wt >= $minT) {
+				if (!empty($e['done_today']) || !empty($e['hot_today'])) {
 					continue;
 				}
 				$p = self::ecsForecastPlan($e, $cfg, $s);
@@ -829,9 +832,16 @@ class energyManagerEngine {
 			$water = isset($e['water_temp']) ? $e['water_temp'] : null;
 			$minT = isset($e['min_temp']) ? $e['min_temp'] : 50;
 			$cold = ($water === null) || ($water < $minT);
-			// "terminé" (thermostat atteint) ne vaut que tant que l'eau reste chaude : si elle redescend sous le minimum, on la rechauffe
-			if (!empty($e['done_today']) && !$cold) {
-				return $no('ballon chaud pour la journée (thermostat atteint)');
+			// une seule chauffe par jour : thermostat déjà atteint, ou température minimale atteinte dans la journée.
+			// Même si l'eau redescend ensuite, on ne rechauffe pas ; le lendemain tout repart.
+			if (!empty($e['done_today'])) {
+				return $no('ballon déjà chauffé aujourd\'hui (une seule chauffe par jour)');
+			}
+			if (!empty($e['hot_today'])) {
+				if (!empty($e['is_on'])) {
+					return array('want' => true, 'source' => 'solar', 'why' => 'ballon : température atteinte, on le laisse finir jusqu\'à son thermostat');
+				}
+				return $no('ballon : ' . $minT . ' °C atteints aujourd\'hui, une seule chauffe par jour');
 			}
 			// besoin EDF validé par l'utilisateur (réponse Discord) ou chauffe en HC de l'après-midi
 			if (!empty($e['force_edf'])) {
@@ -1158,8 +1168,8 @@ class energyManagerEngine {
 				continue;
 			}
 			$wt = (isset($e['water_temp']) && is_numeric($e['water_temp'])) ? (float) $e['water_temp'] : 20.0;
-			if (!empty($e['done_today']) && $wt >= (isset($e['min_temp']) ? (float) $e['min_temp'] : 50)) {
-				continue; // déjà chaud pour la journée
+			if (!empty($e['done_today']) || !empty($e['hot_today'])) {
+				continue; // déjà chauffé pour la journée
 			}
 			$ecs[] = array('kw' => max(0.0, (float) $e['power_theo']) / 1000, 'need' => self::ecsNeed($e, $cfg));
 		}

@@ -1200,7 +1200,7 @@ class energyManager extends eqLogic {
 			if ($e['type'] !== 'ecs' || $e['mode'] !== 'auto') {
 				continue;
 			}
-			$hot = !empty($e['done_today']) && isset($e['water_temp']) && is_numeric($e['water_temp']) && (float) $e['water_temp'] >= (isset($e['min_temp']) ? (float) $e['min_temp'] : 50);
+			$hot = !empty($e['done_today']) || !empty($e['hot_today']);
 			$learned = energyManagerEngine::ecsLearnedNeed(energyManagerEngine::ecsSamplesParse((string) self::cfg('ecs_samples_' . $e['id'], '')), null, 0);
 			$ecs[] = array('power' => (float) $e['power_theo'], 'today' => $hot ? 0.0 : energyManagerEngine::ecsNeed($e, $cfg),
 				'tomorrow' => ($learned !== null) ? $learned : (float) $cfg['ecs_liters'] * 1.163 * 10 / 1000);
@@ -1585,6 +1585,8 @@ class energyManager extends eqLogic {
 				$e['water_temp'] = ($t !== null && is_numeric($t['value'])) ? (float) $t['value'] : null;
 				$e['min_temp'] = (float) $eq->getConfiguration('min_temp', 50);
 				$e['done_today'] = ((string) cache::byKey('energyManager::ecs_done::' . $eq->getId())->getValue('') === date('Ymd'));
+				// température minimale atteinte à un moment de la journée (voir ecsThermostatWatch) : une seule chauffe par jour
+				$e['hot_today'] = ((string) cache::byKey('energyManager::ecs_hot::' . $eq->getId())->getValue('') === date('Ymd'));
 				$e['force_edf'] = ((string) cache::byKey('energyManager::ecs_force::' . $eq->getId())->getValue('') === date('Ymd'));
 				$e['zero_threshold'] = $zero;
 				// besoin restant appris sur les chauffes complètes passées (null tant qu'il n'y en a pas 3 : le moteur garde le calcul physique)
@@ -2164,6 +2166,7 @@ class energyManager extends eqLogic {
 		$kwh = null;
 		$low = null;
 		$age = null;
+		$fetchError = false;
 		$hourly = array_fill(0, 24, null);
 		$t1 = array('kwh' => null, 'low_kwh' => null, 'hourly' => array_fill(0, 24, null));
 		foreach ($eq->getCmd('info') as $cmd) {
@@ -2200,9 +2203,8 @@ class energyManager extends eqLogic {
 				continue;
 			}
 			if ($isErr) {
-				if ((int) $v === 1) {
-					return self::solcastNone($none, 'Solcast signale une erreur de récupération des données');
-				}
+				// la dernière récupération a échoué : la prévision précédente reste valable (sa date de collecte la borne)
+				$fetchError = ((int) $v === 1);
 			} elseif ($isJ0) {
 				$kwh = is_numeric($v) ? (float) $v / 1000 : null;
 				$date = $cmd->getCollectDate();
@@ -2213,9 +2215,12 @@ class energyManager extends eqLogic {
 				$hourly[$hour] = is_numeric($v) ? (float) $v / 1000 : null;
 			}
 		}
+		$seen = 'J+0 ' . (($kwh === null) ? '?' : round($kwh, 1) . ' kWh') . ', heures J0 ' . count(array_filter($hourly, 'is_numeric')) . '/24, J+1 '
+			. (($t1['kwh'] === null) ? '?' : round($t1['kwh'], 1) . ' kWh') . ', heures J1 ' . count(array_filter($t1['hourly'], 'is_numeric')) . '/24'
+			. ($fetchError ? ', erreur de récupération signalée' : '');
 		$shift = energyManagerEngine::solcastShift($age, time());
 		if ($shift === null) {
-			return self::solcastNone($none, 'prévision récupérée le ' . date('d/m H:i', (int) $age) . ' (plus de 1 jour)');
+			return self::solcastNone($none, 'prévision récupérée le ' . date('d/m H:i', (int) $age) . ' (plus de 1 jour) ; ' . $seen);
 		}
 		if ($shift === 1) {
 			// récupérée hier (Solcast n'a pas été rafraîchi depuis minuit) : son J+1 est la prévision d'aujourd'hui, demain est inconnu
@@ -2225,13 +2230,18 @@ class energyManager extends eqLogic {
 			$t1 = array('kwh' => null, 'low_kwh' => null, 'hourly' => array_fill(0, 24, null));
 		}
 		if ($kwh === null) {
-			return self::solcastNone($none, 'total « Prévision J+' . $shift . ' » illisible (récupérée le ' . (($age === null) ? '?' : date('d/m H:i', (int) $age)) . ')');
+			return self::solcastNone($none, 'total « Prévision J+' . $shift . ' » illisible (récupérée le ' . (($age === null) ? '?' : date('d/m H:i', (int) $age)) . ') ; ' . $seen);
 		}
 		if (count(array_filter($hourly, 'is_numeric')) === 0) {
 			// commandes horaires introuvables (renommées ?) : pas de plan horaire plutôt qu'un soleil compté à zéro (EDF tous les jours)
 			if ((string) cache::byKey('energyManager::solcast_warn')->getValue('') !== date('Ymd')) {
 				cache::set('energyManager::solcast_warn', date('Ymd'));
-				log::add('energyManager', 'warning', 'Solcast : aucune commande « Jour ' . $shift . ' entre XXh et YYh » lisible (récupérée le ' . (($age === null) ? '?' : date('d/m H:i', (int) $age)) . '), prévision horaire ignorée.');
+				$names = array();
+				foreach ($eq->getCmd('info') as $c) {
+					$names[] = (string) $c->getName();
+				}
+				log::add('energyManager', 'warning', 'Solcast : aucune commande « Jour ' . $shift . ' entre XXh et YYh » lisible (récupérée le ' . (($age === null) ? '?' : date('d/m H:i', (int) $age))
+					. '), prévision horaire ignorée. Commandes info de l\'équipement : ' . implode(' | ', array_slice($names, 0, 60)) . '.');
 			}
 			$hourly = null;
 		}
@@ -2246,6 +2256,10 @@ class energyManager extends eqLogic {
 				$spread[] = is_numeric($v) ? (float) $v / $tot * (float) $t1['kwh'] : 0.0;
 			}
 			$tomorrow = array('kwh' => $t1['kwh'], 'low_kwh' => $t1['low_kwh'], 'hourly' => $spread);
+		}
+		if ((string) cache::byKey('energyManager::solcast_ok')->getValue('') !== date('Ymd')) {
+			cache::set('energyManager::solcast_ok', date('Ymd'));
+			log::add('energyManager', 'info', 'Solcast : prévision utilisée (' . $seen . ($shift === 1 ? ' ; récupérée hier, J+1 pris comme aujourd\'hui' : '') . ').');
 		}
 		return array('kwh' => $kwh, 'low_kwh' => $low, 'hourly' => $hourly, 'tomorrow' => $tomorrow);
 	}
@@ -2266,7 +2280,19 @@ class energyManager extends eqLogic {
 			if (!is_object($eq)) {
 				continue;
 			}
+			// température minimale atteinte à un moment de la journée : le ballon ne sera plus chauffé aujourd'hui (une seule chauffe par jour)
+			$hotKey = 'energyManager::ecs_hot::' . $e['id'];
+			// (à partir de 6 h, ou pendant une chauffe : à minuit l'eau peut encore être chaude de la veille, sans que la journée soit « faite »)
+			$dayStarted = ((int) date('G', $_now) >= 6) || ($e['is_on'] && $e['power_real'] > $e['zero_threshold']);
+			if ($dayStarted && isset($e['water_temp']) && is_numeric($e['water_temp']) && (float) $e['water_temp'] >= (float) $e['min_temp']
+				&& (string) cache::byKey($hotKey)->getValue('') !== date('Ymd')) {
+				cache::set($hotKey, date('Ymd'));
+				log::add('energyManager', 'info', 'Ballon « ' . $e['name'] . ' » : ' . $e['water_temp'] . ' °C atteints (minimum ' . $e['min_temp'] . ' °C), pas d\'autre chauffe aujourd\'hui : on attend son thermostat.');
+			}
+			$hotToday = ((string) cache::byKey($hotKey)->getValue('') === date('Ymd'));
+			$idleKey = 'energyManager::ecs_idle::' . $e['id'];
 			if ($e['is_on'] && $e['power_real'] > $e['zero_threshold']) {
+				cache::set($idleKey, 0);
 				if (cache::byKey($key)->getValue(0) == 0) {
 					cache::set($key, $_now);
 				}
@@ -2282,8 +2308,22 @@ class energyManager extends eqLogic {
 					$_result['actions'][] = array('type' => 'equip', 'id' => $e['id'], 'cmd' => 'off',
 						'reason' => 'ballon : thermostat atteint (consommation à zéro), passage inactif pour la journée');
 				}
+			} elseif ($e['is_on'] && $hotToday && $since === 0) {
+				// température atteinte et résistance allumée mais déjà coupée par son thermostat : plus rien à attendre
+				$idle = (int) cache::byKey($idleKey)->getValue(0);
+				if ($idle === 0) {
+					cache::set($idleKey, $_now);
+				} elseif (($_now - $idle) >= (int) $eq->getConfiguration('zero_delay', 120)) {
+					cache::set('energyManager::ecs_done::' . $e['id'], date('Ymd'));
+					cache::set($idleKey, 0);
+					if ($eq->getConfiguration('cut_on_zero', 1)) {
+						$_result['actions'][] = array('type' => 'equip', 'id' => $e['id'], 'cmd' => 'off',
+							'reason' => 'ballon : température atteinte et thermostat coupé, passage inactif pour la journée');
+					}
+				}
 			} elseif (!$e['is_on']) {
 				cache::set($key, 0);
+				cache::set($idleKey, 0);
 			}
 		}
 	}
