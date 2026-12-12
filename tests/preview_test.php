@@ -16,7 +16,7 @@ function check($name, $cond) {
 }
 function base($over = array()) {
 	return array_merge(array(
-		'now' => 1000000, 'minute' => 12 * 60, 'grid' => 0, 'pv' => 4000, 'soc' => 80, 'batt' => 1500, 'house' => 600,
+		'now' => 1000000, 'minute' => 12 * 60, 'grid' => 0, 'pv' => 4000, 'soc' => 100, 'batt' => 1500, 'house' => 600,
 		'stale' => array(), 'cfg' => array(), 'hoy_limit' => 7600, 'charge_limit' => 3680, 'hc_afternoon' => false, 'hc_afternoon_end' => null,
 		'equips' => array(), 'mem' => array(),
 	), $over);

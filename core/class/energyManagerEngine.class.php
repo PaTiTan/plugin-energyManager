@@ -264,6 +264,27 @@ class energyManagerEngine {
 		}
 		$waiting = array();
 
+		// Priorité face à la batterie : le ballon passe d'abord ; les équipements de priorité 1 passent AVANT la batterie (si la nuit
+		// reste couverte) ; ceux de priorité 2 et 3 n'allument rien tant que la batterie n'a pas atteint sa cible (95 ou 100 %),
+		// sauf si elle a déjà de quoi tenir la nuit ET que la prévision lui garantit la cible malgré eux (soleil perdu sinon).
+		$battFree = ($import >= 100) ? 0.0 : $battCharge; // pas de « surplus de batterie » pendant un soutirage EDF
+		$firstAvail = $injection + ($ecsMayTake ? $battFree : 0.0);
+		$lateAvail = null;
+		if ($soc >= (float) $cfg['batt_target']) {
+			$lateAvail = $injection; // batterie à sa cible : tout le surplus est pour eux
+			$lateWhy = '';
+		} elseif ($soc < (float) $cfg['night_reserve']) {
+			$lateWhy = 'la batterie passe d\'abord (' . round($soc) . ' % sous la réserve de nuit de ' . round($cfg['night_reserve']) . ' %)';
+		} else {
+			$lateLoan = self::loanAllowed($s, $cfg, $equips, $projected, $battFree, $teslaSolar && $teslaRoom);
+			if ($lateLoan['ok']) {
+				$lateAvail = $injection + $battFree;
+				$lateWhy = '';
+			} else {
+				$lateWhy = 'la batterie passe d\'abord (' . round($soc) . ' % sous sa cible de ' . round($cfg['batt_target']) . ' %, ' . $lateLoan['why'] . ')';
+			}
+		}
+
 		// Climatisations confiées au moteur (module energyManagerClim) : contexte commun au curseur de charge et à la section 4.
 		// started, last_start et rad_shed sont complétés juste avant l'appel du module (après le ballon et le délestage).
 		$clims = array();
@@ -280,6 +301,7 @@ class energyManagerEngine {
 			'hoy_hidden' => (float) $mem['hoy_hidden'], 'imp_since' => (int) $mem['imp_since'],
 			'tesla_holds' => $teslaHolds, 'started' => false, 'last_start' => (int) $mem['last_start'], 'rad_shed' => false,
 			'draw' => $drawShed ? $draw : 0.0, 'draw_active' => $drawShed, // décharge sans prêt : comptée comme un soutirage
+			'surplus_w' => $injection + $battFree, 'avail_first' => $firstAvail, 'avail_late' => $lateAvail, 'late_why' => $lateWhy,
 			'season' => (isset($s['season']) && in_array($s['season'], array('heat', 'cool', 'off'), true)) ? $s['season'] : 'off',
 			'simulation' => !empty($s['simulation']), // rien n'est envoyé : la dernière consigne simulée fait foi
 			'cfg' => $cfg,
@@ -490,6 +512,13 @@ class energyManagerEngine {
 			// solaire : un seul démarrage par cycle, et seulement si le surplus le justifie
 			// le ballon est prioritaire : il n'attend ni la Tesla ni la batterie (sous réserve de la réserve de nuit)
 			$isEcs = ($e['type'] === 'ecs');
+			$prioE = (int) $e['priority'];
+			if (!$isEcs && $prioE >= 2 && $lateAvail === null) {
+				$wantsPending = true;
+				$waiting[] = $e['name'] . ' attend : ' . $lateWhy;
+				$avis[$e['id']] = array('verdict' => 'wait', 'text' => $lateWhy);
+				continue;
+			}
 			if (!$isEcs && !$radAllowed) {
 				$wantsPending = true;
 				$txt = 'les climatisations passent d\'abord (consigne sous leur plafond)';
@@ -512,7 +541,7 @@ class energyManagerEngine {
 				continue;
 			}
 			// surplus visible + surplus déjà écrêté par la limite Hoymiles : on allume d'abord le consommateur, puis on libère sa puissance
-			$avail = ($isEcs ? $ecsAvail : $injection) + (float) $mem['hoy_hidden'];
+			$avail = ($isEcs ? $ecsAvail : ($prioE >= 2 ? $lateAvail : $firstAvail)) + (float) $mem['hoy_hidden'];
 			$need = $e['power_theo'] * $cfg['start_ratio'] + (($teslaSolar && !$isEcs) ? $cfg['tesla_margin'] : 0);
 			$settled = ($now - $mem['last_start']) >= $cfg['settle'];
 			if ($avail >= $need && $settled) {

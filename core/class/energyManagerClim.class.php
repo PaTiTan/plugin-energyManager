@@ -388,7 +388,9 @@ class energyManagerClim {
 
 		$lost = (isset($ctx['injection']) ? (float) $ctx['injection'] : 0.0) + (isset($ctx['hoy_hidden']) ? (float) $ctx['hoy_hidden'] : 0.0);
 		$lastStart = isset($ctx['last_start']) ? (int) $ctx['last_start'] : 0;
-		if (!$done && $lost >= self::cfg($ctx, 'clim_up_w') && empty($ctx['tesla_holds']) && empty($ctx['started'])
+		$upW = self::cfg($ctx, 'clim_up_w');
+		$visible = array_key_exists('surplus_w', $ctx) ? (float) $ctx['surplus_w'] + (isset($ctx['hoy_hidden']) ? (float) $ctx['hoy_hidden'] : 0.0) : $lost;
+		if (!$done && max($lost, $visible) >= $upW && empty($ctx['tesla_holds']) && empty($ctx['started'])
 			&& $now - $lastStart >= self::cfg($ctx, 'settle')) {
 			// Monter : le split le plus prioritaire sous son plafond, sonde connue.
 			foreach ($cands as $k) {
@@ -400,6 +402,15 @@ class energyManagerClim {
 				$mode = $ms['mode'];
 				$ceiling = (float) $ms['ceiling'];
 				if (!self::lower($k['sp'], $ceiling, $mode)) {
+					continue;
+				}
+				// Priorité face à la batterie : la priorité 1 passe avant elle, les autres attendent sa cible (calculé par le moteur)
+				$av = self::availFor($k['c'], $ctx, $lost);
+				if ($av['w'] === null) {
+					$avis[$k['id']] = array('verdict' => 'wait', 'text' => $av['why']);
+					continue;
+				}
+				if ($av['w'] < $upW) {
 					continue;
 				}
 				if ($mode === 'heat') {
@@ -414,7 +425,8 @@ class energyManagerClim {
 				if (!self::lower($k['sp'], $new, $mode)) {
 					continue;
 				}
-				$text = 'consigne ' . self::fmt($new) . ' °C (plafond ' . self::fmt($ceiling) . ') : ' . (int) round($lost) . ' W perdus';
+				$text = 'consigne ' . self::fmt($new) . ' °C (plafond ' . self::fmt($ceiling) . ') : ' . (int) round($av['w'])
+					. ($av['w'] > $lost + 1 ? ' W de surplus (priorité sur la batterie)' : ' W perdus');
 				$actions[] = array('type' => 'clim_setpoint', 'id' => $k['id'], 'value' => $new, 'reason' => $text);
 				$avis[$k['id']] = array('verdict' => 'up', 'text' => $text);
 				$mem['splits'][$k['id']]['sent'] = $new;
@@ -517,6 +529,9 @@ class energyManagerClim {
 			if (!$ours && (!isset($c['mode_read']) || $c['mode_read'] !== 'off')) {
 				continue; // allumée à la main (ou mode inconnu) : pas pour nous
 			}
+			if (self::availFor($c, $ctx, 0.0)['w'] === null && $gs['started']) {
+				continue; // bloquée par la batterie (priorité 2 ou 3 avant sa cible) : ne prend rien pour le moment
+			}
 			if (!$gs['started']) {
 				if ($pv >= $threshold) {
 					return true;
@@ -605,6 +620,27 @@ class energyManagerClim {
 			'groups' => ($sameDay && isset($mem['groups']) && is_array($mem['groups'])) ? $mem['groups'] : array(),
 			'splits' => (isset($mem['splits']) && is_array($mem['splits'])) ? $mem['splits'] : array(),
 		);
+	}
+
+	/**
+	 * Puissance dont le split peut disposer, selon sa priorité face à la batterie (valeurs calculées par le moteur) :
+	 * priorité 1 = le surplus avant la batterie ; priorités 2 et 3 = après la cible de la batterie (ou si la prévision la garantit).
+	 * Sans ces valeurs dans $ctx : le surplus perdu $lost, comme avant.
+	 * @return array w (float|null : null = bloqué), why (texte)
+	 */
+	private static function availFor(array $c, array $ctx, $lost) {
+		if (!array_key_exists('avail_first', $ctx)) {
+			return array('w' => (float) $lost, 'why' => '');
+		}
+		$hid = isset($ctx['hoy_hidden']) ? (float) $ctx['hoy_hidden'] : 0.0;
+		$prio = isset($c['priority']) ? (int) $c['priority'] : 1;
+		if ($prio <= 1) {
+			return array('w' => (float) $ctx['avail_first'] + $hid, 'why' => '');
+		}
+		if (!isset($ctx['avail_late'])) {
+			return array('w' => null, 'why' => 'attend : ' . (isset($ctx['late_why']) ? (string) $ctx['late_why'] : 'la batterie passe d\'abord'));
+		}
+		return array('w' => (float) $ctx['avail_late'] + $hid, 'why' => '');
 	}
 
 	/** Réglage lu dans $ctx['cfg'], valeur de secours sinon. */

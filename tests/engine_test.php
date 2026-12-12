@@ -32,7 +32,7 @@ function find_action($res, $type, $extra = array()) {
 }
 function base($over = array()) {
 	return array_merge(array(
-		'now' => 1000000, 'minute' => 12 * 60, 'grid' => 0, 'pv' => 4000, 'soc' => 80, 'batt' => 1500, 'house' => 600,
+		'now' => 1000000, 'minute' => 12 * 60, 'grid' => 0, 'pv' => 4000, 'soc' => 100, 'batt' => 1500, 'house' => 600,
 		'stale' => array(), 'cfg' => array(), 'hoy_limit' => 7600, 'charge_limit' => 3680, 'hc_afternoon' => false, 'hc_afternoon_end' => null,
 		'equips' => array(), 'mem' => array(),
 	), $over);
@@ -310,7 +310,7 @@ check('priorité Tesla : charge batterie coupée même avant le démarrage de la
 
 // 29c2. Priorité Tesla mais Tesla pleine (plus de place) : la batterie reprend la charge
 $teslaPleineP = array_merge($teslaEnCharge, array('power_real' => 7100));
-$r = energyManagerEngine::decide(base(array('pv' => 7600, 'grid' => 0, 'batt' => 0, 'charge_limit' => 0, 'cfg' => array('tesla_priority' => 'tesla'), 'equips' => array($teslaPleineP), 'mem' => array('tesla_prev_w' => 7100))));
+$r = energyManagerEngine::decide(base(array('soc' => 80, 'pv' => 7600, 'grid' => 0, 'batt' => 0, 'charge_limit' => 0, 'cfg' => array('tesla_priority' => 'tesla'), 'equips' => array($teslaPleineP), 'mem' => array('tesla_prev_w' => 7100))));
 check('priorité Tesla, Tesla pleine : la batterie recharge', ($a = find_action($r, 'charge_limit')) !== null && $a['value'] == 3680);
 
 // 29c3. Priorité Batterie sous le seuil de SOC : la batterie charge à pleine puissance, pas de coupure
@@ -654,6 +654,49 @@ check('curseur (prévision) : clim au plafond, la batterie prend tout', $r['info
 // données périmées : la mémoire des clims est gardée telle quelle
 $r = energyManagerEngine::decide(base(array('stale' => array('grid'), 'season' => 'heat', 'equips' => array(climEq(7)), 'mem' => $m)));
 check('données périmées : mémoire des clims gardée', $r['mem']['clim'] === $m['clim']);
+
+// 41b. Priorités face à la batterie : priorité 1 avant la batterie, priorités 2 et 3 après la cible (ou si la prévision la garantit)
+$cl = function ($prio, $sp = 20) { return climEq(7, array('priority' => $prio, 'mode_read' => 'heat', 'setpoint' => $sp)); };
+$sunP = array_fill(0, 24, 0.0); for ($h = 9; $h <= 18; $h++) { $sunP[$h] = 4.0; }
+$sunN = array_fill(0, 24, 0.0); for ($h = 9; $h <= 18; $h++) { $sunN[$h] = 0.3; }
+// priorité 1 : la clim prend le surplus que la batterie recevrait (nuit couverte)
+$r = energyManagerEngine::decide(base(array('soc' => 80, 'batt' => 1500, 'grid' => 0, 'season' => 'heat', 'equips' => array($cl(1)), 'mem' => $m)));
+check('P1 priorité 1 : la clim monte sur le surplus de la batterie', find_action($r, 'clim_setpoint', array('id' => 7)) !== null);
+$r = energyManagerEngine::decide(base(array('soc' => 40, 'batt' => 1500, 'grid' => 0, 'season' => 'heat', 'equips' => array($cl(1)), 'mem' => $m)));
+check('P2 priorité 1 : nuit non couverte, la batterie passe d\'abord', find_action($r, 'clim_setpoint') === null);
+// priorité 2 : attend la cible de la batterie
+$r = energyManagerEngine::decide(base(array('soc' => 80, 'batt' => 1500, 'grid' => -1500, 'season' => 'heat', 'equips' => array($cl(2)), 'mem' => $m)));
+check('P3 priorité 2 : batterie sous la cible, la clim attend', find_action($r, 'clim_setpoint') === null
+	&& $v($r, 7)['verdict'] === 'wait' && strpos($v($r, 7)['text'], 'batterie') !== false);
+$r = energyManagerEngine::decide(base(array('soc' => 100, 'batt' => 0, 'grid' => -1500, 'season' => 'heat', 'equips' => array($cl(2)), 'mem' => $m)));
+check('P4 priorité 2 : batterie à la cible, la clim monte', find_action($r, 'clim_setpoint', array('id' => 7)) !== null);
+// priorité 2 : la prévision garantit la cible malgré la clim
+$r = energyManagerEngine::decide(base(array('soc' => 80, 'batt' => 1500, 'grid' => 0, 'forecast_kwh' => 28, 'forecast_low_kwh' => 28, 'forecast_hourly' => $sunP,
+	'season' => 'heat', 'equips' => array($cl(2)), 'mem' => $m)));
+check('P5 priorité 2 : prévision généreuse, la clim monte', find_action($r, 'clim_setpoint', array('id' => 7)) !== null);
+$r = energyManagerEngine::decide(base(array('soc' => 80, 'batt' => 1500, 'grid' => 0, 'forecast_kwh' => 2, 'forecast_low_kwh' => 2, 'forecast_hourly' => $sunN,
+	'season' => 'heat', 'equips' => array($cl(2)), 'mem' => $m)));
+check('P6 priorité 2 : prévision faible, la clim attend', find_action($r, 'clim_setpoint') === null);
+$r = energyManagerEngine::decide(base(array('soc' => 40, 'batt' => 1500, 'grid' => 0, 'forecast_kwh' => 28, 'forecast_low_kwh' => 28, 'forecast_hourly' => $sunP,
+	'season' => 'heat', 'equips' => array($cl(2)), 'mem' => $m)));
+check('P6b priorité 2 : batterie sous la réserve de nuit, la clim attend même avec du soleil', find_action($r, 'clim_setpoint') === null);
+// radiateurs : priorité 1 avant la batterie, priorité 3 après la cible
+$r = energyManagerEngine::decide(base(array('soc' => 80, 'batt' => 1500, 'grid' => 0, 'equips' => array(rad(1, array('priority' => 1))))));
+check('P7 radiateur priorité 1 : démarre sur le surplus de la batterie', find_action($r, 'equip', array('id' => 1, 'cmd' => 'on')) !== null);
+$r = energyManagerEngine::decide(base(array('soc' => 80, 'batt' => 0, 'grid' => -1500, 'equips' => array(rad(1, array('priority' => 3))))));
+check('P8 radiateur priorité 3 : batterie sous la cible, il attend', find_action($r, 'equip', array('cmd' => 'on')) === null
+	&& $v($r, 1)['verdict'] === 'wait' && strpos($v($r, 1)['text'], 'batterie') !== false);
+$r = energyManagerEngine::decide(base(array('soc' => 100, 'batt' => 0, 'grid' => -1500, 'equips' => array(rad(1, array('priority' => 3))))));
+check('P9 radiateur priorité 3 : batterie à la cible, il démarre', find_action($r, 'equip', array('id' => 1, 'cmd' => 'on')) !== null);
+// le ballon reste prioritaire sur tout
+$r = energyManagerEngine::decide(base(array('soc' => 80, 'batt' => 2500, 'grid' => 0, 'equips' => array(ecs(), rad(1, array('priority' => 1))))));
+check('P10 ballon d\'abord, puis les priorités 1', find_action($r, 'equip', array('id' => 50, 'cmd' => 'on')) !== null && find_action($r, 'equip', array('id' => 1, 'cmd' => 'on')) === null);
+// une clim de priorité 2 bloquée ne compte pas comme consommateur pour le curseur de charge
+$r = energyManagerEngine::decide(base(array_merge($sc, array('equips' => array($cl(1))))));
+check('P11a curseur : clim priorité 1 sous son plafond, le choix « faible » s\'applique', $r['info']['charge_level']['level'] === 'low');
+$r = energyManagerEngine::decide(base(array_merge($sc, array('equips' => array($cl(2))))));
+check('P11b curseur : clim priorité 2 bloquée par la batterie, elle ne retient pas la charge', $r['info']['charge_level']['level'] === 'high' && strpos($r['info']['charge_level']['why'], 'aucun autre consommateur') !== false);
+
 
 // 41. Soleil direct d'abord (v0.16)
 $r = energyManagerEngine::decide(base(array('grid' => -900, 'equips' => array(rad(1)))));
