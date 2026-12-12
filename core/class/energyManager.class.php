@@ -1173,7 +1173,8 @@ class energyManager extends eqLogic {
 			return;
 		}
 		$fp = md5(json_encode(array($_state['forecast_hourly'], isset($_state['forecast_tomorrow']) ? $_state['forecast_tomorrow'] : null, self::cfg('habits_meta', ''))));
-		if ($_now - (int) cache::byKey('energyManager::plan_at')->getValue(0) < 900 && (string) cache::byKey('energyManager::plan_fp')->getValue('') === $fp) {
+		$forced = (int) cache::byKey('energyManager::plan_renew')->getValue(0) > (int) cache::byKey('energyManager::plan_at')->getValue(0);
+		if (!$forced && $_now - (int) cache::byKey('energyManager::plan_at')->getValue(0) < 900 && (string) cache::byKey('energyManager::plan_fp')->getValue('') === $fp) {
 			return;
 		}
 		$cfg = array_merge(energyManagerEngine::DEFAULTS, $_state['cfg']);
@@ -1260,6 +1261,15 @@ class energyManager extends eqLogic {
 		cache::set('energyManager::dialog_in', json_encode($in));
 	}
 
+	/**
+	 * « Nouveau plan du jour » : le plan est recalculé au prochain cycle (sans attendre ses 15 min), puis un nouveau message
+	 * « plan du jour » est publié (voir dialogStep). Le moteur n'est pas touché.
+	 */
+	public static function renewDailyPlan() {
+		cache::set('energyManager::plan_renew', time());
+		log::add('energyManager', 'info', 'Nouveau plan du jour demandé : recalcul au prochain cycle.');
+	}
+
 	/** Mesures du jour pour le bilan : kWh achetés en heures creuses et pleines, kWh renvoyés au réseau, journée bien mesurée. */
 	private static function dayMeasures($_now, $_minute) {
 		$out = array('edf_hc' => 0.0, 'edf_hp' => 0.0, 'export' => 0.0, 'complete' => false);
@@ -1316,7 +1326,14 @@ class energyManager extends eqLogic {
 
 		// plan du jour : premier cycle avec du soleil, au plus tard 9 h
 		$pvOk = is_numeric($_state['pv']) && (float) $_state['pv'] >= (float) $cfg['min_pv'];
-		if ($plan !== null && !energyManagerDialog::doneToday($st, 'plan', $_now) && $minute >= 300 && ($pvOk || $minute >= 540)) {
+		// demande « Nouveau plan du jour » : on republie dès que le plan a été recalculé après la demande, à n'importe quelle heure
+		$renewAt = (int) cache::byKey('energyManager::plan_renew')->getValue(0);
+		$renewed = ($renewAt > 0 && (int) cache::byKey('energyManager::plan_at')->getValue(0) >= $renewAt);
+		if ($renewed) {
+			cache::set('energyManager::plan_renew', 0);
+			unset($st['done']['plan']);
+		}
+		if ($plan !== null && !energyManagerDialog::doneToday($st, 'plan', $_now) && ($renewed || ($minute >= 300 && ($pvOk || $minute >= 540)))) {
 			$d0 = $plan['days'][0];
 			$st = energyManagerDialog::add($st, $_now, 'plan', 'plan', (string) $d0['text']);
 			$st = energyManagerDialog::setDone($st, 'plan', $_now);
@@ -2950,7 +2967,7 @@ class energyManager extends eqLogic {
 				array('sim_on', 'Simulation ON'), array('sim_off', 'Simulation OFF'),
 				array('active_on', 'Pilotage ON'), array('active_off', 'Pilotage OFF'), array('reserve_auto_on', 'Réserve automatique ON'), array('reserve_auto_off', 'Réserve automatique OFF'),
 				array('charge_low', 'Charge batterie faible'), array('charge_medium', 'Charge batterie moyenne'), array('charge_high', 'Charge batterie à fond'),
-				array('dialog_read', 'Dialogue lu'),
+				array('dialog_read', 'Dialogue lu'), array('dialog_plan', 'Nouveau plan du jour'),
 			) as $c) {
 				$this->createCmd($c[0], $c[1], 'action', 'other');
 			}
@@ -3054,7 +3071,7 @@ class energyManager extends eqLogic {
 			'tesla_priority_info', 'batt_target_info', 'slot', 'season', 'prio_tesla', 'prio_battery', 'target_95', 'target_100',
 			'sim_on', 'sim_off', 'active_info', 'active_on', 'active_off', 'reserve_info', 'reserve_set', 'reserve_auto_info', 'reserve_text', 'reserve_auto_on', 'reserve_auto_off', 'threshold_info', 'threshold_set', 'preview_limits',
 			'charge_level', 'charge_level_eff', 'charge_level_why', 'charge_low', 'charge_medium', 'charge_high', 'plan', 'flows',
-			'dialog', 'dialog_reply', 'dialog_read') as $l) {
+			'dialog', 'dialog_reply', 'dialog_read', 'dialog_plan') as $l) {
 			$c = $this->getCmd(null, $l);
 			$replace['#' . $l . '_id#'] = is_object($c) ? $c->getId() : 0;
 			// seules les commandes INFO sont lues : execCmd() sur une commande ACTION l'EXÉCUTE (priorité, simulation, pilotage...)
@@ -3230,6 +3247,9 @@ class energyManagerCmd extends cmd {
 						break;
 					}
 					energyManager::dialogInbox('answer', array($reply[0], $reply[1], time()));
+					break;
+				case 'dialog_plan':
+					energyManager::renewDailyPlan();
 					break;
 				case 'dialog_read':
 					energyManager::dialogInbox('read', time());
