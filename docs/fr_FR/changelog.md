@@ -6,6 +6,7 @@
 - Textes du plan : l'unité manquante est ajoutée (« la maison en consomme 0,6 kWh d'habitude »).
 - **Journal des habitudes** : à chaque apprentissage, une ligne détaille le total, les heures mesurées et l'énergie d'hier de la commande Maison et de chaque équipement retiré (« Habitudes : maison 900,0 kWh sur 840 h mesurées, hier 25,0 kWh … ; à retirer : … »), pour repérer une source qui viderait la maison. Les habitudes sont réapprises après la mise à jour.
 - **Garde-fou habitudes :** Un équipement dont l'énergie dépasse celle de la maison entière sur la période (historique qui ne revient jamais à 0, mauvaise unité) est maintenant ignoré, avec un avertissement dans le journal ; les habitudes passent alors en « partielles ».
+- Quand l'historique d'une source est écarté, le plugin se rabat sur la puissance propre de l'équipement qu'il historise lui-même (propre, mais seulement depuis l'activation de la 0.17) ; le journal le dit.
 - La liste « Unité de l'ordre et du retour de charge » était affichée vide tant que la clé n'existait pas (le plugin utilisait déjà les ampères) : elle est enregistrée à l'installation.
 
 ## 0.18.0
