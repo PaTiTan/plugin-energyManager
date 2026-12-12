@@ -755,10 +755,11 @@ check('plages : format 22h00 accepté', count(energyManagerEngine::parseSlots('2
 
 // Fraîcheur de la prévision Solcast : récupérée aujourd'hui = valable toute la journée (Solcast limite ses appels), hier ou jamais = ignorée
 $noon = strtotime('2026-12-11 17:07:00');
-check('Solcast récupéré à 6 h, lu à 17 h : valable', energyManagerEngine::solcastFresh(strtotime('2026-12-11 06:12:00'), $noon) === true);
-check('Solcast récupéré hier soir, lu à 5 h : ignoré', energyManagerEngine::solcastFresh(strtotime('2026-12-10 22:30:00'), strtotime('2026-12-11 05:00:00')) === false);
-check('Solcast sans date de collecte : valable (comme avant)', energyManagerEngine::solcastFresh(null, $noon) === true);
-check('Solcast daté du futur (horloge) : valable', energyManagerEngine::solcastFresh($noon + 600, $noon) === true);
+check('Solcast récupéré à 6 h, lu à 17 h : décalage 0 (valable)', energyManagerEngine::solcastShift(strtotime('2026-12-11 06:12:00'), $noon) === 0);
+check('Solcast récupéré hier soir, lu à 9 h : décalage 1 (son J+1 est aujourd\'hui)', energyManagerEngine::solcastShift(strtotime('2026-12-11 20:45:04'), strtotime('2026-12-12 09:00:00')) === 1);
+check('Solcast récupéré il y a 2 jours : ignoré', energyManagerEngine::solcastShift(strtotime('2026-12-10 20:45:00'), strtotime('2026-12-12 09:00:00')) === null);
+check('Solcast sans date de collecte : décalage 0 (comme avant)', energyManagerEngine::solcastShift(null, $noon) === 0);
+check('Solcast daté du futur (horloge) : décalage 0', energyManagerEngine::solcastShift($noon + 600, $noon) === 0);
 
 echo PHP_EOL . ($fail === 0 ? 'Tous les tests passent.' : $fail . ' test(s) en échec.') . PHP_EOL;
 exit($fail === 0 ? 0 : 1);
