@@ -1045,9 +1045,21 @@ class energyManager extends eqLogic {
 			$hourlyEq = energyManagerHabits::hourlyKwh($series, $from, $todayStart);
 			if (energyManagerHabits::incoherent($hourlyEq, $hourlyHouse)) {
 				$partial = true;
+				// repli : la puissance propre de l'équipement, historisée par le plugin (propre, mais seulement depuis son activation)
+				$ownCmd = $eq->getCmd(null, 'power');
+				$ownH = array();
+				if (is_object($ownCmd) && (int) $ownCmd->getIsHistorized() === 1 && (int) $ownCmd->getId() !== (int) $cmd->getId()) {
+					$ownH = energyManagerHabits::hourlyKwh(self::historySeries($ownCmd->getId(), $from - 86400, $todayStart), $from, $todayStart);
+				}
+				$useOwn = count($ownH) > 0 && !energyManagerHabits::incoherent($ownH, $hourlyHouse);
 				log::add('energyManager', 'warning', 'Habitudes : l\'historique de « ' . $cmd->getHumanName() . ' » (' . self::describeHourly($hourlyEq, $weeks)
-					. ') dépasse celui de la maison (' . self::describeHourly($hourlyHouse, $weeks) . ') : il est ignoré. Vérifiez qu\'il revient bien à 0 quand l\'équipement s\'arrête.');
-				continue;
+					. ') dépasse celui de la maison (' . self::describeHourly($hourlyHouse, $weeks) . ') : il est ignoré'
+					. ($useOwn ? ' ; remplacé par la puissance propre de l\'équipement (' . self::describeHourly($ownH, $weeks) . ').' : '.'));
+				if (!$useOwn) {
+					continue;
+				}
+				$hourlyEq = $ownH;
+				$cmd = $ownCmd;
 			}
 			$others[] = $hourlyEq;
 			$detail[] = '« ' . $eq->getName() . ' » ' . self::describeHourly(end($others), $weeks) . ' (' . $cmd->getHumanName() . ')';
