@@ -206,6 +206,11 @@ for (const v of ['dashboard', 'mobile']) {
 	check(v + ' : mode et consigne', html.includes('Chaud 21,5 °C · pièce 19,3 °C'))
 	check(v + ' : puissance du groupe une seule fois', html.includes('unité ext. 850 W') && html.includes('puissance commune'))
 	check(v + ' : commutateur en mi-saison', html.includes('data-mid="cool"'))
+	// groupe éteint (puissance du groupe sous 10 W) : aucune puissance affichée sur les clims
+	const off = run(scriptOf(v), { season_val: 'off' }, [Object.assign({}, climA, { power: 5 }), Object.assign({}, climB, { power: 0 })])['cons-u1'].innerHTML
+	check(v + ' : groupe sous 10 W : rien d\'affiché (ni « 5 W », ni « unité ext. », ni « puissance commune »)', !/\b5 W/.test(off) && !off.includes('unité ext.') && !off.includes('puissance commune') && off.includes('Chambre 1'))
+	const on10 = run(scriptOf(v), { season_val: 'off' }, [Object.assign({}, climA, { power: 10 }), Object.assign({}, climB, { power: 0 })])['cons-u1'].innerHTML
+	check(v + ' : groupe à 10 W : affiché', on10.includes('unité ext. 10 W'))
 	// capteur de puissance externe : la mesure est répartie, chaque clim affiche sa part (plus de « puissance commune »)
 	const ext = (c) => Object.assign({}, c, { clim: Object.assign({}, c.clim, { ext: true }) })
 	const hx = run(scriptOf(v), { season_val: 'off' }, [ext(Object.assign({}, climA, { power: 450 })), ext(Object.assign({}, climB, { power: 450 }))])['cons-u1'].innerHTML

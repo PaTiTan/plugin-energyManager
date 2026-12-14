@@ -21,6 +21,7 @@ require_once __DIR__ . '/energyManagerPreview.class.php';
 require_once __DIR__ . '/energyManagerHabits.class.php';
 require_once __DIR__ . '/energyManagerPlan.class.php';
 require_once __DIR__ . '/energyManagerDialog.class.php';
+require_once __DIR__ . '/energyManagerSolar.class.php';
 
 class energyManager extends eqLogic {
 
@@ -1581,6 +1582,11 @@ class energyManager extends eqLogic {
 				$best[$g] = array($p, (int) $e['id']);
 			}
 			$out[] = array('n' => $short($e['name']), 'w' => 0.0, 's' => $f['src'], 't' => implode(' · ', $tip), '_g' => $g, '_id' => (int) $e['id'], '_k' => 0.0, '_c' => 0);
+		}
+		foreach ($out as $i => $o) {
+			if (isset($o['_g']) && $sum[$o['_g']] < 10.0) {
+				unset($out[$i]); // groupe de clims éteint (moins de 10 W) : pas de bulle
+			}
 		}
 		foreach ($out as $i => $o) {
 			if (isset($o['_g'])) {

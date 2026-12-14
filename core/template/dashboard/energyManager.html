@@ -200,7 +200,10 @@
 				if (deg(cl.setpoint) !== '') { line += (line !== '' ? ' ' : '') + deg(cl.setpoint) }
 				// pièce inconnue (sonde absente ou périmée) : « pièce ? », pas un faux 0,0 °C
 				line += (line !== '' ? ' · ' : '') + 'pièce ' + (deg(cl.room) !== '' ? deg(cl.room) : '?')
-				var pw = (cl.group === 'global' && !cl.ext) ? (cl.first ? 'unité ext. ' + Math.round(num(c.power)) + ' W' : 'puissance commune') : Math.round(num(c.power)) + ' W'
+				// puissance du groupe (la clim seule, ou toutes celles qui partagent l'unité extérieure) sous 10 W : groupe éteint, rien à afficher
+				var gsum = 0
+				consumers.forEach(function (o) { if (o.clim && o.clim.group === cl.group) { gsum += Math.max(0, num(o.power)) } })
+				var pw = (gsum < 10) ? '&nbsp;' : ((cl.group === 'global' && !cl.ext) ? (cl.first ? 'unité ext. ' + Math.round(num(c.power)) + ' W' : 'puissance commune') : Math.round(num(c.power)) + ' W')
 				var h = '<b>' + pw + '</b>' + esc(c.status) + '<div class="clm">' + line + '</div>'
 				if (String(V.season) === 'off') {
 					h += '<div class="mid">' + ['heat', 'cool'].map(function (m) {

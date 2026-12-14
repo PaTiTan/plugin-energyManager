@@ -2,6 +2,8 @@
 
 ## 0.18.1
 
+- **Correctif : « Class energyManagerSolar not found » à la mise à jour 0.18.1 (heure du soir).** La nouvelle classe n'était pas chargée, le cycle du démon s'arrêtait. Un test vérifie maintenant que toutes les classes utilisées sont chargées.
+- **Widget : groupe de clims éteint, rien d'affiché.** Quand la puissance du groupe de clims (unité extérieure) est sous 10 W, les cases clim n'affichent plus de puissance et les bulles au-dessus de la maison disparaissent.
 - **L'heure du « soir » est calculée chaque jour.** C'est le moment où un ciel sans nuage ne donnerait plus que le talon de la maison : plus tôt en hiver, plus tard en été (vers 16 h 30 en décembre, vers 21 h en juin pour 45° N, par exemple). Elle sert aux projections du SOC du soir, à la période grise et au plan. Le plugin utilise la latitude et la longitude de Jeedom (Réglages, Système, Configuration, Informations) et un coefficient K, la production d'un ciel clair, appris sur les 3 meilleurs jours des 14 derniers (rapport production / sinus de la hauteur du soleil, la production masquée par la limite Hoymiles comptant). Elle est bornée entre 14 h et 22 h. Sans position ou sans K appris, l'ancienne heure (19 h par défaut) sert de repli, et le journal le dit (une ligne « Heure du soir » par jour).
 - **Le bilan du soir arrive 15 minutes après l'heure du soir.** Les champs « Heure du soir » et « Heure du bilan du soir » disparaissent de la configuration.
 - **Champ retiré : « Température au-delà de laquelle le ballon n'absorbe plus ».** Il n'était pas utilisé : le plugin agit sur l'alimentation du ballon, son thermostat coupe seul la chauffe.

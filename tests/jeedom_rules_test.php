@@ -74,5 +74,17 @@ foreach ($mm as $m) {
 }
 check('commandes du gestionnaire : aucun nom en double' . ($dups ? ' : ' . implode(', ', $dups) : ''), count($seen) > 30 && !$dups);
 
+// Jeedom ne charge pas seul les classes pures du plugin : chaque classe energyManagerXxx:: utilisée doit être chargée par un require_once
+// (dans energyManager.class.php, ou dans un fichier lui-même chargé : le moteur charge le module des clims)
+$loaded = $src . file_get_contents(__DIR__ . '/../core/class/energyManagerEngine.class.php');
+preg_match_all('/\b(energyManager[A-Z][A-Za-z]*)::/', $src, $cm);
+$missingReq = array();
+foreach (array_unique($cm[1]) as $cls) {
+	if (!preg_match('/require_once[^;]*' . $cls . '\.class\.php/', $loaded) || !is_file(__DIR__ . '/../core/class/' . $cls . '.class.php')) {
+		$missingReq[] = $cls;
+	}
+}
+check('classes utilisées par energyManager.class.php : toutes chargées par require_once' . ($missingReq ? ' (manque : ' . implode(', ', $missingReq) . ')' : ''), count($cm[1]) > 5 && !$missingReq);
+
 echo PHP_EOL . ($fail === 0 ? 'Tous les tests passent.' : $fail . ' test(s) en échec.') . PHP_EOL;
 exit($fail === 0 ? 0 : 1);
