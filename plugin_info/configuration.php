@@ -195,6 +195,8 @@ function em_val_row($key, $label, $default, $help = '', $unit = '') {
 		<?php em_val_row('clim_stop_delay', '{{Délai d\'arrêt du soir}}', '30', '{{Durée sans interruption sous le seuil avant de remettre la consigne d\'origine et d\'éteindre : un nuage passe en général plus vite.}}', 'min'); ?>
 		<?php em_val_row('clim_step_interval', '{{Délai entre deux pas de consigne}}', '4', '{{Au plus un pas par groupe de clims dans ce délai : l\'Inverter met plusieurs minutes à réagir.}}', 'min'); ?>
 		<?php em_val_row('clim_step', '{{Pas de consigne}}', '0.5', '{{Écart de consigne appliqué à chaque pas, en montant comme en baissant.}}', '°C'); ?>
+		<?php em_val_row('clim_cruise_min', '{{Durée de régime stable d\'une clim}}', '5', '{{Une clim est « en régime » quand sa puissance est stable depuis cette durée et qu\'aucun pas de consigne n\'a été envoyé pendant ce temps. Les clims de priorité plus basse attendent ce régime.}}', 'min'); ?>
+		<?php em_val_row('clim_cruise_w', '{{Puissance de régime d\'une clim}}', '100', '{{En dessous de cette puissance, une clim est considérée comme ne consommant rien (compresseur arrêté) et ne retient pas les suivantes.}}', 'W'); ?>
 		<?php em_val_row('clim_up_w', '{{Surplus perdu pour monter d\'un pas}}', '200', '{{Injection + surplus masqué par la limite Hoymiles à partir duquel la consigne monte d\'un pas.}}', 'W'); ?>
 		<?php em_val_row('clim_rest_import', '{{Soutirage EDF ramenant la clim au repos}}', '1000', '{{Au-delà de ce soutirage, la clim la moins prioritaire revient directement à sa consigne de repos sans attendre le pas suivant.}}', 'W'); ?>
 

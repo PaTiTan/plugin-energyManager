@@ -688,6 +688,28 @@ check('P8 radiateur priorité 3 : batterie sous la cible, il attend', find_actio
 	&& $v($r, 1)['verdict'] === 'wait' && strpos($v($r, 1)['text'], 'batterie') !== false);
 $r = energyManagerEngine::decide(base(array('soc' => 100, 'batt' => 0, 'grid' => -1500, 'equips' => array(rad(1, array('priority' => 3))))));
 check('P9 radiateur priorité 3 : batterie à la cible, il démarre', find_action($r, 'equip', array('id' => 1, 'cmd' => 'on')) !== null);
+// priorité 4 (radiateurs classiques) : comme les priorités 2 et 3, après la batterie
+$r = energyManagerEngine::decide(base(array('soc' => 80, 'batt' => 0, 'grid' => -1500, 'equips' => array(rad(1, array('priority' => 4))))));
+check('P8b radiateur priorité 4 : batterie sous la cible, il attend', find_action($r, 'equip', array('cmd' => 'on')) === null && $v($r, 1)['verdict'] === 'wait');
+$r = energyManagerEngine::decide(base(array('soc' => 100, 'batt' => 0, 'grid' => -1500, 'equips' => array(rad(1, array('priority' => 4))))));
+check('P9b radiateur priorité 4 : batterie à la cible, il démarre', find_action($r, 'equip', array('id' => 1, 'cmd' => 'on')) !== null);
+// clims : le démarrage du matin suit la règle (priorité 2 : pas avant la cible de la batterie ; priorité 1 : nuit couverte)
+$mS = array('clim' => array('day' => date('Ymd', 1000000), 'above_since' => 990000, 'below_since' => 0, 'groups' => array(), 'splits' => array()));
+$cs = function ($prio) { return climEq(7, array('priority' => $prio, 'mode_read' => 'off', 'setpoint' => 18)); };
+$r = energyManagerEngine::decide(base(array('soc' => 80, 'batt' => 1500, 'season' => 'heat', 'equips' => array($cs(2)), 'mem' => $mS)));
+check('S5 clim priorité 2 : batterie sous la cible, elle reste éteinte', find_action($r, 'clim_mode') === null && $v($r, 7)['verdict'] === 'wait');
+$r = energyManagerEngine::decide(base(array('soc' => 100, 'batt' => 0, 'season' => 'heat', 'equips' => array($cs(2)), 'mem' => $mS)));
+check('S6 clim priorité 2 : batterie à la cible, elle démarre', find_action($r, 'clim_mode', array('value' => 'heat')) !== null);
+$r = energyManagerEngine::decide(base(array('soc' => 80, 'batt' => 1500, 'season' => 'heat', 'equips' => array($cs(1)), 'mem' => $mS)));
+check('S7 clim priorité 1 : nuit couverte, elle démarre', find_action($r, 'clim_mode', array('value' => 'heat')) !== null);
+$r = energyManagerEngine::decide(base(array('soc' => 30, 'batt' => 1500, 'season' => 'heat', 'equips' => array($cs(1)), 'mem' => $mS)));
+check('S8 clim priorité 1 : nuit non couverte, elle reste éteinte', find_action($r, 'clim_mode') === null && $v($r, 7)['verdict'] === 'wait');
+// période grise : le message donne le SOC prévu, jamais le SOC actuel quand l'évaluation n'a pas eu lieu ce cycle
+$sunG = array_fill(0, 24, 0.0); for ($h = 9; $h <= 16; $h++) { $sunG[$h] = 0.5; }
+$r = energyManagerEngine::decide(base(array('minute' => 10 * 60, 'soc' => 90, 'batt' => 0, 'grid' => 400, 'forecast_kwh' => 4, 'forecast_low_kwh' => 4, 'forecast_hourly' => $sunG,
+	'mem' => array('grey' => 1, 'grey_eval' => 1000000 - 5, 'grey_changed' => 1000000 - 60))));
+$inv = find_action($r, 'inv_limit');
+check('G1 période grise : le message n\'affiche pas le SOC actuel comme SOC prévu', $inv !== null && strpos($inv['reason'], 'SOC prévu 90 %') === false && strpos($inv['reason'], 'SOC prévu') !== false);
 // le ballon reste prioritaire sur tout
 $r = energyManagerEngine::decide(base(array('soc' => 80, 'batt' => 2500, 'grid' => 0, 'equips' => array(ecs(), rad(1, array('priority' => 1))))));
 check('P10 ballon d\'abord, puis les priorités 1', find_action($r, 'equip', array('id' => 50, 'cmd' => 'on')) !== null && find_action($r, 'equip', array('id' => 1, 'cmd' => 'on')) === null);

@@ -35,7 +35,7 @@ class energyManagerClim {
 	/** Réglages de secours si le contexte ne les porte pas (les vraies valeurs sont dans energyManagerEngine::DEFAULTS). */
 	const CFG_FALLBACK = array(
 		'clim_margin' => 200, 'clim_start_delay' => 600, 'clim_stop_delay' => 1800, 'clim_step_interval' => 240,
-		'clim_step' => 0.5, 'clim_up_w' => 200, 'clim_rest_import' => 1000,
+		'clim_step' => 0.5, 'clim_up_w' => 200, 'clim_rest_import' => 1000, 'clim_cruise_w' => 100, 'clim_cruise_s' => 300,
 		'talon' => 400, 'settle' => 30, 'imp_hold' => 30,
 	);
 
@@ -215,6 +215,16 @@ class energyManagerClim {
 			$mode = self::groupMode($clims, $ctx, $g);
 			$members = self::members($clims, $g);
 
+			// Régime de croisière : puissance du groupe (portée par un seul split) ; « depuis quand elle est stable » repart à chaque écart important.
+			$gpw = 0.0;
+			foreach ($members as $c) {
+				$gpw += isset($c['power_real']) ? max(0.0, (float) $c['power_real']) : 0.0;
+			}
+			if ($gs['pw'] === null || abs($gpw - (float) $gs['pw']) > max(30.0, 0.25 * max((float) $gs['pw'], $gpw))) {
+				$gs['pw_since'] = $now;
+			}
+			$gs['pw'] = $gpw;
+
 			// Soir : production sous le seuil depuis assez longtemps → consigne d'origine puis Off.
 			// Aussi pour un split resté allumé par le plugin un jour précédent (groupe pas démarré aujourd'hui) :
 			// il est arrêté, mais le groupe n'est pas marqué arrêté (le matin suivant peut encore le démarrer).
@@ -288,6 +298,14 @@ class energyManagerClim {
 					if ($conflict) {
 						$avis[$id] = array('verdict' => 'wait', 'text' => 'conflit : un split du groupe est en ' . self::modeLabel($opposite) . ' (réglé à la main)');
 						continue;
+					}
+					if (!$ours) {
+						// priorité face à la batterie : une clim qui n'a pas encore le droit de consommer reste éteinte
+						$sg = self::startGate($c, $ctx);
+						if (!$sg['ok']) {
+							$avis[$id] = array('verdict' => 'wait', 'text' => $sg['why']);
+							continue;
+						}
 					}
 					$room = self::room($c);
 					if ($room === null) {
@@ -411,6 +429,20 @@ class energyManagerClim {
 					continue;
 				}
 				if ($av['w'] < $upW) {
+					continue;
+				}
+				// régime de croisière : une clim de priorité plus haute qui vient de monter (ou dont la puissance bouge encore) passe d'abord
+				$kp = isset($k['c']['priority']) ? (int) $k['c']['priority'] : 1;
+				$ramping = false;
+				foreach ($cands as $o) {
+					$op = isset($o['c']['priority']) ? (int) $o['c']['priority'] : 1;
+					if ($op < $kp && $o['started'] && self::ramping($mem, $o['g'], $now, $ctx)) {
+						$ramping = true;
+						break;
+					}
+				}
+				if ($ramping) {
+					$avis[$k['id']] = array('verdict' => 'wait', 'text' => 'attend : les clims de priorité plus haute ne sont pas encore en régime (puissance du compresseur pas stable)');
 					continue;
 				}
 				if ($mode === 'heat') {
@@ -623,6 +655,42 @@ class energyManagerClim {
 	}
 
 	/**
+	 * Le split a-t-il le droit de démarrer (séquence du matin) ? Priorité 1 : nuit couverte ; priorités 2 et suivantes : après la cible
+	 * de la batterie ou prévision qui la garantit (valeurs du moteur). Sans ces valeurs dans $ctx : toujours.
+	 * @return array ok (bool), why (texte)
+	 */
+	private static function startGate(array $c, array $ctx) {
+		if (!array_key_exists('avail_first', $ctx)) {
+			return array('ok' => true, 'why' => '');
+		}
+		$prio = isset($c['priority']) ? (int) $c['priority'] : 1;
+		if ($prio <= 1) {
+			if (!array_key_exists('start_first', $ctx) || !empty($ctx['start_first'])) {
+				return array('ok' => true, 'why' => '');
+			}
+			return array('ok' => false, 'why' => 'attend : ' . ((isset($ctx['first_why']) && $ctx['first_why'] !== '') ? $ctx['first_why'] : 'la nuit ne serait pas couverte'));
+		}
+		if (isset($ctx['avail_late'])) {
+			return array('ok' => true, 'why' => '');
+		}
+		return array('ok' => false, 'why' => 'attend : ' . (isset($ctx['late_why']) ? (string) $ctx['late_why'] : 'la batterie passe d\'abord'));
+	}
+
+	/** Le groupe monte-t-il encore en puissance ? Vrai si un pas vient d'être envoyé, ou si sa puissance (au-dessus du minimum) n'est pas stable depuis assez longtemps. */
+	private static function ramping(array $mem, $g, $now, array $ctx) {
+		$gs = self::groupState($mem, $g);
+		$cs = self::cfg($ctx, 'clim_cruise_s');
+		if ($now - (int) $gs['last_step'] < $cs) {
+			return true;
+		}
+		$pw = ($gs['pw'] === null) ? 0.0 : (float) $gs['pw'];
+		if ($gs['pw'] === null || $pw >= self::cfg($ctx, 'clim_cruise_w')) {
+			return ($now - (int) $gs['pw_since']) < $cs;
+		}
+		return false;
+	}
+
+	/**
 	 * Puissance dont le split peut disposer, selon sa priorité face à la batterie (valeurs calculées par le moteur) :
 	 * priorité 1 = le surplus avant la batterie ; priorités 2 et 3 = après la cible de la batterie (ou si la prévision la garantit).
 	 * Sans ces valeurs dans $ctx : le surplus perdu $lost, comme avant.
@@ -654,7 +722,7 @@ class energyManagerClim {
 		if ($key === 'clim_step') {
 			return self::bound(self::round05($v), 0.5, 2);
 		}
-		if (in_array($key, array('clim_up_w', 'clim_rest_import', 'clim_start_delay', 'clim_stop_delay', 'clim_step_interval'), true)) {
+		if (in_array($key, array('clim_up_w', 'clim_rest_import', 'clim_start_delay', 'clim_stop_delay', 'clim_step_interval', 'clim_cruise_w', 'clim_cruise_s'), true)) {
 			return max(0.0, $v);
 		}
 		return $v;
@@ -765,7 +833,7 @@ class energyManagerClim {
 
 	/** Journée d'un groupe (démarré, arrêté, dernier pas). */
 	private static function groupState(array $mem, $g) {
-		$def = array('started' => 0, 'stopped' => 0, 'last_step' => 0);
+		$def = array('started' => 0, 'stopped' => 0, 'last_step' => 0, 'pw' => null, 'pw_since' => 0);
 		return isset($mem['groups'][$g]) ? array_merge($def, $mem['groups'][$g]) : $def;
 	}
 

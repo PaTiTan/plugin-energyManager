@@ -236,5 +236,43 @@ check('mode changé à la main', energyManagerClim::touched($sent, 'off', 20.0, 
 check('écart de 0,2 °C : ignoré', !energyManagerClim::touched($sent, 'heat', 20.2, array('since' => 1000), 1300, 120)['touched']);
 check('mode et consigne lus inconnus : pas d\'écart', !energyManagerClim::touched($sent, null, null, array('since' => 1000), 1300, 120)['touched']);
 
+/* ---------------------------------------------------------------------------------------
+ * Priorités face à la batterie : démarrage du matin soumis à la règle, régime de croisière avant la priorité 3
+ * ------------------------------------------------------------------------------------- */
+$gOpen = array('surplus_w' => 900, 'avail_first' => 900, 'avail_late' => 900, 'late_why' => '', 'start_first' => true);
+$gLate = array('surplus_w' => 900, 'avail_first' => 900, 'avail_late' => null, 'late_why' => 'la batterie passe d\'abord (80 % sous sa cible)', 'start_first' => true);
+$gNight = array('surplus_w' => 0, 'avail_first' => 0, 'avail_late' => null, 'late_why' => 'la batterie passe d\'abord', 'start_first' => false, 'first_why' => 'la nuit ne serait pas couverte');
+$m0 = energyManagerClim::decide(array(clim(1)), ctx(), array())['mem'];
+$r = energyManagerClim::decide(array(clim(1, array('priority' => 2))), ctx(array_merge($gLate, array('now' => 1000600))), $m0);
+check('S1 priorité 2 : batterie sous sa cible, la clim ne démarre pas', $r['actions'] === array() && $r['avis'][1]['verdict'] === 'wait' && strpos($r['avis'][1]['text'], 'batterie') !== false);
+$r = energyManagerClim::decide(array(clim(1, array('priority' => 2))), ctx(array_merge($gOpen, array('now' => 1000600))), $m0);
+check('S2 priorité 2 : autorisée, la clim démarre', find_action($r, 'clim_mode', array('value' => 'heat')) !== null);
+$r = energyManagerClim::decide(array(clim(1, array('priority' => 1))), ctx(array_merge($gNight, array('now' => 1000600))), $m0);
+check('S3 priorité 1 : nuit non couverte, la clim ne démarre pas', $r['actions'] === array() && strpos($r['avis'][1]['text'], 'nuit') !== false);
+$r = energyManagerClim::decide(array(clim(1, array('priority' => 1))), ctx(array_merge($gOpen, array('now' => 1000600))), $m0);
+check('S4 priorité 1 : nuit couverte, la clim démarre', find_action($r, 'clim_mode', array('value' => 'heat')) !== null);
+// régime de croisière : la priorité 3 attend que les clims de priorité plus haute (déjà allumées) soient en régime
+$cm = function ($last, $pw, $pwSince) {
+	return array('day' => date('Ymd', 1000000), 'above_since' => 990000, 'below_since' => 0,
+		'groups' => array('a' => array('started' => 1, 'stopped' => 0, 'last_step' => $last, 'pw' => $pw, 'pw_since' => $pwSince),
+			'b' => array('started' => 1, 'stopped' => 0, 'last_step' => 0)),
+		'splits' => array(1 => array('origin' => 18, 'ceiling' => 23, 'mode' => 'heat', 'on_by_us' => 1, 'sent' => 23, 'sent_at' => 0),
+			2 => array('origin' => 18, 'ceiling' => 23, 'mode' => 'heat', 'on_by_us' => 1, 'sent' => 18.5, 'sent_at' => 0)));
+};
+$p2 = function ($pw) { return clim(1, array('priority' => 2, 'group' => 'a', 'mode_read' => 'heat', 'setpoint' => 23, 'power_real' => $pw)); };
+$p3 = clim(2, array('priority' => 3, 'group' => 'b', 'mode_read' => 'heat', 'setpoint' => 18.5));
+$n = 1001000;
+$r = energyManagerClim::decide(array($p2(800), $p3), ctx(array_merge($gOpen, array('now' => $n))), $cm($n - 100, 800, $n - 100));
+check('K1 priorité 3 : la priorité 2 vient de monter (montée de compresseur), elle attend', find_action($r, 'clim_setpoint', array('id' => 2)) === null
+	&& $r['avis'][2]['verdict'] === 'wait' && strpos($r['avis'][2]['text'], 'régime') !== false);
+$r = energyManagerClim::decide(array($p2(800), $p3), ctx(array_merge($gOpen, array('now' => $n))), $cm($n - 400, 800, $n - 400));
+check('K2 priorité 3 : la priorité 2 est en régime stable, la 3 monte', find_action($r, 'clim_setpoint', array('id' => 2)) !== null);
+$r = energyManagerClim::decide(array($p2(1500), $p3), ctx(array_merge($gOpen, array('now' => $n))), $cm($n - 400, 800, $n - 400));
+check('K3 priorité 3 : la puissance de la priorité 2 vient de changer (800 → 1500 W), elle attend', find_action($r, 'clim_setpoint', array('id' => 2)) === null);
+$r = energyManagerClim::decide(array($p2(20), $p3), ctx(array_merge($gOpen, array('now' => $n))), $cm($n - 400, 20, $n - 400));
+check('K4 priorité 3 : la priorité 2 ne consomme rien (au plafond), la 3 monte', find_action($r, 'clim_setpoint', array('id' => 2)) !== null);
+$r = energyManagerClim::decide(array($p2(800), $p3), ctx(array_merge($gOpen, array('now' => $n))), $cm($n - 400, null, 0));
+check('K5 première mesure de puissance : régime pas encore établi, la priorité 3 attend', find_action($r, 'clim_setpoint', array('id' => 2)) === null);
+
 echo PHP_EOL . ($fail === 0 ? 'Tous les tests passent.' : $fail . ' test(s) en échec.') . PHP_EOL;
 exit($fail === 0 ? 0 : 1);

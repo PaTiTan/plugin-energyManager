@@ -94,6 +94,8 @@ class energyManagerEngine {
 		'clim_step_interval'=> 240,   // s - délai mini entre deux pas de consigne d'un même groupe
 		'clim_step'         => 0.5,   // °C - pas de consigne
 		'clim_up_w'         => 200,   // W - surplus perdu (injection + écrêté) qui fait monter la consigne d'un pas
+		'clim_cruise_w'     => 100,   // W - puissance d'un groupe de clims au-dessus de laquelle on attend son régime stable avant la priorité suivante
+		'clim_cruise_s'     => 300,   // s - durée de puissance stable (et depuis le dernier pas) pour dire qu'une clim est en régime
 		'clim_rest_import'  => 1000,  // W - soutirage au-delà duquel la clim revient directement à sa consigne de repos
 	);
 
@@ -302,6 +304,7 @@ class energyManagerEngine {
 			'tesla_holds' => $teslaHolds, 'started' => false, 'last_start' => (int) $mem['last_start'], 'rad_shed' => false,
 			'draw' => $drawShed ? $draw : 0.0, 'draw_active' => $drawShed, // décharge sans prêt : comptée comme un soutirage
 			'surplus_w' => $injection + $battFree, 'avail_first' => $firstAvail, 'avail_late' => $lateAvail, 'late_why' => $lateWhy,
+			'start_first' => $ecsMayTake, 'first_why' => 'la nuit ne serait pas couverte (SOC projeté ' . round($projected) . ' % < réserve ' . round($cfg['night_reserve']) . ' %)',
 			'season' => (isset($s['season']) && in_array($s['season'], array('heat', 'cool', 'off'), true)) ? $s['season'] : 'off',
 			'simulation' => !empty($s['simulation']), // rien n'est envoyé : la dernière consigne simulée fait foi
 			'cfg' => $cfg,
@@ -706,7 +709,8 @@ class energyManagerEngine {
 		}
 		$mem['grey'] = (int) $mem['grey'];
 		$greyWhy = ($mem['grey'] === 1)
-			? 'période grise : la batterie ne tiendrait pas la nuit (SOC prévu ' . (isset($mem['grey_proj']) ? $mem['grey_proj'] : round($soc)) . ' % < réserve ' . round($cfg['night_reserve']) . ' %), elle se charge sans se décharger'
+			? 'période grise : la batterie ne tiendrait pas la nuit (SOC prévu ' . (isset($mem['grey_proj']) ? $mem['grey_proj']
+				: (isset($s['forecast_hourly']) && is_array($s['forecast_hourly']) ? round(self::projectEvening($s, $cfg, $equips, (float) $cfg['charge_max'])) : round($projected))) . ' % < réserve ' . round($cfg['night_reserve']) . ' %), elle se charge sans se décharger'
 			: '';
 
 		$wantInv = (float) $cfg['inv_max'];

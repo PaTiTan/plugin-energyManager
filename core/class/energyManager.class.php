@@ -903,6 +903,8 @@ class energyManager extends eqLogic {
 			'clim_step_interval' => (float) self::cfg('clim_step_interval', 4) * 60,
 			'clim_step' => (float) self::cfg('clim_step', 0.5),
 			'clim_up_w' => (float) self::cfg('clim_up_w', 200),
+			'clim_cruise_w' => (float) self::cfg('clim_cruise_w', 100),
+			'clim_cruise_s' => (float) self::cfg('clim_cruise_min', 5) * 60,
 			'clim_rest_import' => (float) self::cfg('clim_rest_import', 1000),
 			// soleil direct et batterie (v0.16) : % et minutes saisis, le moteur lit une part (0-1) et des secondes
 			'start_ratio' => max(0.7, min(1.0, self::cfgNum('start_ratio', 100) / 100)),
@@ -1780,7 +1782,7 @@ class energyManager extends eqLogic {
 			'id' => $_eq->getId(), 'type' => 'clim', 'name' => $_eq->getName(),
 			'mode' => 'auto',
 			'piloted' => ((int) $_eq->getConfiguration('piloted', 1) === 1),
-			'priority' => ($prio >= 1 && $prio <= 3) ? $prio : 1,
+			'priority' => ($prio >= 1 && $prio <= 4) ? $prio : 1,
 			'group' => $global ? 'global' : 'eq' . $_eq->getId(),
 			'online' => false, 'cmds_ok' => false, 'missing' => array(), 'cmd_ids' => array(),
 			'mode_read' => null, 'setpoint' => null, 'room_temp' => null, 'unit_temp' => null,

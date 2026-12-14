@@ -164,7 +164,8 @@ function em_eq_val($key, $label, $default, $unit = '', $help = '') {
 										<select class="eqLogicAttr form-control" data-l1key="configuration" data-l2key="priority">
 											<option value="1">1 - {{à prioriser}}</option>
 											<option value="2" selected>2</option>
-											<option value="3">3 - {{moins prioritaire}}</option>
+											<option value="3">3</option>
+											<option value="4">4 - {{moins prioritaire}}</option>
 										</select>
 									</div>
 								</div>
@@ -247,7 +248,8 @@ function em_eq_val($key, $label, $default, $unit = '', $help = '') {
 										<select class="eqLogicAttr form-control" data-l1key="configuration" data-l2key="clim_priority">
 											<option value="1" selected>1 - {{à prioriser}}</option>
 											<option value="2">2</option>
-											<option value="3">3 - {{moins prioritaire}}</option>
+											<option value="3">3</option>
+											<option value="4">4 - {{moins prioritaire}}</option>
 										</select>
 									</div>
 								</div>
