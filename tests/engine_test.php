@@ -156,6 +156,35 @@ check('ballon : chauffe EDF d\'après-midi sautée sur réponse OUI', find_actio
 $r = energyManagerEngine::decide(base(array('pv' => 100, 'hc_afternoon' => true, 'ecs_skip_edf' => false, 'equips' => array(ecs()))));
 check('ballon : sans réponse OUI, la chauffe EDF d\'après-midi reste', find_action($r, 'equip', array('id' => 50, 'cmd' => 'on')) !== null);
 
+// ---------- Mode vacances : seul le ballon est piloté ; batterie à 100 % d'abord, puis ballon sur la batterie ; Hoymiles calé à 500 W ----------
+$vac = function ($over = array()) { return base(array_merge(array('vacation' => true, 'soc' => 100, 'pv' => 1500, 'batt' => 800, 'grid' => 0, 'minute' => 12 * 60, 'cfg' => array('night_reserve' => 50, 'batt_target' => 95)), $over)); };
+$on = array('id' => 50, 'cmd' => 'on');
+$off = array('id' => 50, 'cmd' => 'off');
+$r = energyManagerEngine::decide($vac(array('soc' => 80, 'pv' => 5000, 'grid' => -3000, 'equips' => array(ecs()))));
+check('V1 vacances : batterie à 80 %, le ballon attend (la batterie d\'abord, même avec beaucoup de soleil)', find_action($r, 'equip', $on) === null);
+$r = energyManagerEngine::decide($vac(array('soc' => 100, 'equips' => array(ecs()))));
+check('V2 vacances : batterie pleine, ballon froid : il démarre', find_action($r, 'equip', $on) !== null);
+$r = energyManagerEngine::decide($vac(array('soc' => 100, 'pv' => 0, 'batt' => 0, 'minute' => 23 * 60, 'equips' => array(ecs()))));
+check('V2b vacances : batterie pleine, la nuit : il démarre quand même (peu importe l\'heure)', find_action($r, 'equip', $on) !== null);
+$r = energyManagerEngine::decide($vac(array('soc' => 70, 'pv' => 200, 'batt' => -2300, 'grid' => 0, 'equips' => array(ecs(array('is_on' => true, 'power_real' => 2300))))));
+check('V3 vacances : ballon en chauffe, SOC 70 % > réserve 50 % : il continue sur la batterie', find_action($r, 'equip', $off) === null);
+$r = energyManagerEngine::decide($vac(array('soc' => 49, 'pv' => 200, 'batt' => -2300, 'grid' => 0, 'equips' => array(ecs(array('is_on' => true, 'power_real' => 2300))))));
+check('V3b vacances : la batterie atteint la réserve : le ballon s\'arrête', find_action($r, 'equip', $off) !== null);
+$r = energyManagerEngine::decide($vac(array('soc' => 85, 'pv' => 200, 'batt' => 0, 'equips' => array(ecs()))));
+check('V3c vacances : après l\'arrêt à la réserve, il ne repart pas avant batterie pleine', find_action($r, 'equip', $on) === null);
+$r = energyManagerEngine::decide($vac(array('soc' => 100, 'equips' => array(ecs(array('done_today' => true))))));
+check('V4 vacances : ballon déjà chauffé aujourd\'hui : pas de seconde chauffe', find_action($r, 'equip', $on) === null);
+$r = energyManagerEngine::decide($vac(array('soc' => 100, 'pv' => 3000, 'batt' => 0, 'grid' => -250, 'equips' => array(ecs(array('done_today' => true))))));
+$a = find_action($r, 'hoymiles');
+check('V5 vacances : batterie pleine et ballon chaud : limite Hoymiles à 500 W', $a !== null && $a['value'] == 500);
+$r = energyManagerEngine::decide($vac(array('soc' => 100, 'pv' => 3000, 'batt' => 0, 'grid' => -250, 'equips' => array(ecs()))));
+check('V6 vacances : ballon froid (il va démarrer) : pas de limite à 500 W', ($a = find_action($r, 'hoymiles')) === null || $a['value'] != 500);
+$r = energyManagerEngine::decide($vac(array('soc' => 90, 'pv' => 500, 'batt' => 0, 'grid' => 0, 'hoy_limit' => 500, 'equips' => array(ecs(array('done_today' => true))))));
+$a = find_action($r, 'hoymiles');
+check('V7 vacances : la batterie baisse sous 97 % : la limite Hoymiles est relâchée au maximum', $a !== null && $a['value'] == 7600);
+$r = energyManagerEngine::decide($vac(array('soc' => 100, 'pv' => 500, 'batt' => 0, 'hoy_limit' => 500, 'equips' => array(ecs(array('done_today' => true))))));
+check('V8 vacances : déjà à 500 W : aucun nouvel ordre', find_action($r, 'hoymiles') === null);
+
 // 21. Ballon : déjà chaud pour la journée
 $r = energyManagerEngine::decide(base(array('pv' => 100, 'hc_afternoon' => true, 'equips' => array(ecs(array('done_today' => true, 'water_temp' => 56))))));
 check('ballon terminé et chaud : pas de chauffe', find_action($r, 'equip', array('cmd' => 'on')) === null);

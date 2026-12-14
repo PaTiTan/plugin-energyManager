@@ -117,6 +117,7 @@ function em_val_row($key, $label, $default, $help = '', $unit = '') {
 		<?php em_cmd_row('cmd_hoy_limit', '{{Ordre : limite de puissance (curseur)}}', 'action', '{{Dernier recours : le but est de toujours le laisser au maximum et d\'allumer des consommateurs.}}'); ?>
 		<?php em_cmd_row('cmd_hoy_limit_fb', '{{Retour : limite de puissance}}'); ?>
 		<?php em_val_row('hoy_max', '{{Puissance maximale}}', '7600', '', 'W'); ?>
+		<?php em_val_row('vac_hoy_w', '{{Mode vacances : limite quand la batterie est pleine et le ballon chaud}}', '500', '{{Talon de la maison (400 W) plus une marge rendue à EDF. Une valeur fixe évite de sur-piloter les micro-onduleurs ; descendre à 450 W si l\'injection est trop forte.}}', 'W'); ?>
 		<?php em_val_row('hoy_inj_tol', '{{Injection tolérée avant limitation Hoymiles}}', '300', '{{La limitation des micro-onduleurs est le dernier recours : sans Tesla active, elle ne se déclenche qu\'au-dessus de cette injection, et jamais tant qu\'une clim peut encore monter (sauf injection critique).}}', 'W'); ?>
 
 		<legend><i class="fas fa-battery-three-quarters"></i> {{Batterie et réserve de nuit}}</legend>

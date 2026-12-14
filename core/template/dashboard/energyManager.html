@@ -63,6 +63,8 @@
 		.emw-#uid# .ovl { position:absolute; z-index:3; background:#101b25; border:1px solid #3b556b; border-radius:8px; box-sizing:border-box; display:flex; flex-direction:column; overflow:hidden }
 		.emw-#uid# .ovl.dayo { top:0; left:0; right:0; bottom:0; padding:6px 10px; gap:4px; overflow-y:auto }
 		.emw-#uid# .ovl.dayo .dayhd { margin-top:0 }
+		.emw-#uid# .ovl.vacp { top:30px; left:50%; margin-left:-170px; width:340px; max-width:100%; padding:8px 12px; gap:8px; border-color:#f5a623 }
+		.emw-#uid# .ovl.vacp label { display:block; font-size:12px; color:#cfd8dc; margin:0 }
 		.emw-#uid# .ovl.msgs { top:0; right:0; bottom:0; width:500px; max-width:100%; border-color:#4ec9b0; box-shadow:-8px 0 24px rgba(0,0,0,0.5) }
 		.emw-#uid# .chw { position:relative; flex:1 1 0; min-height:140px }
 		.emw-#uid# .chw svg { position:absolute; top:0; left:0; width:100%; height:100% }
@@ -126,6 +128,14 @@
 			<div class="dlgh"><span class="dlgt">Messages du plugin</span><a class="btn btn-xs btn-default" id="dread-#uid#" title="Éteint la pastille : ne supprime aucun message">Tout lu</a><a class="btn btn-xs btn-default" id="dplan-#uid#" title="Recalcule le plan et publie un nouveau message « plan du jour »">Nouveau plan</a><a class="btn btn-xs btn-default" id="dclose-#uid#">Fermer</a></div>
 			<div class="dlist" id="dlist-#uid#"></div>
 		</div>
+		<div class="ovl vacp" id="vacp-#uid#" style="display:none">
+			<div class="dlgh"><span class="dlgt">Vacances</span><a class="btn btn-xs btn-default" id="vacx-#uid#">Fermer</a></div>
+			<label>Début<br><input type="datetime-local" id="vacf-#uid#" class="form-control input-sm"/></label>
+			<label>Fin<br><input type="datetime-local" id="vact-#uid#" class="form-control input-sm"/></label>
+			<div class="dec">Seul le ballon est piloté : la batterie se charge à 100 % d'abord, puis le ballon chauffe. Les autres équipements passent au rouge. Le mode s'arrête à minuit le jour de la fin : le fonctionnement est normal ce jour-là.</div>
+			<div id="vacm-#uid#" style="color:#f5a623"></div>
+			<div><a class="btn btn-xs btn-success" id="vacok-#uid#">Valider</a> <a class="btn btn-xs btn-danger" id="vacoff-#uid#">Annuler les vacances</a></div>
+		</div>
 		</div>
 		<div class="sum" id="sum-#uid#" style="display:none">
 			<div class="sumrow">
@@ -151,6 +161,8 @@
 			<span title="Prévision : les ordres tiennent compte de Solcast et des habitudes (période grise, réserve de nuit prévue, prêt de la batterie). Instantané : seulement les mesures du moment et la jauge de réserve ; le plan reste affiché mais ne commande rien.">Mode :</span>
 			<a class="btn btn-xs btn-default" id="bmf-#uid#">Prévision</a>
 			<a class="btn btn-xs btn-default" id="bmi-#uid#">Instantané</a>
+			<span title="Mode vacances : seul le ballon est piloté (batterie à 100 % d'abord, puis le ballon) ; les autres équipements passent au rouge et reviennent au vert le jour de la fin.">Vacances :</span>
+			<a class="btn btn-xs btn-default" id="bvac-#uid#">Vacances</a> <b id="vaclab-#uid#"></b>
 			<span>Simulation :</span>
 			<a class="btn btn-xs btn-default" id="bson-#uid#">ON</a>
 			<a class="btn btn-xs btn-default" id="bsoff-#uid#">OFF</a>
@@ -165,7 +177,7 @@
 			var V = { pv: '#pv_val#', grid: '#grid_val#', batt: '#batt_val#', soc: '#soc_val#', house: '#house_val#', inj: '#injection_val#',
 				hoy: '#hoy_limit_val#', chg: '#charge_limit_val#', inv: '#inv_limit_val#', dec: '#decision_val#', sim: '#sim_info_val#', inst: '#instant_info_val#', prio: '#tesla_priority_info_val#', tgt: '#batt_target_info_val#', act: '#active_info_val#', thr: '#threshold_info_val#', rsv: '#reserve_info_val#', rauto: '#reserve_auto_info_val#', rtxt: '#reserve_text_val#', plim: '#preview_limits_val#',
 				chl: '#charge_level_val#', che: '#charge_level_eff_val#', chw: '#charge_level_why_val#', season: '#season_val#',
-				plan: '#plan_val#', flows: '#flows_val#', dlg: '#dialog_val#', den: '#day_energy_val#' }
+				plan: '#plan_val#', flows: '#flows_val#', dlg: '#dialog_val#', den: '#day_energy_val#', vac: '#vacation_val#' }
 			var consumers = #consumers#
 			var el = function (id) { return document.getElementById(id + '-' + uid) }
 			var num = function (v) { var n = parseFloat(v); return isNaN(n) ? 0 : n }
@@ -453,6 +465,9 @@
 				mark('b95', String(V.tgt) === '95'); mark('b100', String(V.tgt) === '100')
 				mark('bson', String(V.sim) === '1'); mark('bsoff', String(V.sim) !== '1')
 				mark('bmf', String(V.inst) !== '1'); mark('bmi', String(V.inst) === '1')
+				var vv = parseJ(V.vac)
+				mark('bvac', !!(vv && num(vv.active) === 1))
+				el('vaclab').textContent = (vv && vv.label) ? vv.label : ''
 				var th = el('thr'); if (document.activeElement !== th) { th.value = num(V.thr) }
 				el('thrv').textContent = Math.round(num(V.thr)) + ' %'
 				var rs = el('rsv'); if (document.activeElement !== rs) { rs.value = num(V.rsv) }
@@ -483,7 +498,7 @@
 			}
 			bind('#pv_id#', 'pv'); bind('#grid_id#', 'grid'); bind('#batt_id#', 'batt'); bind('#soc_id#', 'soc')
 			bind('#house_id#', 'house'); bind('#injection_id#', 'inj'); bind('#hoy_limit_id#', 'hoy'); bind('#inv_limit_id#', 'inv'); bind('#charge_limit_id#', 'chg')
-			bind('#active_info_id#', 'act'); bind('#threshold_info_id#', 'thr'); bind('#reserve_info_id#', 'rsv'); bind('#reserve_auto_info_id#', 'rauto'); bind('#reserve_text_id#', 'rtxt'); bind('#decision_id#', 'dec'); bind('#sim_info_id#', 'sim'); bind('#instant_info_id#', 'inst'); bind('#tesla_priority_info_id#', 'prio'); bind('#batt_target_info_id#', 'tgt')
+			bind('#vacation_id#', 'vac'); bind('#active_info_id#', 'act'); bind('#threshold_info_id#', 'thr'); bind('#reserve_info_id#', 'rsv'); bind('#reserve_auto_info_id#', 'rauto'); bind('#reserve_text_id#', 'rtxt'); bind('#decision_id#', 'dec'); bind('#sim_info_id#', 'sim'); bind('#instant_info_id#', 'inst'); bind('#tesla_priority_info_id#', 'prio'); bind('#batt_target_info_id#', 'tgt')
 			bind('#preview_limits_id#', 'plim')
 			bind('#charge_level_id#', 'chl'); bind('#charge_level_eff_id#', 'che'); bind('#charge_level_why_id#', 'chw')
 			bind('#season_id#', 'season')
@@ -503,6 +518,23 @@
 			var act = function (id, cmdId) { el(id).onclick = function () { jeedom.cmd.execute({ id: cmdId }) } }
 			act('bpt', '#prio_tesla_id#'); act('bpb', '#prio_battery_id#'); act('b95', '#target_95_id#'); act('b100', '#target_100_id#')
 			act('bson', '#sim_on_id#'); act('bsoff', '#sim_off_id#'); act('bmf', '#mode_forecast_id#'); act('bmi', '#mode_instant_id#')
+			// mode vacances : choix des dates dans un petit panneau (champs datetime-local, comme teslasmartcharge)
+			el('bvac').onclick = function () {
+				var cur = parseJ(V.vac)
+				el('vacf').value = (cur && cur.from) ? cur.from : ''
+				el('vact').value = (cur && cur.to) ? cur.to : ''
+				el('vacm').textContent = ''
+				el('vacp').style.display = 'flex'
+				this.blur()
+			}
+			el('vacx').onclick = function () { el('vacp').style.display = 'none' }
+			el('vacok').onclick = function () {
+				var f = el('vacf').value, t = el('vact').value
+				if (!f || !t || t <= f) { el('vacm').textContent = 'Choisis un début et une fin (la fin après le début).'; return }
+				jeedom.cmd.execute({ id: '#vacation_set_id#', value: { message: String(f).replace('T', ' ') + ';' + String(t).replace('T', ' ') } })
+				el('vacp').style.display = 'none'
+			}
+			el('vacoff').onclick = function () { jeedom.cmd.execute({ id: '#vacation_set_id#', value: { message: 'off' } }); el('vacp').style.display = 'none' }
 			act('chg-low', '#charge_low_id#'); act('chg-medium', '#charge_medium_id#'); act('chg-high', '#charge_high_id#')
 			el('rauto').onclick = function () { jeedom.cmd.execute({ id: (String(V.rauto) !== '0') ? '#reserve_auto_off_id#' : '#reserve_auto_on_id#' }) }
 			el('thr').oninput = function () { V.thr = this.value; el('thrv').textContent = Math.round(num(this.value)) + ' %' }

@@ -22,6 +22,7 @@ require_once __DIR__ . '/energyManagerHabits.class.php';
 require_once __DIR__ . '/energyManagerPlan.class.php';
 require_once __DIR__ . '/energyManagerDialog.class.php';
 require_once __DIR__ . '/energyManagerSolar.class.php';
+require_once __DIR__ . '/energyManagerVacation.class.php';
 
 class energyManager extends eqLogic {
 
@@ -311,6 +312,9 @@ class energyManager extends eqLogic {
 			}
 			cache::set('energyManager::sim_prev', $simNow);
 
+			// mode vacances : début (équipements au rouge), fin (retour au vert), état publié pour le widget
+			$vacActive = self::vacationStep($now);
+
 			$state = array(
 				'now' => $now, 'minute' => $minute,
 				'grid' => self::measure('cmd_grid', $stale, $staleAge),
@@ -326,6 +330,7 @@ class energyManager extends eqLogic {
 				'equips' => array(),
 				'mem' => self::cacheJson('energyManager::mem'),
 				// réponse OUI du jour (ou règle apprise) à « sauter la chauffe EDF du ballon cet après-midi »
+				'vacation' => $vacActive,
 				'ecs_skip_edf' => energyManagerDialog::skipEdfToday(energyManagerDialog::load(cache::byKey('energyManager::dialog')->getValue('')), $now),
 			);
 			// seuls les équipements "pilotés" (voyant vert) sont confiés au moteur ; les autres restent juste mesurés
@@ -499,6 +504,76 @@ class energyManager extends eqLogic {
 	 * Créneau tarifaire à une minute du jour (0-1439) d'après les plages d'heures creuses configurées.
 	 * @return array slot ('HC'|'HP'), afternoon (bool : en HC d'après-midi), afternoon_end (minute de fin de l'HC d'après-midi ou null)
 	 */
+	/**
+	 * Mode vacances, appelé à chaque cycle : à l'entrée, les équipements autres que le ballon passent au rouge (arrêt propre, comme le bouton) ;
+	 * à la sortie (minuit le jour de la fin, ou annulation), ceux que le plugin avait mis au rouge reviennent au vert.
+	 * @return bool vrai si le mode vacances est actif
+	 */
+	public static function vacationStep($_now) {
+		$raw = (string) self::cfg('vacation', '');
+		$v = energyManagerVacation::parse($raw);
+		$active = energyManagerVacation::isActive($v, $_now);
+		$was = ((string) cache::byKey('energyManager::vac_active')->getValue('0') === '1');
+		if ($active && !$was) {
+			self::vacationEnter();
+		} elseif (!$active && $was) {
+			self::vacationLeave();
+		}
+		cache::set('energyManager::vac_active', $active ? '1' : '0');
+		if ($raw !== '' && ($v === null || energyManagerVacation::ended($v, $_now))) {
+			config::save('vacation', '', 'energyManager'); // période terminée ou illisible : on la retire
+			log::add('energyManager', 'info', 'Vacances terminées : fonctionnement normal.');
+			$v = null;
+		}
+		$main = self::mainEq();
+		if (is_object($main)) {
+			$main->checkAndUpdateCmd('vacation', is_array($v) ? json_encode(array('set' => 1, 'active' => $active ? 1 : 0, 'label' => energyManagerVacation::label($v),
+				'from' => date('Y-m-d\TH:i', $v['from']), 'to' => date('Y-m-d\TH:i', $v['to']))) : '');
+		}
+		return $active;
+	}
+
+	private static function vacationEnter() {
+		$ids = array();
+		foreach (eqLogic::byType('energyManager', true) as $eq) {
+			$type = $eq->getConfiguration('eqType', 'simple');
+			if (($type === 'clim' || $type === 'simple' || $type === 'tesla') && (int) $eq->getConfiguration('piloted', 1) === 1) {
+				$ids[] = (int) $eq->getId();
+				$eq->setConfiguration('piloted', 0);
+				$eq->save(true);
+				$eq->checkAndUpdateCmd('piloted_info', 0);
+				self::releaseEquipment($eq);
+			}
+		}
+		cache::set('energyManager::vac_prev', implode(',', $ids));
+		log::add('energyManager', 'info', 'Mode vacances : ' . count($ids) . ' équipement(s) au rouge, seul le ballon reste piloté.');
+	}
+
+	private static function vacationLeave() {
+		$ids = array_filter(explode(',', (string) cache::byKey('energyManager::vac_prev')->getValue('')), 'strlen');
+		$n = 0;
+		foreach ($ids as $id) {
+			$eq = eqLogic::byId((int) $id);
+			if (!is_object($eq) || (int) $eq->getConfiguration('piloted', 1) === 1) {
+				continue;
+			}
+			try {
+				if ($eq->getConfiguration('eqType') === 'clim') {
+					self::climCheckEngage($eq);
+				}
+				$eq->setConfiguration('piloted', 1);
+				$eq->save(true);
+				$eq->checkAndUpdateCmd('piloted_info', 1);
+				self::engageEquipment($eq);
+				$n++;
+			} catch (Exception $e) {
+				log::add('energyManager', 'warning', 'Fin des vacances : « ' . $eq->getName() . ' » reste au rouge (' . $e->getMessage() . ').');
+			}
+		}
+		cache::set('energyManager::vac_prev', '');
+		log::add('energyManager', 'info', 'Fin du mode vacances : ' . $n . ' équipement(s) remis au vert.');
+	}
+
 	public static function hcInfo($_minute) {
 		$slots = energyManagerEngine::parseSlots(self::cfg('hc_slots', ''));
 		$out = array('slot' => energyManagerEngine::slotAt($slots, $_minute), 'afternoon' => false, 'afternoon_end' => null, 'afternoon_start' => null);
@@ -941,6 +1016,7 @@ class energyManager extends eqLogic {
 			'inj_critical' => (float) self::cfg('inj_critical', 500),
 			'inj_legal' => (float) self::cfg('inj_legal', 3000),
 			'hoy_inj_tol' => (float) self::cfg('hoy_inj_tol', 300),
+			'vac_hoy_w' => (float) self::cfg('vac_hoy_w', 500),
 			'imp_off' => (float) self::cfg('imp_off', 150),
 			'min_pv' => (float) self::cfg('min_pv', 300),
 			'tesla_priority' => self::cfg('tesla_priority', 'tesla'),
@@ -3199,7 +3275,7 @@ class energyManager extends eqLogic {
 			foreach (array(
 				array('decision', 'Décision'), array('slot', 'Créneau tarifaire'), array('season', 'Saison'),
 				array('tesla_priority_info', 'Priorité Tesla/Batterie'), array('batt_target_info', 'Cible batterie'),
-				array('sim_info', 'Simulation'), array('instant_info', 'Mode instantané'), array('reserve_text', 'Réserve de nuit (origine)'), array('ecs_plan', 'Plan du ballon'), array('day_energy', 'Énergie du jour'),
+				array('sim_info', 'Simulation'), array('instant_info', 'Mode instantané'), array('reserve_text', 'Réserve de nuit (origine)'), array('ecs_plan', 'Plan du ballon'), array('day_energy', 'Énergie du jour'), array('vacation', 'Vacances'),
 				array('preview_limits', 'Aperçu des limites'),
 				array('charge_level', 'Charge batterie (choix)'), array('charge_level_eff', 'Charge batterie (appliquée)'), array('charge_level_why', 'Charge batterie (raison)'),
 				array('batt_eff_text', 'Rendement batterie (origine)'),
@@ -3221,6 +3297,7 @@ class energyManager extends eqLogic {
 			}
 			$this->createCmd('ecs_answer', 'Réponse ballon (ask)', 'action', 'message');
 			$this->createCmd('dialog_reply', 'Répondre', 'action', 'message'); // « numéro;OUI » ou « numéro;NON »
+			$this->createCmd('vacation_set', 'Définir les vacances', 'action', 'message'); // « début;fin » (AAAA-MM-JJ HH:MM) ou « off »
 			$th = $this->createCmd('threshold_set', 'Définir le seuil batterie prioritaire', 'action', 'slider');
 			if ($th->getConfiguration('minValue', '') === '') {
 				$th->setConfiguration('minValue', 0);
@@ -3319,7 +3396,7 @@ class energyManager extends eqLogic {
 			'tesla_priority_info', 'batt_target_info', 'slot', 'season', 'prio_tesla', 'prio_battery', 'target_95', 'target_100',
 			'sim_on', 'sim_off', 'instant_info', 'mode_forecast', 'mode_instant', 'active_info', 'active_on', 'active_off', 'reserve_info', 'reserve_set', 'reserve_auto_info', 'reserve_text', 'reserve_auto_on', 'reserve_auto_off', 'threshold_info', 'threshold_set', 'preview_limits',
 			'charge_level', 'charge_level_eff', 'charge_level_why', 'charge_low', 'charge_medium', 'charge_high', 'plan', 'flows',
-			'dialog', 'dialog_reply', 'dialog_read', 'dialog_plan', 'day_energy') as $l) {
+			'dialog', 'dialog_reply', 'dialog_read', 'dialog_plan', 'day_energy', 'vacation', 'vacation_set') as $l) {
 			$c = $this->getCmd(null, $l);
 			$replace['#' . $l . '_id#'] = is_object($c) ? $c->getId() : 0;
 			// seules les commandes INFO sont lues : execCmd() sur une commande ACTION l'EXÉCUTE (priorité, simulation, pilotage...)
@@ -3496,6 +3573,16 @@ class energyManagerCmd extends cmd {
 				case 'active_off':
 					config::save('pilot_active', 0, 'energyManager');
 					$eq->checkAndUpdateCmd('active_info', 0);
+					break;
+				case 'vacation_set':
+					$vc = energyManagerVacation::command(isset($_options['message']) ? $_options['message'] : '');
+					if ($vc === null) {
+						log::add('energyManager', 'warning', 'Vacances : valeur illisible « ' . (isset($_options['message']) ? $_options['message'] : '') . ' » (attendu : AAAA-MM-JJ HH:MM;AAAA-MM-JJ HH:MM ou off).');
+						break;
+					}
+					config::save('vacation', ($vc === 'off') ? '' : $vc, 'energyManager');
+					log::add('energyManager', 'info', ($vc === 'off') ? 'Vacances annulées.' : 'Vacances enregistrées : ' . energyManagerVacation::label(energyManagerVacation::parse($vc)) . '.');
+					energyManager::vacationStep(time()); // effet immédiat (équipements au rouge ou retour au vert) sans attendre le prochain cycle
 					break;
 				case 'dialog_reply':
 					$reply = energyManagerDialog::parseReply(isset($_options['message']) ? $_options['message'] : '');

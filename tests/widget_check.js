@@ -192,6 +192,15 @@ for (const version of ['dashboard', 'mobile']) {
 	check(version + ' W22c compteur non renseigné : rien d\'affiché pour lui (pas de faux 0)', w['pvk-u1'].textContent === '' && w['housek-u1'].textContent === '' && w['batk2-u1'].textContent === '' && w['gridk-u1'].textContent === 'achat jour : 5,92 kWh' && w['batk-u1'].textContent === 'charge jour : 0,00 kWh')
 	w = run(code, Object.assign({}, base, { plan_val: planOk, day_energy_val: '' }), [])
 	check(version + ' W22d énergie du jour absente : rien d\'affiché, pas d\'erreur', w['pvk-u1'].textContent === '' && w['housek-u1'].textContent === '' && w['batk-u1'].textContent === '')
+	// W23 mode vacances : bouton surligné et période affichée ; rien de tel sans période
+	w = run(code, Object.assign({}, base, { plan_val: planOk, vacation_val: JSON.stringify({ set: 1, active: 1, label: 'du 20/12 07:00 au 01/01', from: '2026-12-20T07:00', to: '2027-01-01T15:00' }) }), [])
+	check(version + ' W23 vacances en cours : bouton actif et période affichée', /\bactive\b/.test(w['bvac-u1'].className) && w['vaclab-u1'].textContent === 'du 20/12 07:00 au 01/01')
+	w = run(code, Object.assign({}, base, { plan_val: planOk, vacation_val: JSON.stringify({ set: 1, active: 0, label: 'du 20/12 07:00 au 01/01', from: '2026-12-20T07:00', to: '2027-01-01T15:00' }) }), [])
+	check(version + ' W23b vacances programmées, pas encore commencées : période affichée, bouton non actif', !/\bactive\b/.test(w['bvac-u1'].className) && w['vaclab-u1'].textContent === 'du 20/12 07:00 au 01/01')
+	w = run(code, Object.assign({}, base, { plan_val: planOk, vacation_val: '' }), [])
+	check(version + ' W23c pas de vacances : rien d\'affiché, bouton non actif', !/\bactive\b/.test(w['bvac-u1'].className) && w['vaclab-u1'].textContent === '')
+	w['bvac-u1'].onclick()
+	check(version + ' W23d le bouton ouvre le choix des dates', w['vacp-u1'].style.display !== 'none')
 	const root = { style: { height: '800px' }, clientHeight: 800, getBoundingClientRect: () => ({ top: 100 }) }
 	const pre = () => ({ 'emw-u1': { id: 'emw-u1', style: {}, attrs: {}, offsetHeight: 900, parentNode: root, getBoundingClientRect: () => ({ top: 130 }), setAttribute () {}, getAttribute () { return null } },
 		'sch-u1': { id: 'sch-u1', style: {}, attrs: {}, className: 'sch', offsetHeight: 600, setAttribute () {}, getAttribute () { return null } } })

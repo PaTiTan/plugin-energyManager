@@ -33,6 +33,7 @@ class energyManagerEngine {
 
 	const DEFAULTS = array(
 		'soc_min'           => 10,    // % - plancher batterie
+		'vac_hoy_w'         => 500,   // W - mode vacances : limite des micro-onduleurs quand la batterie est pleine et le ballon chaud (talon + marge rendue à EDF)
 		'batt_target'       => 100,   // % - 95 ou 100 (95 = on garde de la place pour encaisser un surplus)
 		'charge_max'        => 3680,  // W - limite de charge batterie du Victron
 		'inv_max'           => 4000,  // W - limite onduleur du Victron
@@ -122,6 +123,12 @@ class energyManagerEngine {
 			}
 		}
 		$cfg = array_merge(self::DEFAULTS, $cfgIn);
+		// Mode vacances : le plugin ne pilote que le ballon (les autres équipements sont au rouge). La batterie vise 100 %, aucune prévision ne commande.
+		$vac = !empty($s['vacation']);
+		if ($vac) {
+			$s['instant'] = 1;
+			$cfg['batt_target'] = 100;
+		}
 		// Mode instantané : les ordres ne suivent AUCUNE prévision (Solcast, habitudes) : ni période grise, ni réserve de nuit prévue,
 		// ni prêt calculé, ni montée automatique du curseur de charge. Le plan, lui, continue de s'afficher (il ne commande rien).
 		$instant = !empty($s['instant']);
@@ -450,6 +457,10 @@ class energyManagerEngine {
 			foreach ($rev as $e) {
 				// la décharge de la batterie ne délestera le ballon que hors de ses limites de prêt (ecsLoan), les autres consommateurs que sans prêt général
 				$byDrawE = ($e['type'] === 'ecs') ? ($ecsDrawShed && !$shedding) : $byDraw;
+				// vacances : le ballon chauffe aussi la nuit sur la batterie ; seuls un soutirage durable ou une décharge hors prêt le coupent
+				if ($vac && $e['type'] === 'ecs' && !$shedding && !$byDrawE) {
+					continue;
+				}
 				if (!$shedding && $daytime && !$byDrawE) {
 					continue;
 				}
@@ -565,9 +576,11 @@ class energyManagerEngine {
 			$avail = ($isEcs ? $ecsAvail : ($prioE >= 2 ? $lateAvail : $firstAvail)) + (float) $mem['hoy_hidden'];
 			$need = $e['power_theo'] * $cfg['start_ratio'] + (($teslaSolar && !$isEcs) ? $cfg['tesla_margin'] : 0);
 			$settled = ($now - $mem['last_start']) >= $cfg['settle'];
-			if ($avail >= $need && $settled) {
+			// vacances : le ballon démarre sur la batterie pleine, sans exiger de surplus (la décision a déjà vérifié le SOC)
+			$vacStart = ($vac && $isEcs);
+			if (($avail >= $need || $vacStart) && $settled) {
 				$out['actions'][] = array('type' => 'equip', 'id' => $e['id'], 'cmd' => 'on',
-					'reason' => 'surplus ' . round($avail) . ' W ≥ ' . round($need) . ' W' . ($isEcs ? ' (prioritaire sur la batterie)' : '') . ' : ' . $e['_why']);
+					'reason' => $vacStart ? $e['_why'] : ('surplus ' . round($avail) . ' W ≥ ' . round($need) . ' W' . ($isEcs ? ' (prioritaire sur la batterie)' : '') . ' : ' . $e['_why']));
 				$avis[$e['id']] = array('verdict' => 'on', 'text' => end($out['actions'])['reason']);
 				$mem['last_start'] = $now;
 				$started = true;
@@ -627,7 +640,27 @@ class energyManagerEngine {
 
 		// Sans soleil (production < min_pv), une "injection" vient de la régulation du Victron, pas des panneaux :
 		// réduire la limite Hoymiles n'y changerait rien et userait sa mémoire flash.
-		if ($daytime && $injNet > $allowed + $band && !$climPending) {
+		if ($vac) {
+			// vacances : batterie pleine et ballon chaud => production calée à vac_hoy_w (sans sur-piloter les micro-onduleurs : une marge rendue à EDF) ;
+			// batterie qui baisse (sous 97 %), ballon à chauffer ou plus de soleil => limite relâchée au maximum
+			$ecsHeated = true;
+			$ecsBusy = ($startedPower > 0);
+			foreach ($equips as $ve) {
+				if ($ve['type'] === 'ecs') {
+					$ecsBusy = $ecsBusy || !empty($ve['is_on']);
+					$ecsHeated = $ecsHeated && (!empty($ve['done_today']) || !empty($ve['hot_today']));
+				}
+			}
+			$vHold = ($hoyLimit < $cfg['hoy_max']) ? ($soc >= (float) $cfg['batt_target'] - 3) : ($soc >= (float) $cfg['batt_target'] - 0.5);
+			$vTarget = ($ecsHeated && !$ecsBusy && $vHold && $daytime) ? min((float) $cfg['hoy_max'], (float) $cfg['vac_hoy_w']) : (float) $cfg['hoy_max'];
+			if (abs($vTarget - $hoyLimit) >= (float) $cfg['hoy_min_delta']) {
+				$newHoy = $vTarget;
+				$reasonHoy = ($vTarget < (float) $cfg['hoy_max'])
+					? 'vacances : batterie pleine et ballon chaud, production calée à ' . round($vTarget) . ' W (talon de la maison et marge rendue à EDF)'
+					: 'vacances : limite remise au maximum (batterie à recharger, ballon à chauffer ou plus de soleil)';
+				$forceWrite = ($vTarget > $hoyLimit);
+			}
+		} elseif ($daytime && $injNet > $allowed + $band && !$climPending) {
 			// trop d'injection : on réduit juste ce qu'il faut pour revenir au budget (zéro sans Tesla active)
 			$newHoy = max(0, min($hoyLimit, $pv) - $injNet + $allowed);
 			if ($budget !== null) {
@@ -891,6 +924,19 @@ class energyManagerEngine {
 					return array('want' => true, 'source' => 'solar', 'why' => 'ballon : température atteinte, on le laisse finir jusqu\'à son thermostat');
 				}
 				return $no('ballon : ' . $minT . ' °C atteints aujourd\'hui, une seule chauffe par jour');
+			}
+			// vacances : la batterie d'abord ; à 100 %, le ballon chauffe (à toute heure) sur la batterie et le soleil, jusqu'à son thermostat
+			// ou jusqu'à la réserve de nuit ; il ne repart qu'avec la batterie de nouveau pleine
+			if (!empty($s['vacation'])) {
+				$vsoc = (float) $s['soc'];
+				$vjauge = max((float) $cfg['night_reserve'], isset($cfg['ecs_loan_min_soc']) ? (float) $cfg['ecs_loan_min_soc'] : 0.0);
+				if (!empty($e['is_on']) && $vsoc > $vjauge) {
+					return array('want' => true, 'source' => 'solar', 'why' => 'vacances : le ballon chauffe sur la batterie et le soleil (SOC ' . round($vsoc) . ' % au-dessus de la réserve de ' . round($vjauge) . ' %)');
+				}
+				if ($vsoc >= (float) $cfg['batt_target'] - 0.5) {
+					return array('want' => true, 'source' => 'solar', 'why' => 'vacances : batterie pleine, le ballon chauffe');
+				}
+				return $no('vacances : la batterie se charge d\'abord (' . round($vsoc) . ' % sur ' . round((float) $cfg['batt_target']) . ' %)');
 			}
 			// besoin EDF validé par l'utilisateur (réponse Discord) ou chauffe en HC de l'après-midi
 			if (!empty($e['force_edf'])) {

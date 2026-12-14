@@ -75,6 +75,17 @@ Chaque kWh qui passe par la batterie perd de l'énergie à la charge puis à la 
 
 Deux boutons de la barre du bas choisissent ce qui commande les ordres. En **Prévision** (par défaut), le plugin utilise le plan : période grise, réserve de nuit prévue, prêt de la batterie, curseur de charge automatique. En **Instantané**, il ne regarde que l'état du moment : aucune prévision ne commande un ordre, la batterie ne prête rien aux consommateurs (ils sont délestés quand la décharge dépasse « Décharge de la batterie déclenchant le délestage », à régler à la main), et le curseur de charge garde ton choix. Le ballon est complété par la batterie tant que son SOC reste au-dessus de la jauge de réserve de nuit. Les priorités 2 à 4 attendent que la batterie atteigne sa cible. Le plan et les messages continuent de s'afficher, sans rien commander. Ce mode sert à valider le pilotage seul, indépendamment des prévisions.
 
+## Mode vacances
+
+Le bouton **Vacances** (barre du bas du widget) ouvre un petit panneau pour choisir un début et une fin. Pendant la période, le plugin ne pilote que le ballon d'eau chaude : les autres équipements (clims, radiateurs, Tesla) sont mis au rouge, arrêtés proprement, puis remis au vert à la fin.
+
+1. La batterie se charge à 100 % (la cible 95 % est ignorée).
+2. À 100 %, le ballon chauffe, à n'importe quelle heure, sur la batterie et le soleil, jusqu'au thermostat du ballon ou jusqu'à la réserve de nuit. Il repart quand la batterie est de nouveau pleine.
+3. Batterie pleine et ballon chaud : la limite des micro-onduleurs est calée à 500 W (réglage), c'est-à-dire le talon de la maison plus une petite marge rendue à EDF. Elle revient au maximum dès que la batterie baisse, que le ballon doit chauffer ou qu'il n'y a plus de soleil.
+4. Le mode s'arrête à minuit au début du jour de la fin : le jour du retour, fonctionnement normal (batterie, ballon à son minimum à l'heure limite, puis consommateurs sur le surplus).
+
+Aucune prévision ne commande en vacances. L'information « Présence » ne déclenche pas le mode : il se règle à la main (bouton, ou commande « Définir les vacances » avec `AAAA-MM-JJ HH:MM;AAAA-MM-JJ HH:MM` ou `off`).
+
 ## Énergie du jour sur le schéma
 
 Sous chaque valeur du schéma, le widget affiche l'énergie du jour avec les mêmes mots que le plugin powerflow : « prod. jour » (solaire), « achat jour » (EDF), « conso jour » (maison), « charge jour » et « décharge jour » (batterie). Les valeurs viennent des compteurs choisis dans la section « Compteurs d'énergie du jour » de la configuration (Wh, kWh ou MWh d'après l'unité de la commande). Un compteur non renseigné masque simplement sa ligne.
