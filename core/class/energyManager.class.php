@@ -1218,6 +1218,9 @@ class energyManager extends eqLogic {
 			$r['h'][$hh][1] += max(0, (float) $_state['house'] - $managed) * $dt;
 			$r['h'][$hh][2] += $dt;
 		}
+		// énergie du jour (solaire, achat, renvoi, maison, charge et décharge de la batterie) : affichée sur le schéma du widget
+		$r['tot'] = energyManagerHabits::dayTotalsStep(isset($r['tot']) && is_array($r['tot']) ? $r['tot'] : array(), $dt,
+			array('pv' => $_state['pv'], 'grid' => $_state['grid'], 'house' => $_state['house'], 'batt' => $_state['batt']));
 		if ($dt > 0 && is_numeric($_state['grid'])) {
 			$g = (float) $_state['grid'];
 			$r['h'][$hh][3] += max(0, $g) * $dt;
@@ -2979,6 +2982,9 @@ class energyManager extends eqLogic {
 		$main->checkAndUpdateCmd('batt_eff_info', round(self::battEff()['eff'] * 100));
 		$main->checkAndUpdateCmd('batt_eff_text', self::battEffText());
 		$main->checkAndUpdateCmd('flows', json_encode(self::flowsList($_state, $_result, $_simulation), JSON_UNESCAPED_UNICODE));
+		$real = self::cacheJson('energyManager::real');
+		$tot = (isset($real['day'], $real['tot']) && $real['day'] === date('Ymd') && is_array($real['tot'])) ? $real['tot'] : array();
+		$main->checkAndUpdateCmd('day_energy', json_encode(array_map(function ($v) { return round($v, 3); }, energyManagerHabits::dayTotalsKwh($tot))));
 		foreach ($_state['all_equips'] as $e) {
 			$eq = eqLogic::byId($e['id']);
 			if (!is_object($eq)) {
@@ -3149,7 +3155,7 @@ class energyManager extends eqLogic {
 			foreach (array(
 				array('decision', 'Décision'), array('slot', 'Créneau tarifaire'), array('season', 'Saison'),
 				array('tesla_priority_info', 'Priorité Tesla/Batterie'), array('batt_target_info', 'Cible batterie'),
-				array('sim_info', 'Simulation'), array('instant_info', 'Mode instantané'), array('reserve_text', 'Réserve de nuit (origine)'), array('ecs_plan', 'Plan du ballon'),
+				array('sim_info', 'Simulation'), array('instant_info', 'Mode instantané'), array('reserve_text', 'Réserve de nuit (origine)'), array('ecs_plan', 'Plan du ballon'), array('day_energy', 'Énergie du jour'),
 				array('preview_limits', 'Aperçu des limites'),
 				array('charge_level', 'Charge batterie (choix)'), array('charge_level_eff', 'Charge batterie (appliquée)'), array('charge_level_why', 'Charge batterie (raison)'),
 				array('batt_eff_text', 'Rendement batterie (origine)'),
@@ -3269,7 +3275,7 @@ class energyManager extends eqLogic {
 			'tesla_priority_info', 'batt_target_info', 'slot', 'season', 'prio_tesla', 'prio_battery', 'target_95', 'target_100',
 			'sim_on', 'sim_off', 'instant_info', 'mode_forecast', 'mode_instant', 'active_info', 'active_on', 'active_off', 'reserve_info', 'reserve_set', 'reserve_auto_info', 'reserve_text', 'reserve_auto_on', 'reserve_auto_off', 'threshold_info', 'threshold_set', 'preview_limits',
 			'charge_level', 'charge_level_eff', 'charge_level_why', 'charge_low', 'charge_medium', 'charge_high', 'plan', 'flows',
-			'dialog', 'dialog_reply', 'dialog_read', 'dialog_plan') as $l) {
+			'dialog', 'dialog_reply', 'dialog_read', 'dialog_plan', 'day_energy') as $l) {
 			$c = $this->getCmd(null, $l);
 			$replace['#' . $l . '_id#'] = is_object($c) ? $c->getId() : 0;
 			// seules les commandes INFO sont lues : execCmd() sur une commande ACTION l'EXÉCUTE (priorité, simulation, pilotage...)

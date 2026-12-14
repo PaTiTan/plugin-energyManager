@@ -69,5 +69,18 @@ check('C5 aucun relevé : rien', energyManagerHabits::hourlyFromCounter(array(),
 $c = energyManagerHabits::hourlyFromCounter(array(array($t(9), 100.0), array($t(10), 101.0), array($t(11), 103.5)), $t(9), $t(12));
 check('C6 compteur cumulé haut (jamais remis à zéro) : seule la différence compte', abs($c[$t(9)] - 1.0) < 1e-9 && abs($c[$t(10)] - 2.5) < 1e-9);
 
+// ---- énergie du jour (kWh) : intégrée cycle après cycle depuis les puissances mesurées ----
+$z = energyManagerHabits::dayTotalsStep(array(), 3600, array('pv' => 2000.0, 'grid' => 500.0, 'house' => 1500.0, 'batt' => 1000.0));
+$k = energyManagerHabits::dayTotalsKwh($z);
+check('T1 une heure : 2 kWh solaire, 0,5 kWh achetés, 1,5 kWh maison, 1 kWh chargés', abs($k['pv'] - 2.0) < 1e-9 && abs($k['imp'] - 0.5) < 1e-9 && abs($k['house'] - 1.5) < 1e-9 && abs($k['bin'] - 1.0) < 1e-9 && $k['exp'] == 0.0 && $k['bout'] == 0.0);
+$z = energyManagerHabits::dayTotalsStep($z, 1800, array('pv' => 0.0, 'grid' => -200.0, 'house' => 800.0, 'batt' => -600.0));
+$k = energyManagerHabits::dayTotalsKwh($z);
+check('T2 demi-heure ensuite : renvoi au réseau et décharge comptés à part, le reste s\'additionne', abs($k['exp'] - 0.1) < 1e-9 && abs($k['bout'] - 0.3) < 1e-9 && abs($k['pv'] - 2.0) < 1e-9 && abs($k['house'] - 1.9) < 1e-9);
+$z = energyManagerHabits::dayTotalsStep($z, 600, array('pv' => null, 'grid' => 'x', 'house' => null, 'batt' => null));
+check('T3 mesure absente ou illisible : rien d\'ajouté pour cette grandeur', energyManagerHabits::dayTotalsKwh($z) == $k);
+$z0 = energyManagerHabits::dayTotalsStep(array(), 0, array('pv' => 5000.0, 'grid' => 0.0, 'house' => 1.0, 'batt' => 0.0));
+check('T4 durée nulle : rien d\'ajouté', energyManagerHabits::dayTotalsKwh($z0)['pv'] == 0.0);
+check('T5 aucune donnée : zéros', energyManagerHabits::dayTotalsKwh(array()) === array('pv' => 0.0, 'imp' => 0.0, 'exp' => 0.0, 'house' => 0.0, 'bin' => 0.0, 'bout' => 0.0));
+
 echo PHP_EOL . ($fail === 0 ? 'Tous les tests passent.' : $fail . ' test(s) en échec.') . PHP_EOL;
 exit($fail === 0 ? 0 : 1);

@@ -112,6 +112,50 @@ class energyManagerHabits {
 	}
 
 	/**
+	 * Énergie du jour (W·s) intégrée cycle après cycle : solaire (pv), achat EDF (imp), renvoi au réseau (exp), maison (house),
+	 * charge (bin) et décharge (bout) de la batterie. Une mesure absente ou illisible n'ajoute rien à sa grandeur.
+	 * @param array $prev totaux précédents (clés pv, imp, exp, house, bin, bout ; absentes = 0)
+	 * @param int $dt durée écoulée depuis le relevé précédent (s), déjà bornée par l'appelant
+	 * @param array $m mesures en W : pv, grid (positif = achat), house, batt (positif = charge)
+	 */
+	public static function dayTotalsStep(array $prev, $dt, array $m) {
+		$t = array();
+		foreach (array('pv', 'imp', 'exp', 'house', 'bin', 'bout') as $k) {
+			$t[$k] = (isset($prev[$k]) && is_numeric($prev[$k])) ? (float) $prev[$k] : 0.0;
+		}
+		if ((int) $dt <= 0) {
+			return $t;
+		}
+		$num = function ($k) use ($m) {
+			return (isset($m[$k]) && is_numeric($m[$k])) ? (float) $m[$k] : null;
+		};
+		if (($v = $num('pv')) !== null) {
+			$t['pv'] += max(0.0, $v) * $dt;
+		}
+		if (($v = $num('house')) !== null) {
+			$t['house'] += max(0.0, $v) * $dt;
+		}
+		if (($v = $num('grid')) !== null) {
+			$t['imp'] += max(0.0, $v) * $dt;
+			$t['exp'] += max(0.0, -$v) * $dt;
+		}
+		if (($v = $num('batt')) !== null) {
+			$t['bin'] += max(0.0, $v) * $dt;
+			$t['bout'] += max(0.0, -$v) * $dt;
+		}
+		return $t;
+	}
+
+	/** Totaux du jour en kWh (zéros si rien). */
+	public static function dayTotalsKwh(array $tot) {
+		$out = array();
+		foreach (array('pv', 'imp', 'exp', 'house', 'bin', 'bout') as $k) {
+			$out[$k] = (isset($tot[$k]) && is_numeric($tot[$k])) ? (float) $tot[$k] / 3600000 : 0.0;
+		}
+		return $out;
+	}
+
+	/**
 	 * Un équipement dont l'énergie dépasse celle de la maison entière sur la période a un historique faux
 	 * (valeur qui ne revient jamais à 0, mauvaise unité) : on ne le retire pas, il viderait la maison.
 	 */

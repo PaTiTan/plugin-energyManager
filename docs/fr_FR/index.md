@@ -75,6 +75,10 @@ Chaque kWh qui passe par la batterie perd de l'énergie à la charge puis à la 
 
 Deux boutons de la barre du bas choisissent ce qui commande les ordres. En **Prévision** (par défaut), le plugin utilise le plan : période grise, réserve de nuit prévue, prêt de la batterie, curseur de charge automatique. En **Instantané**, il ne regarde que l'état du moment : aucune prévision ne commande un ordre, la batterie ne prête rien aux consommateurs (ils sont délestés quand la décharge dépasse « Décharge de la batterie déclenchant le délestage », à régler à la main), et le curseur de charge garde ton choix. Le ballon est complété par la batterie tant que son SOC reste au-dessus de la jauge de réserve de nuit. Les priorités 2 à 4 attendent que la batterie atteigne sa cible. Le plan et les messages continuent de s'afficher, sans rien commander. Ce mode sert à valider le pilotage seul, indépendamment des prévisions.
 
+## Énergie du jour sur le schéma
+
+Sous chaque valeur du schéma, le widget affiche l'énergie du jour : kWh produits par le solaire, kWh achetés au réseau (et renvoyés, s'il y en a), kWh consommés par la maison, kWh chargés et déchargés par la batterie. Le plugin les calcule lui-même à partir des puissances mesurées (un point toutes les 10 s) ; elles repartent de zéro à minuit. L'encadré Limites rappelle les trois réglages en cours : Solaire (limite Hoymiles), Charge (limite de charge de la batterie), Décharge (limite de l'onduleur).
+
 ## Compteur d'énergie du ballon
 
 Dans l'équipement ballon, le champ **Consommation du ballon (kWh)** accepte un compteur d'énergie historisé (cumulé, ou remis à zéro chaque jour). Quand il est renseigné, le plugin s'en sert pour estimer l'énergie du ballon (habitudes de la maison, énergie de chaque chauffe) à la place de la puissance, dont l'historique peut être trompeur. La puissance en W sert toujours au pilotage.
