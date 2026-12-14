@@ -3082,7 +3082,7 @@ class energyManager extends eqLogic {
 				array('prio_tesla', 'Priorité Tesla'), array('prio_battery', 'Priorité batterie'),
 				array('target_95', 'Cible batterie 95 %'), array('target_100', 'Cible batterie 100 %'),
 				array('sim_on', 'Simulation ON'), array('sim_off', 'Simulation OFF'),
-				array('mode_forecast', 'Mode prévision'), array('mode_instant', 'Mode instantané'),
+				array('mode_forecast', 'Passer en mode prévision'), array('mode_instant', 'Passer en mode instantané'),
 				array('active_on', 'Pilotage ON'), array('active_off', 'Pilotage OFF'), array('reserve_auto_on', 'Réserve automatique ON'), array('reserve_auto_off', 'Réserve automatique OFF'),
 				array('charge_low', 'Charge batterie faible'), array('charge_medium', 'Charge batterie moyenne'), array('charge_high', 'Charge batterie à fond'),
 				array('dialog_read', 'Dialogue lu'), array('dialog_plan', 'Nouveau plan du jour'),

@@ -58,5 +58,21 @@ foreach ($tokens as $t) {
 }
 check('propriétés des classes eqLogic/cmd préfixées par « _ » (sinon colonnes MySQL inconnues)' . ($bad ? ' : ' . implode(', ', $bad) : ''), $bad === array());
 
+// Jeedom refuse deux commandes de même nom sur un équipement : les noms créés par postSave() du gestionnaire doivent être uniques
+$src = file_get_contents($file);
+$from = strpos($src, 'public function postSave()');
+$block = substr($src, $from, strpos($src, 'return;', $from) - $from);
+preg_match_all("/array\('([a-z0-9_]+)', '([^']+)'/", $block, $mm, PREG_SET_ORDER);
+$seen = array();
+$dups = array();
+foreach ($mm as $m) {
+	$n = strtolower($m[2]);
+	if (isset($seen[$n]) && $seen[$n] !== $m[1]) {
+		$dups[] = $m[2];
+	}
+	$seen[$n] = $m[1];
+}
+check('commandes du gestionnaire : aucun nom en double' . ($dups ? ' : ' . implode(', ', $dups) : ''), count($seen) > 30 && !$dups);
+
 echo PHP_EOL . ($fail === 0 ? 'Tous les tests passent.' : $fail . ' test(s) en échec.') . PHP_EOL;
 exit($fail === 0 ? 0 : 1);
