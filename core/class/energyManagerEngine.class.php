@@ -75,10 +75,9 @@ class energyManagerEngine {
 		'ecs_pv_ok'         => 500,   // W - (réservé)
 		'night_reserve'     => 50,    // % - SOC à garder pour la nuit (jauge du widget)
 		'ecs_deadline'      => 960,   // minute du jour (16 h) : le ballon doit avoir atteint son thermostat
-		'ecs_absorb_temp'   => 50,    // °C - au-delà, le ballon n'absorbe plus (limite Hoymiles)
 		'ecs_liters'        => 200,   // L - pour estimer l'énergie à chauffer
 		'ecs_nominal'       => 60,    // °C - température visée pour cette estimation
-		'evening'           => 1140,  // minute du jour (19 h) : le soir, quand la production passe sous le talon
+		'evening'           => 1140,  // minute du jour : le soir, quand un ciel clair passe sous le talon (calculée par energyManagerSolar ; 19 h sans position)
 		'talon'             => 400,   // W - consommation de base de la maison
 		'batt_kwh'          => 16,    // kWh - capacité de la batterie
 		'lost_margin_kwh'   => 1.0,   // kWh - marge de soleil « perdu sinon » exigée en plus du prêt (règle du prêt)

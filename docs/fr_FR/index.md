@@ -75,6 +75,10 @@ Chaque kWh qui passe par la batterie perd de l'énergie à la charge puis à la 
 
 Deux boutons de la barre du bas choisissent ce qui commande les ordres. En **Prévision** (par défaut), le plugin utilise le plan : période grise, réserve de nuit prévue, prêt de la batterie, curseur de charge automatique. En **Instantané**, il ne regarde que l'état du moment : aucune prévision ne commande un ordre, la batterie ne prête rien aux consommateurs (ils sont délestés quand la décharge dépasse « Décharge de la batterie déclenchant le délestage », à régler à la main), et le curseur de charge garde ton choix. Le ballon est complété par la batterie tant que son SOC reste au-dessus de la jauge de réserve de nuit. Les priorités 2 à 4 attendent que la batterie atteigne sa cible. Le plan et les messages continuent de s'afficher, sans rien commander. Ce mode sert à valider le pilotage seul, indépendamment des prévisions.
 
+## Heure du soir
+
+L'heure du « soir » n'est plus saisie : le plugin la calcule chaque jour. C'est le moment où un ciel sans nuage ne donnerait plus que ton talon (400 W par défaut), donc plus tôt en hiver et plus tard en été. Il lui faut la latitude et la longitude de Jeedom (Réglages, Système, Configuration, Informations) et un coefficient K, la production d'un ciel clair, qu'il apprend sur tes meilleurs jours récents. Tant que K n'est pas connu, ou sans position, l'heure de repli est 19 h. Le journal affiche une ligne « Heure du soir » par jour. Le bilan du soir est écrit 15 minutes plus tard.
+
 ## Habitudes, plan et courbes
 
 - **Habitudes** : chaque nuit après 3 h, le plugin lit l'historique de la commande Maison et celui de ses équipements, et apprend la consommation de la maison hors équipements pilotés, heure par heure, pour chaque jour de la semaine (médiane des 5 dernières semaines : un jour exceptionnel ne la déforme pas). Il lui faut 7 jours complets. Un équipement sans historique rend les habitudes « partielles » ; le plugin historise désormais lui-même la puissance de ses équipements. État dans la commande **Habitudes** du Gestionnaire.

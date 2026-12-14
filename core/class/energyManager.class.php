@@ -354,6 +354,9 @@ class energyManager extends eqLogic {
 				// consommation habituelle du jour (hors équipements) : prévisions du soir du moteur
 				$state['cons_hourly'] = energyManagerHabits::day($habitsGrid, (int) date('N', $now) - 1, self::cfgNum('talon', 400) / 1000);
 			}
+			self::guard('Production de référence', function () use ($state, $now) {
+				self::learnSolar($state, $now); // coefficient K du ciel clair, pour l'heure du soir
+			});
 			self::guard('Rendement batterie', function () use ($state, $now) {
 				self::learnBattEff($state, $now); // mesure du rendement par les compteurs du jour (indépendante du pilotage)
 			});
@@ -874,6 +877,56 @@ class energyManager extends eqLogic {
 	}
 
 	/** Paramètres du moteur : valeurs du plugin + sélecteurs du widget. */
+	/**
+	 * Minute du jour du « soir » : quand un ciel clair ne donne plus que le talon de la maison (hauteur du soleil, coefficient K appris).
+	 * Sans latitude/longitude de Jeedom ou sans K appris : l'ancienne heure saisie (clé evening_hour, 19 h par défaut). Une ligne de journal par jour.
+	 */
+	public static function eveningMinute() {
+		$now = time();
+		$fallback = (int) round((float) self::cfg('evening_hour', 19) * 60);
+		$st = self::cacheJson('energyManager::solar_k');
+		$r = energyManagerSolar::evening(array(
+			'lat' => self::jeedomCoord('info::latitude'), 'lon' => self::jeedomCoord('info::longitude'),
+			'ts' => $now, 'tz' => (int) round((int) date('Z', $now) / 60),
+			'k' => energyManagerSolar::kValue($st, null), 'talon' => self::cfgNum('talon', 400), 'fallback' => $fallback,
+		));
+		$day = date('Ymd', $now);
+		if ((string) cache::byKey('energyManager::evening_log')->getValue('') !== $day) {
+			cache::set('energyManager::evening_log', $day);
+			log::add('energyManager', 'info', 'Heure du soir : ' . sprintf('%dh%02d', intdiv($r['min'], 60), $r['min'] % 60)
+				. ($r['why'] === '' ? ' (le ciel clair passe sous le talon de ' . round(self::cfgNum('talon', 400)) . ' W, production de référence ' . round((float) energyManagerSolar::kValue($st, null)) . ' W)'
+					: ' (valeur de repli : ' . $r['why'] . ')'));
+		}
+		return $r['min'];
+	}
+
+	/** Latitude ou longitude saisie dans la configuration de Jeedom ; null si absente. */
+	private static function jeedomCoord($_key) {
+		$v = config::byKey($_key);
+		return (is_numeric($v) && abs((float) $v) > 0.0001) ? (float) $v : null;
+	}
+
+	/** Apprentissage du coefficient K (production d'un ciel clair) : le meilleur rapport production / sinus de la hauteur du soleil de chaque jour. */
+	private static function learnSolar(array $_state, $_now) {
+		$lat = self::jeedomCoord('info::latitude');
+		$lon = self::jeedomCoord('info::longitude');
+		if ($lat === null || $lon === null || !isset($_state['pv']) || !is_numeric($_state['pv'])) {
+			return;
+		}
+		// la production masquée par la limite Hoymiles compte : le ciel aurait donné cette puissance
+		$hid = (isset($_state['mem']['hoy_hidden']) && is_numeric($_state['mem']['hoy_hidden'])) ? max(0.0, (float) $_state['mem']['hoy_hidden']) : 0.0;
+		$sample = energyManagerSolar::kSample((float) $_state['pv'] + $hid, energyManagerSolar::elevation($lat, $lon, $_now), self::cfgNum('min_pv', 300));
+		if ($sample === null) {
+			return;
+		}
+		$st = self::cacheJson('energyManager::solar_k');
+		$day = date('Ymd', $_now);
+		if (isset($st['days'][$day]) && (float) $st['days'][$day] >= $sample) {
+			return; // rien de mieux aujourd'hui : pas d'écriture
+		}
+		cache::set('energyManager::solar_k', json_encode(energyManagerSolar::kUpdate($st, $day, $sample)));
+	}
+
 	public static function engineConfig() {
 		return array(
 			'soc_min' => (float) self::cfg('soc_min', 10),
@@ -890,8 +943,7 @@ class energyManager extends eqLogic {
 			'night_reserve' => self::effectiveReserve(),
 			'battery_threshold' => (float) self::cfg('battery_threshold', 80),
 			'ecs_deadline' => (float) self::cfg('ecs_deadline', 16) * 60,
-			'ecs_absorb_temp' => (float) self::cfg('ecs_absorb_temp', 50),
-			'evening' => (float) self::cfg('evening_hour', 19) * 60,
+			'evening' => (float) self::eveningMinute(),
 			'talon' => (float) self::cfg('talon', 400),
 			'batt_kwh' => (float) self::cfg('batt_kwh', 16),
 			'charge_low' => (float) self::cfg('charge_low', 1000),
@@ -1357,7 +1409,7 @@ class energyManager extends eqLogic {
 				'ecs_edf' => $ecsEdf);
 		}
 		// bilan et demain : une fois par jour, à l'heure du message du soir
-		if ($plan !== null && !energyManagerDialog::doneToday($st, 'bilan', $_now) && $minute >= self::cfgNum('evening_msg_hour', 20) * 60) {
+		if ($plan !== null && !energyManagerDialog::doneToday($st, 'bilan', $_now) && $minute >= (int) $cfg['evening'] + 15) {
 			$st = energyManagerDialog::add($st, $_now, 'bilan', 'bilan', energyManagerDialog::bilanText(self::dayMeasures($_now, $minute), (string) $plan['days'][1]['text']));
 			$st = energyManagerDialog::setDone($st, 'bilan', $_now);
 		}

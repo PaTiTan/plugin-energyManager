@@ -97,12 +97,10 @@ function em_val_row($key, $label, $default, $help = '', $unit = '') {
 		<?php em_val_row('night_reserve', '{{Réserve de nuit manuelle (SOC à laisser au soir)}}', '50', '{{Utilisée quand le mode Auto du widget est désactivé (jauge du widget). Le ballon ne passe avant la batterie que si le SOC projeté au soir reste au-dessus.}}', '%'); ?>
 		<?php em_val_row('night_kwh_default', '{{Consommation de nuit par défaut}}', '6', '{{Utilisée en mode Auto tant que 3 nuits n\'ont pas été mesurées. La consommation de nuit est ensuite apprise (percentile 75 des 14 dernières nuits).}}', 'kWh'); ?>
 		<?php em_val_row('night_margin', '{{Marge sur la consommation de nuit}}', '15', '', '%'); ?>
-		<?php em_val_row('evening_hour', '{{Heure du « soir »}}', '19', '{{Heure à laquelle la production passe sous le talon de la maison.}}', 'h'); ?>
-		<?php em_val_row('talon', '{{Talon de la maison}}', '400', '{{Consommation de base, utilisée pour projeter le SOC du soir avec la prévision solaire.}}', 'W'); ?>
+		<?php em_val_row('talon', '{{Talon de la maison}}', '400', '{{Consommation de base, utilisée pour projeter le SOC du soir avec la prévision solaire. C\'est aussi le seuil de l\'heure du « soir » : le moment où un ciel sans nuage ne donnerait plus que ce talon.}}', 'W'); ?>
 		<?php em_val_row('batt_kwh', '{{Capacité de la batterie}}', '16', '', 'kWh'); ?>
 		<?php em_val_row('habits_weeks', '{{Semaines d\'habitudes}}', '5', '{{Nombre de semaines d\'historique de la commande Maison utilisées pour apprendre la consommation habituelle, heure par heure et jour par jour (3 à 8). La commande Maison doit être historisée. État dans la commande « Habitudes » du Gestionnaire.}}', ''); ?>
 		<?php em_val_row('ecs_deadline', '{{Heure limite du ballon}}', '16', '{{Si le ballon n\'a pas atteint la température de son thermostat à cette heure, il est mis sur OFF et une alerte Discord est envoyée.}}', 'h'); ?>
-		<?php em_val_row('ecs_absorb_temp', '{{Température au-delà de laquelle le ballon n\'absorbe plus (réservé, pas encore utilisé)}}', '50', '', '°C'); ?>
 
 		<legend><i class="fas fa-leaf"></i> {{Soleil direct et batterie}}</legend>
 		<?php em_val_row('start_ratio', '{{Démarrage en soleil direct}}', '100', '{{Part de la puissance d\'un consommateur que le soleil doit couvrir pour le démarrer. À 100 %, rien ne démarre en comptant sur la batterie.}}', '%'); ?>
@@ -127,7 +125,6 @@ function em_val_row($key, $label, $default, $help = '', $unit = '') {
 		</div>
 
 		<legend><i class="fas fa-comments"></i> {{Fenêtre de dialogue et imprévus}}</legend>
-		<?php em_val_row('evening_msg_hour', '{{Heure du bilan du soir}}', '20', '{{Le plugin écrit dans la fenêtre du widget ce qui s\'est passé (kWh achetés en heures creuses et pleines, kWh renvoyés au réseau) et ce qui est prévu demain.}}', 'h'); ?>
 		<?php em_val_row('imp_cons_kwh', '{{Consommation anormale : écart minimal}}', '1', '{{Imprévu quand la maison (hors équipements pilotés) consomme, sur les 2 dernières heures, plus que d\'habitude de cet écart ET du pourcentage ci-dessous. Il faut des habitudes apprises.}}', 'kWh'); ?>
 		<?php em_val_row('imp_cons_pct', '{{Consommation anormale : écart minimal en % de l\'habitude}}', '50', '', '%'); ?>
 		<?php em_val_row('imp_sun_pct', '{{Soleil très en dessous de la prévision}}', '60', '{{Imprévu quand le soleil mesuré depuis le matin est sous ce pourcentage de la prévision et que la réserve de nuit ou la chauffe du ballon au soleil ne tiennent plus.}}', '%'); ?>
