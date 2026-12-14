@@ -172,6 +172,17 @@ for (const version of ['dashboard', 'mobile']) {
 	check(version + ' W20b mode Instantané actif', /\bactive\b/.test(w['bmi-u1'].className) && !/\bactive\b/.test(w['bmf-u1'].className))
 	w['bmf-u1'].onclick(); w['bmi-u1'].onclick()
 	check(version + ' W20c clics : commandes Prévision puis Instantané', w.__calls.filter((c) => String(c.id) === '31').length === 1 && w.__calls.filter((c) => String(c.id) === '32').length === 1)
+	// le volet ouvert survit à un redessin du widget par Jeedom (état gardé dans la session du navigateur)
+	const store = {}
+	globalThis.sessionStorage = { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v) } }
+	w = run(code, Object.assign({}, base, { plan_val: planOk, dialog_val: two, dialog_read_id: '77' }), [])
+	w['msg-u1'].onclick()
+	w = run(code, Object.assign({}, base, { plan_val: planOk, dialog_val: two, dialog_read_id: '77' }), [])
+	check(version + ' W21 widget redessiné : le volet Messages reste ouvert avec sa liste', w['dlg-u1'].style.display !== 'none' && w['dlist-u1'].innerHTML.indexOf('IMPRÉVU') !== -1 && w['msgn-u1'].style.display === 'none')
+	w['msg-u1'].onclick()
+	w = run(code, Object.assign({}, base, { plan_val: planOk, dialog_val: two }), [])
+	check(version + ' W21b volet fermé par l\'utilisateur : reste fermé après redessin', w['dlg-u1'].style.display === 'none')
+	delete globalThis.sessionStorage
 	const root = { style: { height: '800px' }, clientHeight: 800, getBoundingClientRect: () => ({ top: 100 }) }
 	const pre = () => ({ 'emw-u1': { id: 'emw-u1', style: {}, attrs: {}, offsetHeight: 900, parentNode: root, getBoundingClientRect: () => ({ top: 130 }), setAttribute () {}, getAttribute () { return null } },
 		'sch-u1': { id: 'sch-u1', style: {}, attrs: {}, className: 'sch', offsetHeight: 600, setAttribute () {}, getAttribute () { return null } } })

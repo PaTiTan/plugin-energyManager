@@ -326,7 +326,20 @@
 			var DK = { plan: ['PLAN DU JOUR', '#4ec9b0'], expl: ['EXPLICATION', '#8fb0c4'], imprevu: ['IMPRÉVU', '#f5a623'], bilan: ['BILAN', '#4a90d9'], question: ['QUESTION', '#e8f3fa'] }
 			// lu (fenêtre ouverte) et réponses : affichés tout de suite, le démon les enregistre au cycle suivant
 			var readAt = 0, answered = {}, lastDlg = null
-			var p2 = function (x) { return (x < 10 ? '0' : '') + x }
+
+			// Jeedom peut redessiner le widget (nouveau HTML, état perdu) : le volet ouvert et l'heure de lecture sont gardés dans la session du navigateur
+			var memKey = 'emw-state-#id#'
+			try {
+				var mem = (typeof sessionStorage !== 'undefined') ? JSON.parse(sessionStorage.getItem(memKey)) : null
+				if (mem && typeof mem === 'object') {
+					if (mem.panel === 'msgs' || mem.panel === 'day') { panel = mem.panel }
+					readAt = num(mem.readAt)
+					if (mem.answered && typeof mem.answered === 'object') { answered = mem.answered }
+				}
+			} catch (e) {}
+			function memSave() {
+				try { if (typeof sessionStorage !== 'undefined') { sessionStorage.setItem(memKey, JSON.stringify({ panel: panel, readAt: readAt, answered: answered })) } } catch (e) {}
+			}			var p2 = function (x) { return (x < 10 ? '0' : '') + x }
 			function tlabel(t) {
 				var d = new Date(t * 1000), n = new Date(), y = new Date(n.getFullYear(), n.getMonth(), n.getDate() - 1), hm = p2(d.getHours()) + ':' + p2(d.getMinutes())
 				if (d.toDateString() === n.toDateString()) { return hm }
@@ -397,6 +410,7 @@
 				drawActive()
 				drawSummary(parseJ(V.plan))
 				drawDialog()
+				memSave()
 				el('pv').textContent = fmt(V.pv)
 				el('gridl').textContent = num(V.grid) < 0 ? '⚡ INJECTION EDF' : '⚡ SOUTIRAGE EDF'
 				el('grid').textContent = fmt(Math.abs(num(V.grid)))
