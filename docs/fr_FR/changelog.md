@@ -2,6 +2,7 @@
 
 ## 0.18.1
 
+- **Compteur du ballon : l'énergie est placée juste avant le relevé.** L'historique Jeedom n'enregistre un point que quand la valeur change : après un long silence, l'énergie est arrivée juste avant le relevé, elle n'est plus étalée sur la nuit. Enregistrer l'équipement ballon relance l'apprentissage des habitudes.
 - **Ballon : un compteur d'énergie (kWh) pour les estimations.** Nouveau champ « Consommation du ballon (kWh) » dans l'équipement ballon : un compteur historisé et fiable, cumulé ou remis à zéro chaque jour. Il remplace la puissance (W) pour estimer l'énergie : retrait du ballon dans les habitudes de la maison (énergie heure par heure d'après les variations du compteur, une baisse étant lue comme une remise à zéro) et énergie fournie à chaque chauffe (besoin appris du ballon). La puissance en W reste utilisée pour le pilotage et la détection du thermostat. Sans ce champ, rien ne change.
 - **Correctif : « Class energyManagerSolar not found » à la mise à jour 0.18.1 (heure du soir).** La nouvelle classe n'était pas chargée, le cycle du démon s'arrêtait. Un test vérifie maintenant que toutes les classes utilisées sont chargées.
 - **Widget : groupe de clims éteint, rien d'affiché.** Quand la puissance du groupe de clims (unité extérieure) est sous 10 W, les cases clim n'affichent plus de puissance et les bulles au-dessus de la maison disparaissent.

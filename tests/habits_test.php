@@ -58,8 +58,11 @@ $c = energyManagerHabits::hourlyFromCounter(array(array($t(9), 5.0), array($t(10
 check('C1 compteur cumulé : 2 kWh dans l\'heure où il monte, 0 ailleurs', abs($c[$t(10)] - 2.0) < 1e-9 && $c[$t(9)] == 0.0 && $c[$t(11)] == 0.0);
 $c = energyManagerHabits::hourlyFromCounter(array(array($t(9), 3.0), array($t(10), 5.0), array($t(10, 30), 0.0), array($t(11), 1.5)), $t(9), $t(11));
 check('C2 remise à zéro du compteur (du jour) : l\'énergie d\'après la remise à zéro est comptée', abs($c[$t(9)] - 2.0) < 1e-9 && abs($c[$t(10)] - 1.5) < 1e-9);
+// l'historique n'enregistre un point que quand la valeur change : après un long silence, l'énergie est arrivée juste avant le relevé
 $c = energyManagerHabits::hourlyFromCounter(array(array($t(9, 30), 1.0), array($t(11, 30), 5.0)), $t(9), $t(12));
-check('C3 intervalle de 2 h : 4 kWh partagés au prorata du temps (heure partielle avant le premier relevé : absente)', !isset($c[$t(9)]) && abs($c[$t(10)] - 2.0) < 1e-9 && abs($c[$t(11)] - 1.0) < 1e-9);
+check('C3 long silence puis 4 kWh : l\'énergie est placée juste avant le relevé (11 h), pas étalée sur la nuit', !isset($c[$t(9)]) && abs($c[$t(10)]) < 1e-9 && abs($c[$t(11)] - 4.0) < 1e-9);
+$c = energyManagerHabits::hourlyFromCounter(array(array($t(15, 30), 3.6), array($t(24 + 14), 0.6), array($t(24 + 14, 20), 2.4)), $t(15), $t(24 + 15));
+check('C3b compteur du jour sans point à zéro : les 0,6 kWh du lendemain sont juste avant le relevé (13 h), les 1,8 kWh suivants à 14 h, rien la nuit', abs($c[$t(24 + 13)] - 0.6) < 1e-9 && abs($c[$t(24 + 14)] - 1.8) < 1e-9 && abs($c[$t(20)]) < 1e-9 && abs($c[$t(24 + 3)]) < 1e-9);
 $c = energyManagerHabits::hourlyFromCounter(array(array($t(11), 2.0), array($t(11, 30), 2.5)), $t(9), $t(13));
 check('C4b heures avant le premier relevé absentes, après le dernier : 0 kWh (valeur gardée)', !isset($c[$t(9)]) && !isset($c[$t(10)]) && isset($c[$t(12)]) && $c[$t(12)] == 0.0);
 check('C5 aucun relevé : rien', energyManagerHabits::hourlyFromCounter(array(), $t(9), $t(12)) === array());

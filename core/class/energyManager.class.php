@@ -3133,6 +3133,9 @@ class energyManager extends eqLogic {
 
 	public function postSave() {
 		$type = $this->getConfiguration('eqType', 'simple');
+		if ($type === 'ecs') {
+			cache::set('energyManager::habits_day', ''); // source d'énergie du ballon changée : les habitudes sont réapprises au prochain cycle
+		}
 		if ($type === 'manager') {
 			foreach (array(
 				array('pv', 'Production PV', 'W'), array('grid', 'Réseau', 'W'), array('batt', 'Batterie', 'W'),

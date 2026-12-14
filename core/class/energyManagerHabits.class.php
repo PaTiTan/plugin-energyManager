@@ -69,7 +69,7 @@ class energyManagerHabits {
 	/**
 	 * Énergie de chaque heure de [$from ; $to[ d'après un COMPTEUR en kWh (cumulé, ou remis à zéro chaque jour).
 	 * Entre deux relevés, l'énergie est la différence ; une baisse du compteur est une remise à zéro (l'énergie d'après compte entière) ;
-	 * l'énergie d'un intervalle est partagée entre ses heures au prorata du temps. Une valeur reste valable jusqu'au relevé suivant.
+	 * l'énergie d'un intervalle est placée dans les 15 dernières minutes avant le relevé (partagée entre ses heures au prorata du temps). Une valeur reste valable jusqu'au relevé suivant.
 	 * @param array $series liste de array(horodatage, kWh) triée
 	 * @return array horodatage du début de l'heure => kWh, pour les heures couvertes à au moins 80 % (avant le premier relevé : absentes)
 	 */
@@ -91,11 +91,13 @@ class energyManagerHabits {
 			if ($d <= 0) {
 				continue;
 			}
-			for ($h = $from + (int) floor(($t0 - $from) / 3600) * 3600; $h < $t1; $h += 3600) {
-				$a = max($t0, $h);
+			// l'historique n'enregistre un point que quand la valeur change : après un silence, l'énergie est arrivée juste avant ce relevé
+			$s0 = max($t0, $t1 - 900);
+			for ($h = $from + (int) floor(($s0 - $from) / 3600) * 3600; $h < $t1; $h += 3600) {
+				$a = max($s0, $h);
 				$b = min($t1, $h + 3600);
 				if ($b > $a) {
-					$kwh[$h] = (isset($kwh[$h]) ? $kwh[$h] : 0.0) + $d * ($b - $a) / ($t1 - $t0);
+					$kwh[$h] = (isset($kwh[$h]) ? $kwh[$h] : 0.0) + $d * ($b - $a) / ($t1 - $s0);
 				}
 			}
 		}
