@@ -184,12 +184,14 @@ for (const version of ['dashboard', 'mobile']) {
 	check(version + ' W21b volet fermé par l\'utilisateur : reste fermé après redessin', w['dlg-u1'].style.display === 'none')
 	delete globalThis.sessionStorage
 	// énergie du jour sur le schéma et encadré Limites en trois lignes
-	w = run(code, Object.assign({}, base, { plan_val: planOk, day_energy_val: JSON.stringify({ pv: 4.844, imp: 5.917, exp: 0.012, house: 9.99, bin: 1.59, bout: 0.82 }), hoy_limit_val: '7600', charge_limit_val: '999', inv_limit_val: '4000' }), [])
-	check(version + ' W22 énergie du jour : solaire, achat EDF, maison, batterie en kWh', w['pvk-u1'].textContent === '4,84 kWh' && w['gridk-u1'].textContent.indexOf('5,92 kWh') !== -1 && w['housek-u1'].textContent === '9,99 kWh'
-		&& w['batk-u1'].textContent === 'charge 1,59 · décharge 0,82 kWh')
+	w = run(code, Object.assign({}, base, { plan_val: planOk, day_energy_val: JSON.stringify({ pv: 4.844, imp: 5.917, house: 9.99, bin: 1.59, bout: 0.82 }), hoy_limit_val: '7600', charge_limit_val: '999', inv_limit_val: '4000' }), [])
+	check(version + ' W22 énergie du jour : mêmes mots que le powerflow (prod., achat, conso, charge, décharge)', w['pvk-u1'].textContent === 'prod. jour : 4,84 kWh' && w['gridk-u1'].textContent === 'achat jour : 5,92 kWh'
+		&& w['housek-u1'].textContent === 'conso jour : 9,99 kWh' && w['batk-u1'].textContent === 'charge jour : 1,59 kWh' && w['batk2-u1'].textContent === 'décharge jour : 0,82 kWh')
 	check(version + ' W22b limites : trois lignes à tirets Solaire / Charge / Décharge', w['lim-u1'].textContent === '– Solaire 7600 W' && w['lim2-u1'].textContent === '– Charge 999 W' && w['lim3-u1'].textContent === '– Décharge 4000 W')
+	w = run(code, Object.assign({}, base, { plan_val: planOk, day_energy_val: JSON.stringify({ pv: null, imp: 5.917, house: null, bin: 0, bout: null }) }), [])
+	check(version + ' W22c compteur non renseigné : rien d\'affiché pour lui (pas de faux 0)', w['pvk-u1'].textContent === '' && w['housek-u1'].textContent === '' && w['batk2-u1'].textContent === '' && w['gridk-u1'].textContent === 'achat jour : 5,92 kWh' && w['batk-u1'].textContent === 'charge jour : 0,00 kWh')
 	w = run(code, Object.assign({}, base, { plan_val: planOk, day_energy_val: '' }), [])
-	check(version + ' W22c énergie du jour absente : rien d\'affiché, pas d\'erreur', w['pvk-u1'].textContent === '' && w['housek-u1'].textContent === '' && w['batk-u1'].textContent === '')
+	check(version + ' W22d énergie du jour absente : rien d\'affiché, pas d\'erreur', w['pvk-u1'].textContent === '' && w['housek-u1'].textContent === '' && w['batk-u1'].textContent === '')
 	const root = { style: { height: '800px' }, clientHeight: 800, getBoundingClientRect: () => ({ top: 100 }) }
 	const pre = () => ({ 'emw-u1': { id: 'emw-u1', style: {}, attrs: {}, offsetHeight: 900, parentNode: root, getBoundingClientRect: () => ({ top: 130 }), setAttribute () {}, getAttribute () { return null } },
 		'sch-u1': { id: 'sch-u1', style: {}, attrs: {}, className: 'sch', offsetHeight: 600, setAttribute () {}, getAttribute () { return null } } })

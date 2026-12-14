@@ -77,7 +77,7 @@ Deux boutons de la barre du bas choisissent ce qui commande les ordres. En **Pr�
 
 ## Énergie du jour sur le schéma
 
-Sous chaque valeur du schéma, le widget affiche l'énergie du jour : kWh produits par le solaire, kWh achetés au réseau (et renvoyés, s'il y en a), kWh consommés par la maison, kWh chargés et déchargés par la batterie. Le plugin les calcule lui-même à partir des puissances mesurées (un point toutes les 10 s) ; elles repartent de zéro à minuit. L'encadré Limites rappelle les trois réglages en cours : Solaire (limite Hoymiles), Charge (limite de charge de la batterie), Décharge (limite de l'onduleur).
+Sous chaque valeur du schéma, le widget affiche l'énergie du jour avec les mêmes mots que le plugin powerflow : « prod. jour » (solaire), « achat jour » (EDF), « conso jour » (maison), « charge jour » et « décharge jour » (batterie). Les valeurs viennent des compteurs choisis dans la section « Compteurs d'énergie du jour » de la configuration (Wh, kWh ou MWh d'après l'unité de la commande). Un compteur non renseigné masque simplement sa ligne.
 
 ## Compteur d'énergie du ballon
 

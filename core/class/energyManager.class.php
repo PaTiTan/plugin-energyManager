@@ -1218,9 +1218,6 @@ class energyManager extends eqLogic {
 			$r['h'][$hh][1] += max(0, (float) $_state['house'] - $managed) * $dt;
 			$r['h'][$hh][2] += $dt;
 		}
-		// énergie du jour (solaire, achat, renvoi, maison, charge et décharge de la batterie) : affichée sur le schéma du widget
-		$r['tot'] = energyManagerHabits::dayTotalsStep(isset($r['tot']) && is_array($r['tot']) ? $r['tot'] : array(), $dt,
-			array('pv' => $_state['pv'], 'grid' => $_state['grid'], 'house' => $_state['house'], 'batt' => $_state['batt']));
 		if ($dt > 0 && is_numeric($_state['grid'])) {
 			$g = (float) $_state['grid'];
 			$r['h'][$hh][3] += max(0, $g) * $dt;
@@ -1350,6 +1347,20 @@ class energyManager extends eqLogic {
 	public static function renewDailyPlan() {
 		cache::set('energyManager::plan_renew', time());
 		log::add('energyManager', 'info', 'Nouveau plan du jour demandé : recalcul au prochain cycle.');
+	}
+
+	/** Compteur d'énergie du jour choisi dans la configuration, en kWh (unité de sa commande prise en compte) ; null s'il n'est pas renseigné ou illisible. */
+	private static function kwhCounter($_key) {
+		$h = trim((string) self::cfg($_key, ''));
+		if ($h === '') {
+			return null;
+		}
+		$c = self::resolveCmd($h);
+		if (!is_object($c) || $c->getType() !== 'info') {
+			return null;
+		}
+		$v = energyManagerHabits::toKwh($c->execCmd(), (string) $c->getUnite());
+		return ($v === null) ? null : round($v, 3);
 	}
 
 	/** Mesures du jour pour le bilan : kWh achetés en heures creuses et pleines, kWh renvoyés au réseau, journée bien mesurée. */
@@ -2982,9 +2993,11 @@ class energyManager extends eqLogic {
 		$main->checkAndUpdateCmd('batt_eff_info', round(self::battEff()['eff'] * 100));
 		$main->checkAndUpdateCmd('batt_eff_text', self::battEffText());
 		$main->checkAndUpdateCmd('flows', json_encode(self::flowsList($_state, $_result, $_simulation), JSON_UNESCAPED_UNICODE));
-		$real = self::cacheJson('energyManager::real');
-		$tot = (isset($real['day'], $real['tot']) && $real['day'] === date('Ymd') && is_array($real['tot'])) ? $real['tot'] : array();
-		$main->checkAndUpdateCmd('day_energy', json_encode(array_map(function ($v) { return round($v, 3); }, energyManagerHabits::dayTotalsKwh($tot))));
+		// énergie du jour affichée sur le schéma : les compteurs choisis dans la configuration (section Compteurs d'énergie du jour)
+		$main->checkAndUpdateCmd('day_energy', json_encode(array(
+			'pv' => self::kwhCounter('cmd_kwh_pv'), 'imp' => self::kwhCounter('cmd_kwh_grid'), 'house' => self::kwhCounter('cmd_kwh_house'),
+			'bin' => self::kwhCounter('cmd_kwh_charge'), 'bout' => self::kwhCounter('cmd_kwh_discharge'),
+		)));
 		foreach ($_state['all_equips'] as $e) {
 			$eq = eqLogic::byId($e['id']);
 			if (!is_object($eq)) {

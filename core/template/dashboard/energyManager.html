@@ -5,7 +5,7 @@
 		.emw-#uid# .node rect { fill:#1b2a38; stroke:#3b556b; stroke-width:2; rx:8 }
 		.emw-#uid# .node text { fill:#e8f3fa; font-size:15px; text-anchor:middle }
 		.emw-#uid# .node .lbl { fill:#8fb0c4; font-size:11px }
-		.emw-#uid# .node .kwh { fill:#8fb0c4; font-size:10px }
+		.emw-#uid# .node .kwh { fill:#8fb0c4; font-size:9px }
 		.emw-#uid# .node .lim { font-size:11px; text-anchor:start }
 		.emw-#uid# .pv rect { stroke:#f5a623 } .emw-#uid# .pv text.val { fill:#f5a623 }
 		.emw-#uid# .grid rect { stroke:#4a90d9 } .emw-#uid# .grid text.val { fill:#4a90d9 }
@@ -108,12 +108,12 @@
 			<!-- équipements que le plugin fait consommer (au-dessus de la maison) -->
 			<g id="act-#uid#"></g>
 			<!-- noeuds -->
-			<g class="node pv" transform="translate(10,15)"><rect width="110" height="60"/><text class="lbl" x="55" y="18">☀ SOLAIRE</text><text class="val" id="pv-#uid#" x="55" y="38">-- W</text><text class="kwh" id="pvk-#uid#" x="55" y="53"></text></g>
-			<g class="node grid" transform="translate(10,95)"><rect width="110" height="60"/><text class="lbl" id="gridl-#uid#" x="55" y="18">⚡ RÉSEAU EDF</text><text class="val" id="grid-#uid#" x="55" y="38">-- W</text><text class="kwh" id="gridk-#uid#" x="55" y="53"></text></g>
+			<g class="node pv" transform="translate(10,15)"><rect width="110" height="60"/><text class="lbl" x="55" y="18">☀ SOLAIRE</text><text class="val" id="pv-#uid#" x="55" y="38">-- W</text><text class="kwh" id="pvk-#uid#" x="55" y="53"></text><title>Production solaire du jour</title></g>
+			<g class="node grid" transform="translate(10,95)"><rect width="110" height="60"/><text class="lbl" id="gridl-#uid#" x="55" y="18">⚡ RÉSEAU EDF</text><text class="val" id="grid-#uid#" x="55" y="38">-- W</text><text class="kwh" id="gridk-#uid#" x="55" y="53"></text><title>Énergie achetée au réseau aujourd'hui</title></g>
 			<g class="node" transform="translate(210,105)"><rect width="140" height="40"/><text class="lbl" x="70" y="16">MULTIPLUS II</text><text id="inj-#uid#" x="70" y="33" style="font-size:12px">injection 0 W</text></g>
-			<g class="node house" transform="translate(440,95)"><rect width="110" height="60"/><text class="lbl" x="55" y="18">🏠 MAISON</text><text class="val" id="house-#uid#" x="55" y="38">-- W</text><text class="kwh" id="housek-#uid#" x="55" y="53"></text></g>
-			<g class="node bat" transform="translate(10,175)"><rect width="200" height="60"/><title id="chgt-#uid#"></title><text class="lbl" x="80" y="18">🔋 BATTERIE</text><text class="val" id="bat-#uid#" x="80" y="36">-- % · -- W</text><text class="kwh" id="batk-#uid#" x="80" y="47"></text><text class="chga" id="chga-#uid#" x="160" y="56"></text><g class="cl" id="chg-high-#uid#"><rect x="164" y="5" width="30" height="15"/><text x="179" y="16">fond</text></g><g class="cl" id="chg-medium-#uid#"><rect x="164" y="23" width="30" height="15"/><text x="179" y="34">moy.</text></g><g class="cl" id="chg-low-#uid#"><rect x="164" y="41" width="30" height="15"/><text x="179" y="52">faible</text></g></g>
-			<g class="node" transform="translate(300,175)"><rect width="250" height="60"/><text class="lbl" x="125" y="14">LIMITES</text><text class="lim" id="lim-#uid#" x="70" y="29">– Solaire --</text><text class="lim" id="lim2-#uid#" x="70" y="41">– Charge --</text><text class="lim" id="lim3-#uid#" x="70" y="53">– Décharge --</text></g>
+			<g class="node house" transform="translate(440,95)"><rect width="110" height="60"/><text class="lbl" x="55" y="18">🏠 MAISON</text><text class="val" id="house-#uid#" x="55" y="38">-- W</text><text class="kwh" id="housek-#uid#" x="55" y="53"></text><title>Consommation de la maison aujourd'hui</title></g>
+			<g class="node bat" transform="translate(10,175)"><rect width="200" height="60"/><title id="chgt-#uid#"></title><text class="lbl" x="80" y="18">🔋 BATTERIE</text><text class="val" id="bat-#uid#" x="80" y="36">-- % · -- W</text><text class="kwh" id="batk-#uid#" x="80" y="47"></text><text class="kwh" id="batk2-#uid#" x="80" y="57"></text><text class="chga" id="chga-#uid#" x="160" y="56"></text><g class="cl" id="chg-high-#uid#"><rect x="164" y="5" width="30" height="15"/><text x="179" y="16">fond</text></g><g class="cl" id="chg-medium-#uid#"><rect x="164" y="23" width="30" height="15"/><text x="179" y="34">moy.</text></g><g class="cl" id="chg-low-#uid#"><rect x="164" y="41" width="30" height="15"/><text x="179" y="52">faible</text></g></g>
+			<g class="node" transform="translate(400,175)"><rect width="150" height="60"/><text class="lbl" x="75" y="14">LIMITES</text><text class="lim" id="lim-#uid#" x="20" y="29">– Solaire --</text><text class="lim" id="lim2-#uid#" x="20" y="41">– Charge --</text><text class="lim" id="lim3-#uid#" x="20" y="53">– Décharge --</text></g>
 		</svg>
 		<!-- journée et messages : par-dessus le schéma, un seul à la fois -->
 		<div class="ovl dayo" id="day-#uid#" style="display:none">
@@ -427,10 +427,13 @@
 				el('lim3').textContent = '– Décharge ' + fmt(V.inv)
 				// énergie du jour (intégrée par le plugin) : solaire, achat EDF (et renvoi), maison, charge et décharge de la batterie
 				var den = parseJ(V.den), kwh = function (v) { return (Math.round(num(v) * 100) / 100).toFixed(2).replace('.', ',') + ' kWh' }
-				el('pvk').textContent = den ? kwh(den.pv) : ''
-				el('gridk').textContent = den ? kwh(den.imp) + (num(den.exp) >= 0.005 ? ' · renvoi ' + kwh(den.exp) : '') : ''
-				el('housek').textContent = den ? kwh(den.house) : ''
-				el('batk').textContent = den ? 'charge ' + String(Math.round(num(den.bin) * 100) / 100).replace('.', ',') + ' · décharge ' + kwh(den.bout) : ''
+				// compteur non renseigné ou illisible (null) : rien d'affiché, jamais un faux zéro
+				var has = function (k) { return den && den[k] !== null && den[k] !== undefined && den[k] !== '' }
+				el('pvk').textContent = has('pv') ? 'prod. jour : ' + kwh(den.pv) : ''
+				el('gridk').textContent = has('imp') ? 'achat jour : ' + kwh(den.imp) : ''
+				el('housek').textContent = has('house') ? 'conso jour : ' + kwh(den.house) : ''
+				el('batk').textContent = has('bin') ? 'charge jour : ' + kwh(den.bin) : ''
+				el('batk2').textContent = has('bout') ? 'décharge jour : ' + kwh(den.bout) : ''
 				el('dec').textContent = V.dec
 				// curseur de charge : cran choisi (sel) et cran appliqué (eff) ; le plugin ne descend jamais sous le choix
 				var lv = { low: 0, medium: 1, high: 2 }

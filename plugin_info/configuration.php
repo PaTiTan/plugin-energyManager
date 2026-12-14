@@ -78,71 +78,22 @@ function em_val_row($key, $label, $default, $help = '', $unit = '') {
 		<?php em_val_row('min_pv', '{{Production solaire minimale}}', '300', '{{En dessous, on considère qu\'il n\'y a pas de soleil : les consommateurs alimentés par le solaire sont arrêtés.}}', 'W'); ?>
 		<?php em_val_row('imp_off', '{{Soutirage EDF déclenchant le délestage}}', '150', '{{Un soutirage au-delà de cette valeur, pendant 30 secondes, arrête le consommateur le moins prioritaire alimenté par le solaire.}}', 'W'); ?>
 
-		<legend><i class="fab fa-discord"></i> {{Alertes}}</legend>
-		<?php em_cmd_row('discord_webhook', '{{Alertes Discord : commande de message ou webhook}}', 'action', '{{Une commande de message Jeedom (plugin Discord, bouton liste) ou une URL https://discord.com/api/webhooks/... Les alertes y sont envoyées avec leur heure.}}'); ?>
-		<div class="form-group">
-			<label class="col-md-4 control-label">{{Votre identifiant Discord (mention)}}
-				<sup><i class="fas fa-question-circle tooltips" title="{{Les alertes critiques vous mentionnent. Saisissez l'identifiant seul ou la forme <@identifiant>.}}"></i></sup>
-			</label>
-			<div class="col-md-4"><input class="configKey form-control" data-l1key="discord_user_id" placeholder="<@123456789012345678>"/></div>
-		</div>
-		<?php em_cmd_row('cmd_ask', '{{Commande de message avec "ask" (plugin Discord)}}', 'action', '{{Utilisée pour demander s\'il faut compléter le ballon avec EDF.}}'); ?>
-		<?php em_val_row('alert_repeat', '{{Répétition des alertes}}', '300', '{{Une alerte est renvoyée en boucle tant que le problème persiste.}}', 's'); ?>
-		<?php em_val_row('alert_rearm', '{{Délai de réarmement d\'une alerte}}', '120', '{{Une alerte disparue n\'est réarmée qu\'après ce délai sans réapparaître (antirebond).}}', 's'); ?>
-		<?php em_val_row('inj_critical', '{{Injection critique}}', '500', '', 'W'); ?>
-		<?php em_val_row('inj_legal', '{{Injection maximale légale}}', '3000', '', 'W'); ?>
-		<?php em_val_row('hoy_inj_tol', '{{Injection tolérée avant limitation Hoymiles}}', '300', '{{La limitation des micro-onduleurs est le dernier recours : sans Tesla active, elle ne se déclenche qu\'au-dessus de cette injection, et jamais tant qu\'une clim peut encore monter (sauf injection critique).}}', 'W'); ?>
-
-		<legend><i class="fas fa-moon"></i> {{Batterie : réserve de nuit et ballon}}</legend>
-		<?php em_val_row('night_reserve', '{{Réserve de nuit manuelle (SOC à laisser au soir)}}', '50', '{{Utilisée quand le mode Auto du widget est désactivé (jauge du widget). Le ballon ne passe avant la batterie que si le SOC projeté au soir reste au-dessus.}}', '%'); ?>
-		<?php em_val_row('night_kwh_default', '{{Consommation de nuit par défaut}}', '6', '{{Utilisée en mode Auto tant que 3 nuits n\'ont pas été mesurées. La consommation de nuit est ensuite apprise (percentile 75 des 14 dernières nuits).}}', 'kWh'); ?>
-		<?php em_val_row('night_margin', '{{Marge sur la consommation de nuit}}', '15', '', '%'); ?>
-		<?php em_val_row('talon', '{{Talon de la maison}}', '400', '{{Consommation de base, utilisée pour projeter le SOC du soir avec la prévision solaire. C\'est aussi le seuil de l\'heure du « soir » : le moment où un ciel sans nuage ne donnerait plus que ce talon.}}', 'W'); ?>
-		<?php em_val_row('batt_kwh', '{{Capacité de la batterie}}', '16', '', 'kWh'); ?>
-		<?php em_val_row('habits_weeks', '{{Semaines d\'habitudes}}', '5', '{{Nombre de semaines d\'historique de la commande Maison utilisées pour apprendre la consommation habituelle, heure par heure et jour par jour (3 à 8). La commande Maison doit être historisée. État dans la commande « Habitudes » du Gestionnaire.}}', ''); ?>
-		<?php em_val_row('ecs_deadline', '{{Heure limite du ballon}}', '16', '{{Si le ballon n\'a pas atteint la température de son thermostat à cette heure, il est mis sur OFF et une alerte Discord est envoyée.}}', 'h'); ?>
-
-		<legend><i class="fas fa-leaf"></i> {{Soleil direct et batterie}}</legend>
-		<?php em_val_row('start_ratio', '{{Démarrage en soleil direct}}', '100', '{{Part de la puissance d\'un consommateur que le soleil doit couvrir pour le démarrer. À 100 %, rien ne démarre en comptant sur la batterie.}}', '%'); ?>
-		<?php em_val_row('batt_draw_off', '{{Décharge de la batterie déclenchant le délestage}}', '300', '{{Au-delà de cette décharge, pendant le délai ci-dessous, un consommateur lancé au soleil est coupé si la batterie ne peut pas le lui prêter (nuit couverte et soleil perdu d\'ici le soir pour la recharger).}}', 'W'); ?>
-		<?php em_val_row('batt_draw_hold', '{{Durée de cette décharge avant délestage}}', '60', '', 's'); ?>
-		<?php em_val_row('restart_min', '{{Attente avant de redémarrer un consommateur coupé pour décharge}}', '3', '', 'min'); ?>
-		<?php em_val_row('ecs_loan_min_soc', '{{Ballon : SOC minimal du prêt de la batterie (plancher manuel)}}', '0', '{{Le plugin calcule seul le SOC en dessous duquel la batterie ne complète plus le ballon (selon la prévision Solcast). Cette valeur, si elle est supérieure à 0, relève ce SOC. 0 = calcul automatique seul.}}', '%'); ?>
-		<?php em_val_row('ecs_loan_max_w', '{{Ballon : puissance maximale prêtée par la batterie (plafond manuel)}}', '0', '{{Le plugin calcule seul la puissance que la batterie peut prêter au ballon quand le solaire ne suffit plus. Cette valeur, si elle est supérieure à 0, abaisse ce maximum. 0 = calcul automatique seul.}}', 'W'); ?>
-		<?php em_val_row('lost_margin_kwh', '{{Marge d\'énergie « perdue sinon » pour un prêt}}', '1', '{{La batterie ne prête que si la prévision montre, d\'ici le soir, au moins l\'énergie prêtée plus cette marge de soleil qui serait perdue (batterie pleine).}}', 'kWh'); ?>
-		<?php em_val_row('batt_eff', '{{Rendement aller-retour de la batterie}}', '85', '{{Utilisé tant que moins de 3 jours ont été mesurés avec les compteurs du jour (section Mesures). La valeur utilisée est dans la commande « Rendement batterie » du Gestionnaire.}}', '%'); ?>
-		<div class="form-group">
-			<label class="col-md-4 control-label">{{Onduleur à 0 W pendant la chauffe EDF du ballon}}
-				<sup><i class="fas fa-question-circle tooltips" title="{{Pendant une chauffe du ballon sur EDF, la batterie ne se décharge pas : la chauffe est vraiment achetée au tarif de l\'heure creuse et la batterie garde sa charge pour la soirée. Sauf si la batterie peut prêter (un peu de soleil, et la prévision dit qu\'elle sera rechargée).}}"></i></sup>
-			</label>
-			<div class="col-md-3"><input type="checkbox" class="configKey" data-l1key="inv_zero_ecs_edf"/> {{Activé}}</div>
-		</div>
-		<div class="form-group">
-			<label class="col-md-4 control-label">{{Période grise}}
-				<sup><i class="fas fa-question-circle tooltips" title="{{Quand la batterie ne tiendrait pas la nuit de toute façon (SOC prévu au soir sous la réserve de nuit), l\'onduleur passe à 0 W : elle se charge avec le peu de soleil mais ne se décharge plus, ce qui lui évite des cycles au fond. Elle est libérée dès que le SOC prévu dépasse la réserve de 5 points.}}"></i></sup>
-			</label>
-			<div class="col-md-3"><input type="checkbox" class="configKey" data-l1key="grey_hold"/> {{Garder la batterie quand elle ne tiendrait pas la nuit}}</div>
-		</div>
-
-		<legend><i class="fas fa-comments"></i> {{Fenêtre de dialogue et imprévus}}</legend>
-		<?php em_val_row('imp_cons_kwh', '{{Consommation anormale : écart minimal}}', '1', '{{Imprévu quand la maison (hors équipements pilotés) consomme, sur les 2 dernières heures, plus que d\'habitude de cet écart ET du pourcentage ci-dessous. Il faut des habitudes apprises.}}', 'kWh'); ?>
-		<?php em_val_row('imp_cons_pct', '{{Consommation anormale : écart minimal en % de l\'habitude}}', '50', '', '%'); ?>
-		<?php em_val_row('imp_sun_pct', '{{Soleil très en dessous de la prévision}}', '60', '{{Imprévu quand le soleil mesuré depuis le matin est sous ce pourcentage de la prévision et que la réserve de nuit ou la chauffe du ballon au soleil ne tiennent plus.}}', '%'); ?>
-		<?php em_val_row('quiet_from', '{{Pas de message Discord d\'imprévu à partir de}}', '22', '{{Un imprévu survenu pendant le silence attend la fin du silence. Au plus un message par sujet et par jour, trois par jour. Les alertes techniques ne sont pas concernées.}}', 'h'); ?>
-		<?php em_val_row('quiet_to', '{{... jusqu\'à}}', '7', '', 'h'); ?>
-
-		<legend><i class="fas fa-solar-panel"></i> {{Mesures}}</legend>
+		<legend><i class="fas fa-solar-panel"></i> {{Mesures instantanées (puissances)}}</legend>
 		<?php em_cmd_row('cmd_grid', '{{Puissance réseau (signée)}}', 'info', '{{Positif = soutirage EDF, négatif = injection.}}'); ?>
 		<?php em_cmd_row('cmd_pv', '{{Production PV totale}}'); ?>
 		<?php em_cmd_row('cmd_batt', '{{Puissance batterie (signée)}}', 'info', '{{Positif = charge, négatif = décharge.}}'); ?>
 		<?php em_cmd_row('cmd_soc', '{{SOC batterie}}'); ?>
 		<?php em_cmd_row('cmd_house', '{{Puissance maison}}'); ?>
-		<?php em_cmd_row('cmd_kwh_grid', '{{kWh du jour soutirés EDF (réservé, pas encore utilisé)}}'); ?>
-		<?php em_cmd_row('cmd_kwh_house', '{{kWh du jour consommés (maison) (réservé, pas encore utilisé)}}'); ?>
-		<?php em_cmd_row('cmd_kwh_charge', '{{kWh du jour chargés (batterie)}}', 'info', '{{Compteurs du jour, remis à zéro à minuit : servent à mesurer le rendement de la batterie.}}'); ?>
-		<?php em_cmd_row('cmd_kwh_discharge', '{{kWh du jour déchargés (batterie)}}', 'info', '{{Compteurs du jour, remis à zéro à minuit : servent à mesurer le rendement de la batterie.}}'); ?>
 
-		<legend><i class="fas fa-car-battery"></i> {{Victron MultiPlus-II (ordres et retours)}}</legend>
+		<legend><i class="fas fa-calendar-day"></i> {{Compteurs d'énergie du jour (kWh)}}</legend>
+		<div class="alert alert-info">{{Compteurs historisés, remis à zéro à minuit (ou cumulés). L'unité Wh, kWh ou MWh est lue sur la commande Jeedom. Ils s'affichent sur le schéma du widget ; un champ vide masque la ligne correspondante.}}</div>
+		<?php em_cmd_row('cmd_kwh_pv', '{{kWh du jour produits (solaire)}}', 'info', '{{Compteur de production du jour. Affiché sur le schéma du widget (« prod. jour »).}}'); ?>
+		<?php em_cmd_row('cmd_kwh_grid', '{{kWh du jour achetés à EDF}}', 'info', '{{Compteur du jour. Affiché sur le schéma du widget (« achat jour »).}}'); ?>
+		<?php em_cmd_row('cmd_kwh_house', '{{kWh du jour consommés (maison)}}', 'info', '{{Compteur du jour. Affiché sur le schéma du widget (« conso jour »).}}'); ?>
+		<?php em_cmd_row('cmd_kwh_charge', '{{kWh du jour chargés (batterie)}}', 'info', '{{Affiché sur le schéma et utilisé pour mesurer le rendement de la batterie.}}'); ?>
+		<?php em_cmd_row('cmd_kwh_discharge', '{{kWh du jour déchargés (batterie)}}', 'info', '{{Affiché sur le schéma et utilisé pour mesurer le rendement de la batterie.}}'); ?>
+
+		<legend><i class="fas fa-car-battery"></i> {{Victron MultiPlus-II (ordres, retours et limites)}}</legend>
 		<?php em_cmd_row('cmd_charge_limit', '{{Ordre : puissance de charge batterie}}', 'action', '{{Courant de charge maximal DVCC (registre 2705, en A), ou puissance en W selon l\'unité ci-dessous.}}'); ?>
 		<?php em_cmd_row('cmd_charge_limit_fb', '{{Retour : puissance de charge batterie}}', 'info', '{{Même unité que l\'ordre.}}'); ?>
 		<div class="form-group">
@@ -157,13 +108,19 @@ function em_val_row($key, $label, $default, $help = '', $unit = '') {
 		<?php em_val_row('charge_volt', '{{Tension de conversion W ↔ A}}', '52.6', '{{Tension moyenne de la batterie. Sert seulement si l\'unité est en ampères : 3680 W ÷ 52,6 V = 70 A.}}', 'V'); ?>
 		<?php em_cmd_row('cmd_inv_limit', '{{Ordre : puissance onduleur}}', 'action', '{{0 à 4000 W, par pas de 50 W.}}'); ?>
 		<?php em_cmd_row('cmd_inv_limit_fb', '{{Retour : puissance onduleur}}'); ?>
-		<?php em_cmd_row('cmd_soc_min', '{{Ordre : SOC mini (réservé, pas encore utilisé)}}', 'action', '{{5 à 100 %.}}'); ?>
-		<?php em_cmd_row('cmd_soc_min_fb', '{{Retour : SOC mini (réservé, pas encore utilisé)}}'); ?>
-		<?php em_val_row('soc_min', '{{SOC mini de base}}', '10', '{{Doit tenir jusqu\'au lever du soleil.}}', '%'); ?>
 		<?php em_val_row('charge_max', '{{Charge batterie maximale}}', '3680', '', 'W'); ?>
 		<?php em_val_row('charge_medium', '{{Charge batterie « moyenne »}}', '2500', '{{Niveau « moyenne » du curseur de charge du widget (« à fond » = charge maximale).}}', 'W'); ?>
 		<?php em_val_row('charge_low', '{{Charge batterie « faible »}}', '1000', '{{Niveau « faible » du curseur de charge du widget. Le plugin ne descend jamais sous le choix du curseur.}}', 'W'); ?>
 		<?php em_val_row('inv_max', '{{Puissance onduleur maximale}}', '4000', '', 'W'); ?>
+
+		<legend><i class="fas fa-sun"></i> {{Micro-onduleurs Hoymiles (AhoyDTU)}}</legend>
+		<?php em_cmd_row('cmd_hoy_limit', '{{Ordre : limite de puissance (curseur)}}', 'action', '{{Dernier recours : le but est de toujours le laisser au maximum et d\'allumer des consommateurs.}}'); ?>
+		<?php em_cmd_row('cmd_hoy_limit_fb', '{{Retour : limite de puissance}}'); ?>
+		<?php em_val_row('hoy_max', '{{Puissance maximale}}', '7600', '', 'W'); ?>
+		<?php em_val_row('hoy_inj_tol', '{{Injection tolérée avant limitation Hoymiles}}', '300', '{{La limitation des micro-onduleurs est le dernier recours : sans Tesla active, elle ne se déclenche qu\'au-dessus de cette injection, et jamais tant qu\'une clim peut encore monter (sauf injection critique).}}', 'W'); ?>
+
+		<legend><i class="fas fa-battery-three-quarters"></i> {{Batterie et réserve de nuit}}</legend>
+		<?php em_val_row('batt_kwh', '{{Capacité de la batterie}}', '16', '', 'kWh'); ?>
 		<div class="form-group">
 			<label class="col-md-4 control-label">{{Cible de charge de la batterie}}</label>
 			<div class="col-md-3">
@@ -182,11 +139,36 @@ function em_val_row($key, $label, $default, $help = '', $unit = '') {
 				</select>
 			</div>
 		</div>
+		<?php em_val_row('soc_min', '{{SOC mini de base}}', '10', '{{Doit tenir jusqu\'au lever du soleil.}}', '%'); ?>
+		<?php em_val_row('night_reserve', '{{Réserve de nuit manuelle (SOC à laisser au soir)}}', '50', '{{Utilisée quand le mode Auto du widget est désactivé (jauge du widget). Le ballon ne passe avant la batterie que si le SOC projeté au soir reste au-dessus.}}', '%'); ?>
+		<?php em_val_row('night_kwh_default', '{{Consommation de nuit par défaut}}', '6', '{{Utilisée en mode Auto tant que 3 nuits n\'ont pas été mesurées. La consommation de nuit est ensuite apprise (percentile 75 des 14 dernières nuits).}}', 'kWh'); ?>
+		<?php em_val_row('night_margin', '{{Marge sur la consommation de nuit}}', '15', '', '%'); ?>
+		<?php em_val_row('talon', '{{Talon de la maison}}', '400', '{{Consommation de base, utilisée pour projeter le SOC du soir avec la prévision solaire. C\'est aussi le seuil de l\'heure du « soir » : le moment où un ciel sans nuage ne donnerait plus que ce talon.}}', 'W'); ?>
+		<?php em_val_row('batt_eff', '{{Rendement aller-retour de la batterie}}', '85', '{{Utilisé tant que moins de 3 jours ont été mesurés avec les compteurs du jour (section Mesures). La valeur utilisée est dans la commande « Rendement batterie » du Gestionnaire.}}', '%'); ?>
+		<div class="form-group">
+			<label class="col-md-4 control-label">{{Période grise}}
+				<sup><i class="fas fa-question-circle tooltips" title="{{Quand la batterie ne tiendrait pas la nuit de toute façon (SOC prévu au soir sous la réserve de nuit), l\'onduleur passe à 0 W : elle se charge avec le peu de soleil mais ne se décharge plus, ce qui lui évite des cycles au fond. Elle est libérée dès que le SOC prévu dépasse la réserve de 5 points.}}"></i></sup>
+			</label>
+			<div class="col-md-3"><input type="checkbox" class="configKey" data-l1key="grey_hold"/> {{Garder la batterie quand elle ne tiendrait pas la nuit}}</div>
+		</div>
 
-		<legend><i class="fas fa-sun"></i> {{Micro-onduleurs Hoymiles (AhoyDTU)}}</legend>
-		<?php em_cmd_row('cmd_hoy_limit', '{{Ordre : limite de puissance (curseur)}}', 'action', '{{Dernier recours : le but est de toujours le laisser au maximum et d\'allumer des consommateurs.}}'); ?>
-		<?php em_cmd_row('cmd_hoy_limit_fb', '{{Retour : limite de puissance}}'); ?>
-		<?php em_val_row('hoy_max', '{{Puissance maximale}}', '7600', '', 'W'); ?>
+		<legend><i class="fas fa-leaf"></i> {{Soleil direct, prêt de la batterie et délestage}}</legend>
+		<?php em_val_row('start_ratio', '{{Démarrage en soleil direct}}', '100', '{{Part de la puissance d\'un consommateur que le soleil doit couvrir pour le démarrer. À 100 %, rien ne démarre en comptant sur la batterie.}}', '%'); ?>
+		<?php em_val_row('batt_draw_off', '{{Décharge de la batterie déclenchant le délestage}}', '300', '{{Au-delà de cette décharge, pendant le délai ci-dessous, un consommateur lancé au soleil est coupé si la batterie ne peut pas le lui prêter (nuit couverte et soleil perdu d\'ici le soir pour la recharger).}}', 'W'); ?>
+		<?php em_val_row('batt_draw_hold', '{{Durée de cette décharge avant délestage}}', '60', '', 's'); ?>
+		<?php em_val_row('restart_min', '{{Attente avant de redémarrer un consommateur coupé pour décharge}}', '3', '', 'min'); ?>
+		<?php em_val_row('lost_margin_kwh', '{{Marge d\'énergie « perdue sinon » pour un prêt}}', '1', '{{La batterie ne prête que si la prévision montre, d\'ici le soir, au moins l\'énergie prêtée plus cette marge de soleil qui serait perdue (batterie pleine).}}', 'kWh'); ?>
+
+		<legend><i class="fas fa-tint"></i> {{Ballon d'eau chaude}}</legend>
+		<?php em_val_row('ecs_deadline', '{{Heure limite du ballon}}', '16', '{{Si le ballon n\'a pas atteint la température de son thermostat à cette heure, il est mis sur OFF et une alerte Discord est envoyée.}}', 'h'); ?>
+		<?php em_val_row('ecs_loan_min_soc', '{{Ballon : SOC minimal du prêt de la batterie (plancher manuel)}}', '0', '{{Le plugin calcule seul le SOC en dessous duquel la batterie ne complète plus le ballon (selon la prévision Solcast). Cette valeur, si elle est supérieure à 0, relève ce SOC. 0 = calcul automatique seul.}}', '%'); ?>
+		<?php em_val_row('ecs_loan_max_w', '{{Ballon : puissance maximale prêtée par la batterie (plafond manuel)}}', '0', '{{Le plugin calcule seul la puissance que la batterie peut prêter au ballon quand le solaire ne suffit plus. Cette valeur, si elle est supérieure à 0, abaisse ce maximum. 0 = calcul automatique seul.}}', 'W'); ?>
+		<div class="form-group">
+			<label class="col-md-4 control-label">{{Onduleur à 0 W pendant la chauffe EDF du ballon}}
+				<sup><i class="fas fa-question-circle tooltips" title="{{Pendant une chauffe du ballon sur EDF, la batterie ne se décharge pas : la chauffe est vraiment achetée au tarif de l\'heure creuse et la batterie garde sa charge pour la soirée. Sauf si la batterie peut prêter (un peu de soleil, et la prévision dit qu\'elle sera rechargée).}}"></i></sup>
+			</label>
+			<div class="col-md-3"><input type="checkbox" class="configKey" data-l1key="inv_zero_ecs_edf"/> {{Activé}}</div>
+		</div>
 
 		<legend><i class="fas fa-snowflake"></i> {{Climatisations}}</legend>
 		<?php em_val_row('clim_margin', '{{Marge au-dessus du talon}}', '200', '{{Une clim démarre le matin quand la production dépasse le talon de la maison + cette marge ; elle s\'arrête le soir quand elle repasse dessous.}}', 'W'); ?>
@@ -199,12 +181,11 @@ function em_val_row($key, $label, $default, $help = '', $unit = '') {
 		<?php em_val_row('clim_up_w', '{{Surplus perdu pour monter d\'un pas}}', '200', '{{Injection + surplus masqué par la limite Hoymiles à partir duquel la consigne monte d\'un pas.}}', 'W'); ?>
 		<?php em_val_row('clim_rest_import', '{{Soutirage EDF ramenant la clim au repos}}', '1000', '{{Au-delà de ce soutirage, la clim la moins prioritaire revient directement à sa consigne de repos sans attendre le pas suivant.}}', 'W'); ?>
 
-		<legend><i class="fas fa-thermometer-half"></i> {{Températures et présence}}</legend>
+		<legend><i class="fas fa-thermometer-half"></i> {{Températures et saison}}</legend>
 		<?php em_cmd_row('cmd_temp_ext_front', '{{Température extérieure devant (nord/nord-ouest)}}'); ?>
 		<?php em_cmd_row('cmd_temp_ext_back', '{{Température extérieure derrière (sud/sud-est)}}'); ?>
 		<?php em_val_row('season_heat_below', '{{Chauffage sous (moyenne 24 h)}}', '15', '', '°C'); ?>
 		<?php em_val_row('season_cool_above', '{{Refroidissement au-dessus (moyenne 24 h)}}', '24', '', '°C'); ?>
-		<?php em_cmd_row('cmd_presence_parents', '{{Présence des parents (1 ou 0) (réservé, pas encore utilisé)}}'); ?>
 
 		<legend><i class="fas fa-euro-sign"></i> {{Tarification EDF}}</legend>
 		<div class="form-group">
@@ -217,10 +198,8 @@ function em_val_row($key, $label, $default, $help = '', $unit = '') {
 				<input type="hidden" class="configKey" data-l1key="hc_slots"/>
 			</div>
 		</div>
-		<?php em_val_row('price_hc', '{{Prix du kWh heures creuses (réservé, pas encore utilisé)}}', '', '', '€'); ?>
-		<?php em_val_row('price_hp', '{{Prix du kWh heures pleines (réservé, pas encore utilisé)}}', '', '', '€'); ?>
 
-		<legend><i class="fas fa-cloud-sun"></i> {{Prévisions}}</legend>
+		<legend><i class="fas fa-cloud-sun"></i> {{Prévisions et habitudes}}</legend>
 		<div class="form-group">
 			<label class="col-md-4 control-label">{{Équipement Solcast}}
 				<sup><i class="fas fa-question-circle tooltips" title="{{ID de l'équipement du plugin Solcast. Sa prévision heure par heure décide si le ballon attend le soleil ou chauffe sur EDF en heure creuse de l'après-midi. Prioritaire sur la commande ci-dessous.}}"></i></sup>
@@ -231,6 +210,36 @@ function em_val_row($key, $label, $default, $help = '', $unit = '') {
 			</div></div>
 		</div>
 		<?php em_cmd_row('cmd_forecast_kwh', '{{Autre source : prévision PV restante aujourd\'hui (kWh)}}', 'info', '{{Utilisée seulement sans équipement Solcast. Une commande donnant la production restante du jour (kWh) suffit, sans prévision horaire.}}'); ?>
+		<?php em_val_row('habits_weeks', '{{Semaines d\'habitudes}}', '5', '{{Nombre de semaines d\'historique de la commande Maison utilisées pour apprendre la consommation habituelle, heure par heure et jour par jour (3 à 8). La commande Maison doit être historisée. État dans la commande « Habitudes » du Gestionnaire.}}', ''); ?>
+
+		<legend><i class="fas fa-comments"></i> {{Fenêtre de dialogue et imprévus}}</legend>
+		<?php em_val_row('imp_cons_kwh', '{{Consommation anormale : écart minimal}}', '1', '{{Imprévu quand la maison (hors équipements pilotés) consomme, sur les 2 dernières heures, plus que d\'habitude de cet écart ET du pourcentage ci-dessous. Il faut des habitudes apprises.}}', 'kWh'); ?>
+		<?php em_val_row('imp_cons_pct', '{{Consommation anormale : écart minimal en % de l\'habitude}}', '50', '', '%'); ?>
+		<?php em_val_row('imp_sun_pct', '{{Soleil très en dessous de la prévision}}', '60', '{{Imprévu quand le soleil mesuré depuis le matin est sous ce pourcentage de la prévision et que la réserve de nuit ou la chauffe du ballon au soleil ne tiennent plus.}}', '%'); ?>
+		<?php em_val_row('quiet_from', '{{Pas de message Discord d\'imprévu à partir de}}', '22', '{{Un imprévu survenu pendant le silence attend la fin du silence. Au plus un message par sujet et par jour, trois par jour. Les alertes techniques ne sont pas concernées.}}', 'h'); ?>
+		<?php em_val_row('quiet_to', '{{... jusqu\'à}}', '7', '', 'h'); ?>
+
+		<legend><i class="fab fa-discord"></i> {{Alertes Discord}}</legend>
+		<?php em_cmd_row('discord_webhook', '{{Alertes Discord : commande de message ou webhook}}', 'action', '{{Une commande de message Jeedom (plugin Discord, bouton liste) ou une URL https://discord.com/api/webhooks/... Les alertes y sont envoyées avec leur heure.}}'); ?>
+		<div class="form-group">
+			<label class="col-md-4 control-label">{{Votre identifiant Discord (mention)}}
+				<sup><i class="fas fa-question-circle tooltips" title="{{Les alertes critiques vous mentionnent. Saisissez l'identifiant seul ou la forme <@identifiant>.}}"></i></sup>
+			</label>
+			<div class="col-md-4"><input class="configKey form-control" data-l1key="discord_user_id" placeholder="<@123456789012345678>"/></div>
+		</div>
+		<?php em_cmd_row('cmd_ask', '{{Commande de message avec "ask" (plugin Discord)}}', 'action', '{{Utilisée pour demander s\'il faut compléter le ballon avec EDF.}}'); ?>
+		<?php em_val_row('alert_repeat', '{{Répétition des alertes}}', '300', '{{Une alerte est renvoyée en boucle tant que le problème persiste.}}', 's'); ?>
+		<?php em_val_row('alert_rearm', '{{Délai de réarmement d\'une alerte}}', '120', '{{Une alerte disparue n\'est réarmée qu\'après ce délai sans réapparaître (antirebond).}}', 's'); ?>
+		<?php em_val_row('inj_critical', '{{Injection critique}}', '500', '', 'W'); ?>
+		<?php em_val_row('inj_legal', '{{Injection maximale légale}}', '3000', '', 'W'); ?>
+
+		<legend><i class="fas fa-hourglass-half"></i> {{Réservés (pas encore utilisés par le plugin)}}</legend>
+		<div class="alert alert-warning">{{Ces champs sont enregistrés mais aucune règle ne les lit encore.}}</div>
+		<?php em_cmd_row('cmd_soc_min', '{{Ordre : SOC mini}}', 'action', '{{5 à 100 %.}}'); ?>
+		<?php em_cmd_row('cmd_soc_min_fb', '{{Retour : SOC mini}}'); ?>
+		<?php em_cmd_row('cmd_presence_parents', '{{Présence des parents (1 ou 0)}}'); ?>
+		<?php em_val_row('price_hc', '{{Prix du kWh heures creuses}}', '', '', '€'); ?>
+		<?php em_val_row('price_hp', '{{Prix du kWh heures pleines}}', '', '', '€'); ?>
 
 	</fieldset>
 </form>
