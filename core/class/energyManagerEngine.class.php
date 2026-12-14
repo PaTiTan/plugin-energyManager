@@ -119,6 +119,15 @@ class energyManagerEngine {
 			}
 		}
 		$cfg = array_merge(self::DEFAULTS, $cfgIn);
+		// Mode instantané : les ordres ne suivent AUCUNE prévision (Solcast, habitudes) : ni période grise, ni réserve de nuit prévue,
+		// ni prêt calculé, ni montée automatique du curseur de charge. Le plan, lui, continue de s'afficher (il ne commande rien).
+		$instant = !empty($s['instant']);
+		if ($instant) {
+			foreach (array('forecast_kwh', 'forecast_low_kwh', 'forecast_hourly', 'forecast_tomorrow', 'cons_hourly') as $fk) {
+				$s[$fk] = null;
+			}
+			$cfg['grey_hold'] = 0;
+		}
 		$mem = array_merge(array(
 			'inj_since' => 0, 'imp_since' => 0, 'inj_any_since' => 0, 'last_start' => 0, 'last_hoy_write' => 0, 'hoy_hidden' => 0, 'tesla_prev_w' => 0, 'tesla_off_since' => 0,
 			'charge_auto' => 'low', 'charge_down_since' => 0, 'draw_since' => 0, 'draw_cut' => array(),
@@ -249,7 +258,7 @@ class energyManagerEngine {
 			$projected = $soc + ($netKwh / max(1.0, (float) $cfg['batt_kwh'])) * 100;
 		}
 		$projected = min(100, $projected);
-		$ecsMayTake = ($projected >= $cfg['night_reserve']); // nuit couverte : pilote les priorités 1 des clims et l'information du widget
+		$ecsMayTake = $instant || ($projected >= $cfg['night_reserve']); // nuit couverte : pilote les priorités 1 des clims et l'information du widget
 		// Le ballon froid (chauffe minimale du jour pas encore atteinte) démarre dès que le solaire le couvre (injection + charge de la
 		// batterie + Tesla), quel que soit le SOC et l'heure. Ce qui est limité, c'est le PRÊT de la batterie quand le solaire ne suffit plus
 		// (voir ecsLoan : SOC mini et puissance maxi, calculés d'après la prévision et plafonnés à la main).
@@ -261,7 +270,8 @@ class energyManagerEngine {
 		$battMeasured = (isset($s['batt']) && is_numeric($s['batt']));
 		$draw = $battMeasured ? max(0.0, -(float) $s['batt']) : 0.0;
 		$mem['draw_since'] = ($draw >= $cfg['batt_draw_off']) ? ($mem['draw_since'] ?: $now) : 0;
-		$loan = self::loanAllowed($s, $cfg, $equips, $projected, $draw, $teslaSolar && $teslaRoom);
+		$loan = $instant ? array('ok' => false, 'why' => 'mode instantané : la batterie ne prête pas aux consommateurs')
+			: self::loanAllowed($s, $cfg, $equips, $projected, $draw, $teslaSolar && $teslaRoom);
 		$ecsLoan = self::ecsLoan($s, $cfg, $equips, $draw);
 		$drawHeld = $battMeasured && $daytime && $mem['draw_since'] > 0 && ($now - $mem['draw_since']) >= $cfg['batt_draw_hold'];
 		$drawShed = $drawHeld && !$loan['ok'];            // les autres consommateurs
@@ -283,6 +293,8 @@ class energyManagerEngine {
 		if ($soc >= (float) $cfg['batt_target']) {
 			$lateAvail = $injection; // batterie à sa cible : tout le surplus est pour eux
 			$lateWhy = '';
+		} elseif ($instant) {
+			$lateWhy = 'mode instantané : la batterie passe d\'abord (' . round($soc) . ' % sous sa cible de ' . round($cfg['batt_target']) . ' %)';
 		} elseif ($soc < (float) $cfg['night_reserve']) {
 			$lateWhy = 'la batterie passe d\'abord (' . round($soc) . ' % sous la réserve de nuit de ' . round($cfg['night_reserve']) . ' %)';
 		} else {
@@ -804,6 +816,7 @@ class energyManagerEngine {
 			'tesla_solar' => $teslaSolar ? 1 : 0,
 			'tesla_holds' => $teslaHolds ? 1 : 0,
 			'ecs_may_take' => $ecsMayTake ? 1 : 0,
+			'instant'   => $instant ? 1 : 0,
 			'hoy_budget' => ($budget === null) ? 0 : round($budget),
 			'night_projected' => round($projected),
 			'wants_pending' => $wantsPending ? 1 : 0,
@@ -1268,6 +1281,13 @@ class energyManagerEngine {
 			}
 		}
 		$power = ($ecs !== null) ? max(1.0, (float) $ecs['power_theo']) : 2000.0;
+		if (!empty($s['instant'])) {
+			// mode instantané : la batterie complète le ballon tant que son SOC dépasse la jauge (réserve de nuit, ou le plancher manuel s'il est plus haut)
+			$jauge = max($reserve, isset($cfg['ecs_loan_min_soc']) ? (float) $cfg['ecs_loan_min_soc'] : 0.0);
+			return ($soc >= $jauge)
+				? array('ok' => true, 'why' => 'mode instantané : la batterie complète le ballon (SOC ' . round($soc) . ' % ≥ jauge ' . round($jauge) . ' %)', 'min_soc' => $jauge, 'max_w' => $power)
+				: array('ok' => false, 'why' => 'mode instantané : SOC ' . round($soc) . ' % sous la jauge de ' . round($jauge) . ' %, la batterie ne complète pas le ballon', 'min_soc' => $jauge, 'max_w' => 0.0);
+		}
 		$sim = self::eveningSim($s, $cfg, $equips, (float) $cfg['charge_max']);
 		if ($sim === null) {
 			$minSoc = $reserve;
@@ -1381,6 +1401,12 @@ class energyManagerEngine {
 		$at = ' à ' . self::hm((int) $cfg['evening']);
 
 		$needWhy = '';
+		if (!empty($s['instant'])) {
+			// mode instantané : ton choix, sans montée automatique d'après la prévision
+			return array('choice' => $choice, 'auto' => 'low', 'level' => $choice, 'watts' => $watts[$choice],
+				'why' => $names[$choice] . ' (' . round($watts[$choice]) . ' W) : choix de l\'utilisateur (mode instantané, pas de montée automatique)',
+				'mem' => array('charge_auto' => 'low', 'charge_down_since' => 0));
+		}
 		if ($minute >= (int) $cfg['evening'] || (float) $s['soc'] >= (float) $cfg['batt_target']) {
 			$needed = 'low';
 		} elseif (!isset($s['forecast_hourly']) || !is_array($s['forecast_hourly'])) {

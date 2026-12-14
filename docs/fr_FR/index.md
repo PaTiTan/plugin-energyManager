@@ -71,6 +71,10 @@ Chaque kWh qui passe par la batterie perd de l'énergie à la charge puis à la 
 - Quand plusieurs raisons de garder la batterie existent, l'onduleur est à 0 W une seule fois ; la raison affichée est la première de : Tesla en charge, chauffe EDF du ballon, période grise. Le texte de décision du widget l'indique (« onduleur à 0 W : … »).
 - **Rendement** : 85 % par défaut. Avec les compteurs du jour configurés, le plugin le mesure chaque nuit à minuit (journées où au moins 2 kWh ont été chargés et où le SOC a peu bougé) et utilise la médiane des 14 derniers jours dès 3 mesures. Commandes **Rendement batterie** et **Rendement batterie (origine)** du Gestionnaire ; chaque mesure est écrite dans le journal (niveau Info).
 
+## Mode Prévision / Instantané
+
+Deux boutons de la barre du bas choisissent ce qui commande les ordres. En **Prévision** (par défaut), le plugin utilise le plan : période grise, réserve de nuit prévue, prêt de la batterie, curseur de charge automatique. En **Instantané**, il ne regarde que l'état du moment : aucune prévision ne commande un ordre, la batterie ne prête rien aux consommateurs (ils sont délestés quand la décharge dépasse « Décharge de la batterie déclenchant le délestage », à régler à la main), et le curseur de charge garde ton choix. Le ballon est complété par la batterie tant que son SOC reste au-dessus de la jauge de réserve de nuit. Les priorités 2 à 4 attendent que la batterie atteigne sa cible. Le plan et les messages continuent de s'afficher, sans rien commander. Ce mode sert à valider le pilotage seul, indépendamment des prévisions.
+
 ## Habitudes, plan et courbes
 
 - **Habitudes** : chaque nuit après 3 h, le plugin lit l'historique de la commande Maison et celui de ses équipements, et apprend la consommation de la maison hors équipements pilotés, heure par heure, pour chaque jour de la semaine (médiane des 5 dernières semaines : un jour exceptionnel ne la déforme pas). Il lui faut 7 jours complets. Un équipement sans historique rend les habitudes « partielles » ; le plugin historise désormais lui-même la puissance de ses équipements. État dans la commande **Habitudes** du Gestionnaire.

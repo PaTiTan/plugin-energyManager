@@ -165,6 +165,13 @@ for (const version of ['dashboard', 'mobile']) {
 	check(version + ' W14 journée : messages fermés, « Fermer la journée »', w['dlg-u1'].style.display === 'none' && w['day-u1'].style.display !== 'none' && w['tog-u1'].textContent === 'Fermer la journée')
 	w['dayx-u1'].onclick()
 	check(version + ' W14b Fermer : journée fermée', w['day-u1'].style.display === 'none' && w['tog-u1'].textContent === 'Voir la journée')
+	// mode Prévision / Instantané : le bouton actif est repéré, un clic envoie la bonne commande
+	w = run(code, Object.assign({}, base, { plan_val: planOk, instant_info_val: '0', mode_forecast_id: '31', mode_instant_id: '32' }), [])
+	check(version + ' W20 mode Prévision actif par défaut', /\bactive\b/.test(w['bmf-u1'].className) && !/\bactive\b/.test(w['bmi-u1'].className))
+	w = run(code, Object.assign({}, base, { plan_val: planOk, instant_info_val: '1', mode_forecast_id: '31', mode_instant_id: '32' }), [])
+	check(version + ' W20b mode Instantané actif', /\bactive\b/.test(w['bmi-u1'].className) && !/\bactive\b/.test(w['bmf-u1'].className))
+	w['bmf-u1'].onclick(); w['bmi-u1'].onclick()
+	check(version + ' W20c clics : commandes Prévision puis Instantané', w.__calls.filter((c) => String(c.id) === '31').length === 1 && w.__calls.filter((c) => String(c.id) === '32').length === 1)
 	const root = { style: { height: '800px' }, clientHeight: 800, getBoundingClientRect: () => ({ top: 100 }) }
 	const pre = () => ({ 'emw-u1': { id: 'emw-u1', style: {}, attrs: {}, offsetHeight: 900, parentNode: root, getBoundingClientRect: () => ({ top: 130 }), setAttribute () {}, getAttribute () { return null } },
 		'sch-u1': { id: 'sch-u1', style: {}, attrs: {}, className: 'sch', offsetHeight: 600, setAttribute () {}, getAttribute () { return null } } })

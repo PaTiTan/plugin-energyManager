@@ -740,6 +740,43 @@ $r = energyManagerEngine::decide(base(array('minute' => 10 * 60, 'soc' => 90, 'b
 	'mem' => array('grey' => 1, 'grey_eval' => 1000000 - 5, 'grey_changed' => 1000000 - 60))));
 $inv = find_action($r, 'inv_limit');
 check('G1 période grise : le message n\'affiche pas le SOC actuel comme SOC prévu', $inv !== null && strpos($inv['reason'], 'SOC prévu 90 %') === false && strpos($inv['reason'], 'SOC prévu') !== false);
+// Mode instantané : les ordres ne suivent aucune prévision (ni période grise, ni réserve de nuit prévue, ni prêt calculé)
+$mI = array('draw_since' => 1000000 - 1000);
+$ins = function ($over, $cfg = array()) use ($sunBig, $mS) {
+	return energyManagerEngine::decide(base(array_merge(array('instant' => true, 'minute' => 12 * 60, 'forecast_kwh' => 28, 'forecast_low_kwh' => 28, 'forecast_hourly' => $sunBig, 'cfg' => $cfg), $over)));
+};
+// I1 : période grise ignorée (la prévision disait « batterie vide au soir »)
+$sunNone = array_fill(0, 24, 0.0);
+$r = energyManagerEngine::decide(base(array('minute' => 10 * 60, 'soc' => 60, 'batt' => 0, 'forecast_kwh' => 0.5, 'forecast_low_kwh' => 0.5, 'forecast_hourly' => $sunNone, 'cons_hourly' => array_fill(0, 24, 1.5), 'inv_limit' => 4000)));
+check('I1a sans mode instantané : période grise (onduleur à 0 W)', ($a = find_action($r, 'inv_limit')) !== null && $a['value'] == 0);
+$r = energyManagerEngine::decide(base(array('instant' => true, 'minute' => 10 * 60, 'soc' => 60, 'batt' => 0, 'forecast_kwh' => 0.5, 'forecast_low_kwh' => 0.5, 'forecast_hourly' => $sunNone, 'cons_hourly' => array_fill(0, 24, 1.5), 'inv_limit' => 4000)));
+check('I1b mode instantané : pas de période grise', find_action($r, 'inv_limit') === null && ($r['mem']['grey'] ?? 0) === 0);
+// I2 : curseur de charge = ton choix, sans montée automatique
+$cfgC = array_merge(energyManagerEngine::DEFAULTS, array('charge_choice' => 'low'));
+$sC = base(array('minute' => 9 * 60, 'soc' => 30, 'instant' => true, 'forecast_kwh' => 1, 'forecast_low_kwh' => 1, 'forecast_hourly' => $sunNone));
+$lv = energyManagerEngine::chargeLevel($sC, $cfgC, array(), array());
+check('I2a curseur : ton choix « faible », pas de montée automatique', $lv['level'] === 'low' && strpos($lv['why'], 'instantané') !== false);
+$lv = energyManagerEngine::chargeLevel(array_merge($sC, array('instant' => false)), $cfgC, array(), array());
+check('I2b sans mode instantané : la prévision monte le curseur', $lv['level'] !== 'low');
+// I3 : le ballon est complété par la batterie tant que le SOC dépasse la jauge (réserve de nuit), coupé sinon
+$onE = ecs(array('is_on' => true, 'power_real' => 2300));
+$r = $ins(array('soc' => 70, 'pv' => 1500, 'grid' => 0, 'batt' => -800, 'mem' => $mI, 'equips' => array($onE), 'forecast_kwh' => null, 'forecast_low_kwh' => null, 'forecast_hourly' => null), array('night_reserve' => 50));
+check('I3a SOC 70 % > jauge 50 % : la batterie complète le ballon', find_action($r, 'equip', array('id' => 50, 'cmd' => 'off')) === null);
+$r = $ins(array('soc' => 40, 'pv' => 1500, 'grid' => 0, 'batt' => -800, 'mem' => $mI, 'equips' => array($onE)), array('night_reserve' => 50));
+check('I3b SOC 40 % < jauge 50 % : ballon coupé (la prévision généreuse n\'y change rien)', find_action($r, 'equip', array('id' => 50, 'cmd' => 'off')) !== null);
+// I4 : priorité 2 : seule la cible de la batterie compte, la prévision garantissant la cible est ignorée
+$cl4 = climEq(7, array('priority' => 2, 'mode_read' => 'heat', 'setpoint' => 20));
+$r = $ins(array('soc' => 80, 'batt' => 1500, 'grid' => 0, 'season' => 'heat', 'equips' => array($cl4), 'mem' => $m));
+check('I4a priorité 2 : batterie à 80 % sous la cible, la clim attend malgré la prévision généreuse', find_action($r, 'clim_setpoint') === null);
+$r = $ins(array('soc' => 100, 'batt' => 0, 'grid' => -1500, 'season' => 'heat', 'equips' => array($cl4), 'mem' => $m));
+check('I4b priorité 2 : batterie à la cible, la clim monte', find_action($r, 'clim_setpoint', array('id' => 7)) !== null);
+// I5 : priorité 1 : pas de garde-fou de nuit en instantané
+$cl5 = climEq(7, array('priority' => 1, 'mode_read' => 'heat', 'setpoint' => 20));
+$r = $ins(array('soc' => 30, 'batt' => 1500, 'grid' => 0, 'season' => 'heat', 'equips' => array($cl5), 'mem' => $m));
+check('I5 priorité 1 : SOC 30 %, la clim monte quand même (pas de nuit à couvrir en instantané)', find_action($r, 'clim_setpoint', array('id' => 7)) !== null);
+// I6 : les autres consommateurs ne sont jamais complétés par la batterie
+$r = $ins(array('soc' => 90, 'pv' => 800, 'grid' => 0, 'batt' => -800, 'mem' => $mI, 'equips' => array(rad(1, array('is_on' => true, 'power_real' => 1000)))));
+check('I6 radiateur allumé et batterie qui se décharge : délesté, même à 90 %', find_action($r, 'equip', array('id' => 1, 'cmd' => 'off')) !== null);
 // le ballon reste prioritaire sur tout
 $r = energyManagerEngine::decide(base(array('soc' => 80, 'batt' => 2500, 'grid' => 0, 'equips' => array(ecs(), rad(1, array('priority' => 1))))));
 check('P10 ballon d\'abord, puis les priorités 1', find_action($r, 'equip', array('id' => 50, 'cmd' => 'on')) !== null && find_action($r, 'equip', array('id' => 1, 'cmd' => 'on')) === null);

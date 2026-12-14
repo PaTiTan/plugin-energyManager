@@ -335,6 +335,7 @@ class energyManager extends eqLogic {
 			// clims : saison (Chaud / Froid / mi-saison) et modes lus de tous les splits de chaque groupe (voyant rouge compris)
 			$state['season'] = self::season();
 			$state['simulation'] = $simulation; // clims : en simulation, la dernière consigne simulée fait foi (régulation visible)
+			$state['instant'] = ((int) self::cfg('instant_mode', 0) === 1); // mode instantané : les ordres ignorent toute prévision
 			$state['clim_group_modes'] = self::climGroupModes($state['all_equips']);
 			$active = ((int) self::cfg('pilot_active', 1) === 1);
 			try {
@@ -2871,6 +2872,7 @@ class energyManager extends eqLogic {
 		$main->checkAndUpdateCmd('slot', $_slot);
 		$main->checkAndUpdateCmd('season', self::season());
 		$main->checkAndUpdateCmd('sim_info', $_simulation ? 1 : 0);
+		$main->checkAndUpdateCmd('instant_info', (int) self::cfg('instant_mode', 0) === 1 ? 1 : 0);
 		$main->checkAndUpdateCmd('tesla_priority_info', self::cfg('tesla_priority', 'tesla'));
 		$main->checkAndUpdateCmd('batt_target_info', self::cfg('batt_target', 100));
 		$main->checkAndUpdateCmd('charge_level', (string) self::cfg('charge_choice', 'high'));
@@ -3067,7 +3069,7 @@ class energyManager extends eqLogic {
 			foreach (array(
 				array('decision', 'Décision'), array('slot', 'Créneau tarifaire'), array('season', 'Saison'),
 				array('tesla_priority_info', 'Priorité Tesla/Batterie'), array('batt_target_info', 'Cible batterie'),
-				array('sim_info', 'Simulation'), array('reserve_text', 'Réserve de nuit (origine)'), array('ecs_plan', 'Plan du ballon'),
+				array('sim_info', 'Simulation'), array('instant_info', 'Mode instantané'), array('reserve_text', 'Réserve de nuit (origine)'), array('ecs_plan', 'Plan du ballon'),
 				array('preview_limits', 'Aperçu des limites'),
 				array('charge_level', 'Charge batterie (choix)'), array('charge_level_eff', 'Charge batterie (appliquée)'), array('charge_level_why', 'Charge batterie (raison)'),
 				array('batt_eff_text', 'Rendement batterie (origine)'),
@@ -3080,6 +3082,7 @@ class energyManager extends eqLogic {
 				array('prio_tesla', 'Priorité Tesla'), array('prio_battery', 'Priorité batterie'),
 				array('target_95', 'Cible batterie 95 %'), array('target_100', 'Cible batterie 100 %'),
 				array('sim_on', 'Simulation ON'), array('sim_off', 'Simulation OFF'),
+				array('mode_forecast', 'Mode prévision'), array('mode_instant', 'Mode instantané'),
 				array('active_on', 'Pilotage ON'), array('active_off', 'Pilotage OFF'), array('reserve_auto_on', 'Réserve automatique ON'), array('reserve_auto_off', 'Réserve automatique OFF'),
 				array('charge_low', 'Charge batterie faible'), array('charge_medium', 'Charge batterie moyenne'), array('charge_high', 'Charge batterie à fond'),
 				array('dialog_read', 'Dialogue lu'), array('dialog_plan', 'Nouveau plan du jour'),
@@ -3184,7 +3187,7 @@ class energyManager extends eqLogic {
 		$version = jeedom::versionAlias($_version);
 		foreach (array('pv', 'grid', 'batt', 'soc', 'house', 'injection', 'hoy_limit', 'charge_limit', 'inv_limit', 'decision', 'sim_info',
 			'tesla_priority_info', 'batt_target_info', 'slot', 'season', 'prio_tesla', 'prio_battery', 'target_95', 'target_100',
-			'sim_on', 'sim_off', 'active_info', 'active_on', 'active_off', 'reserve_info', 'reserve_set', 'reserve_auto_info', 'reserve_text', 'reserve_auto_on', 'reserve_auto_off', 'threshold_info', 'threshold_set', 'preview_limits',
+			'sim_on', 'sim_off', 'instant_info', 'mode_forecast', 'mode_instant', 'active_info', 'active_on', 'active_off', 'reserve_info', 'reserve_set', 'reserve_auto_info', 'reserve_text', 'reserve_auto_on', 'reserve_auto_off', 'threshold_info', 'threshold_set', 'preview_limits',
 			'charge_level', 'charge_level_eff', 'charge_level_why', 'charge_low', 'charge_medium', 'charge_high', 'plan', 'flows',
 			'dialog', 'dialog_reply', 'dialog_read', 'dialog_plan') as $l) {
 			$c = $this->getCmd(null, $l);
@@ -3286,6 +3289,14 @@ class energyManagerCmd extends cmd {
 					config::save('tesla_priority', 'battery', 'energyManager');
 					$eq->checkAndUpdateCmd('tesla_priority_info', 'battery');
 					if ((int) energyManager::cfg('simulation', 1) !== 1) { energyManager::syncTeslaPriority(); }
+					break;
+				case 'mode_forecast':
+					config::save('instant_mode', 0, 'energyManager');
+					$eq->checkAndUpdateCmd('instant_info', 0);
+					break;
+				case 'mode_instant':
+					config::save('instant_mode', 1, 'energyManager');
+					$eq->checkAndUpdateCmd('instant_info', 1);
 					break;
 				case 'target_95':
 					config::save('batt_target', 95, 'energyManager');

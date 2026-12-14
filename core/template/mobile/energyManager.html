@@ -146,6 +146,9 @@
 			<span title="SOC que la batterie doit encore avoir au soir, quand la production passe sous le talon">Réserve nuit :</span>
 			<input type="range" min="0" max="100" step="5" id="rsv-#uid#" style="width:110px"/> <b id="rsvv-#uid#"></b>
 			<a class="btn btn-xs btn-default" id="rauto-#uid#" title="Réserve automatique : calculée d'après la consommation de nuit mesurée">Auto</a>
+			<span title="Prévision : les ordres tiennent compte de Solcast et des habitudes (période grise, réserve de nuit prévue, prêt de la batterie). Instantané : seulement les mesures du moment et la jauge de réserve ; le plan reste affiché mais ne commande rien.">Mode :</span>
+			<a class="btn btn-xs btn-default" id="bmf-#uid#">Prévision</a>
+			<a class="btn btn-xs btn-default" id="bmi-#uid#">Instantané</a>
 			<span>Simulation :</span>
 			<a class="btn btn-xs btn-default" id="bson-#uid#">ON</a>
 			<a class="btn btn-xs btn-default" id="bsoff-#uid#">OFF</a>
@@ -158,7 +161,7 @@
 		(function () {
 			var uid = '#uid#'
 			var V = { pv: '#pv_val#', grid: '#grid_val#', batt: '#batt_val#', soc: '#soc_val#', house: '#house_val#', inj: '#injection_val#',
-				hoy: '#hoy_limit_val#', chg: '#charge_limit_val#', inv: '#inv_limit_val#', dec: '#decision_val#', sim: '#sim_info_val#', prio: '#tesla_priority_info_val#', tgt: '#batt_target_info_val#', act: '#active_info_val#', thr: '#threshold_info_val#', rsv: '#reserve_info_val#', rauto: '#reserve_auto_info_val#', rtxt: '#reserve_text_val#', plim: '#preview_limits_val#',
+				hoy: '#hoy_limit_val#', chg: '#charge_limit_val#', inv: '#inv_limit_val#', dec: '#decision_val#', sim: '#sim_info_val#', inst: '#instant_info_val#', prio: '#tesla_priority_info_val#', tgt: '#batt_target_info_val#', act: '#active_info_val#', thr: '#threshold_info_val#', rsv: '#reserve_info_val#', rauto: '#reserve_auto_info_val#', rtxt: '#reserve_text_val#', plim: '#preview_limits_val#',
 				chl: '#charge_level_val#', che: '#charge_level_eff_val#', chw: '#charge_level_why_val#', season: '#season_val#',
 				plan: '#plan_val#', flows: '#flows_val#', dlg: '#dialog_val#' }
 			var consumers = #consumers#
@@ -420,6 +423,7 @@
 				mark('bpt', V.prio === 'tesla'); mark('bpb', V.prio === 'battery')
 				mark('b95', String(V.tgt) === '95'); mark('b100', String(V.tgt) === '100')
 				mark('bson', String(V.sim) === '1'); mark('bsoff', String(V.sim) !== '1')
+				mark('bmf', String(V.inst) !== '1'); mark('bmi', String(V.inst) === '1')
 				var th = el('thr'); if (document.activeElement !== th) { th.value = num(V.thr) }
 				el('thrv').textContent = Math.round(num(V.thr)) + ' %'
 				var rs = el('rsv'); if (document.activeElement !== rs) { rs.value = num(V.rsv) }
@@ -450,7 +454,7 @@
 			}
 			bind('#pv_id#', 'pv'); bind('#grid_id#', 'grid'); bind('#batt_id#', 'batt'); bind('#soc_id#', 'soc')
 			bind('#house_id#', 'house'); bind('#injection_id#', 'inj'); bind('#hoy_limit_id#', 'hoy'); bind('#inv_limit_id#', 'inv'); bind('#charge_limit_id#', 'chg')
-			bind('#active_info_id#', 'act'); bind('#threshold_info_id#', 'thr'); bind('#reserve_info_id#', 'rsv'); bind('#reserve_auto_info_id#', 'rauto'); bind('#reserve_text_id#', 'rtxt'); bind('#decision_id#', 'dec'); bind('#sim_info_id#', 'sim'); bind('#tesla_priority_info_id#', 'prio'); bind('#batt_target_info_id#', 'tgt')
+			bind('#active_info_id#', 'act'); bind('#threshold_info_id#', 'thr'); bind('#reserve_info_id#', 'rsv'); bind('#reserve_auto_info_id#', 'rauto'); bind('#reserve_text_id#', 'rtxt'); bind('#decision_id#', 'dec'); bind('#sim_info_id#', 'sim'); bind('#instant_info_id#', 'inst'); bind('#tesla_priority_info_id#', 'prio'); bind('#batt_target_info_id#', 'tgt')
 			bind('#preview_limits_id#', 'plim')
 			bind('#charge_level_id#', 'chl'); bind('#charge_level_eff_id#', 'che'); bind('#charge_level_why_id#', 'chw')
 			bind('#season_id#', 'season')
@@ -469,7 +473,7 @@
 			})
 			var act = function (id, cmdId) { el(id).onclick = function () { jeedom.cmd.execute({ id: cmdId }) } }
 			act('bpt', '#prio_tesla_id#'); act('bpb', '#prio_battery_id#'); act('b95', '#target_95_id#'); act('b100', '#target_100_id#')
-			act('bson', '#sim_on_id#'); act('bsoff', '#sim_off_id#')
+			act('bson', '#sim_on_id#'); act('bsoff', '#sim_off_id#'); act('bmf', '#mode_forecast_id#'); act('bmi', '#mode_instant_id#')
 			act('chg-low', '#charge_low_id#'); act('chg-medium', '#charge_medium_id#'); act('chg-high', '#charge_high_id#')
 			el('rauto').onclick = function () { jeedom.cmd.execute({ id: (String(V.rauto) !== '0') ? '#reserve_auto_off_id#' : '#reserve_auto_on_id#' }) }
 			el('thr').oninput = function () { V.thr = this.value; el('thrv').textContent = Math.round(num(this.value)) + ' %' }
