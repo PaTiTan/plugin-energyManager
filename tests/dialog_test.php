@@ -193,5 +193,75 @@ $st = $D::discordFlush($D::discordQueue($D::emptyStore(), 'conso', 'x', $t10), $
 $fe = $D::discordFlush($D::discordQueue($st, 'conso', 'y', $t10 + 86400), $t10 + 86400, $qc);
 check('Q6 nouveau jour : compteurs remis à zéro', count($fe['send']) === 1);
 
+/* ---------- v0.19 : questions, règles apprises, chauffe EDF du ballon sautée ---------- */
+$t0 = mktime(12, 0, 0, 6, 15, 2026);
+$ask = function ($st, $at, $sit) use ($D) { // pose une question de la situation, retourne [store, id]
+	$st = $D::add($st, $at, 'question', 'skip_edf', 'Sauter ?', 0, array('until' => $at + 3600, 'def' => 'chauffe EDF', 'sit' => $sit));
+	return array($st, (int) $st['msgs'][0]['id']);
+};
+$reply = function ($st, $id, $a, $at) use ($D) { // répond puis apprend, comme le démon
+	$r = $D::answer($st, $id, $a, $at);
+	return $D::learnFromAnswer($r['store'], $id, 3, $at);
+};
+
+list($st, $id) = $ask($D::emptyStore(), $t0, 'skip_edf');
+$st = $reply($st, $id, 'OUI', $t0 + 10);
+check('L1 une réponse OUI est comptée, pas encore de règle proposée', $st['learn']['skip_edf']['yes'] === 1 && $D::ruleFor($st, 'skip_edf') === null && count($st['msgs']) === 1);
+
+$st = $D::emptyStore();
+for ($i = 0; $i < 3; $i++) {
+	list($st, $id) = $ask($st, $t0 + $i * 86400, 'skip_edf');
+	$st = $reply($st, $id, 'OUI', $t0 + $i * 86400 + 10);
+}
+$rq = $st['msgs'][0];
+check('L2 trois OUI de suite : une question de règle est posée', $rq['k'] === 'question' && $rq['q']['sit'] === 'rule|skip_edf|apply' && $rq['q']['a'] === null);
+$n = count($st['msgs']);
+list($st, $id4) = $ask($st, $t0 + 2 * 86400 + 600, 'skip_edf');
+$st = $reply($st, $id4, 'OUI', $t0 + 2 * 86400 + 610);
+$rules = 0;
+foreach ($st['msgs'] as $m) { if (isset($m['q']['sit']) && $m['q']['sit'] === 'rule|skip_edf|apply') { $rules++; } }
+check('L2b la question de règle n\'est pas posée en double tant qu\'elle attend', $rules === 1);
+
+$ruleId = 0;
+foreach ($st['msgs'] as $m) { if ($m['q']['sit'] === 'rule|skip_edf|apply') { $ruleId = (int) $m['id']; } }
+$st2 = $reply($st, $ruleId, 'OUI', $t0 + 2 * 86400 + 3600);
+check('L3 OUI à la question de règle : règle apprise « apply »', $D::ruleFor($st2, 'skip_edf') === 'apply');
+$st3 = $reply($st, $ruleId, 'NON', $t0 + 2 * 86400 + 3600);
+check('L3b NON à la question de règle : aucune règle, compteurs remis à zéro', $D::ruleFor($st3, 'skip_edf') === null && $st3['learn']['skip_edf']['yes'] === 0);
+
+$st = $D::emptyStore();
+list($st, $id) = $ask($st, $t0, 'skip_edf');
+$st = $reply($st, $id, 'OUI', $t0 + 10);
+list($st, $id) = $ask($st, $t0 + 86400, 'skip_edf');
+$st = $reply($st, $id, 'NON', $t0 + 86400 + 10);
+check('L4 une réponse contraire remet le compteur à zéro', $st['learn']['skip_edf']['yes'] === 0 && $st['learn']['skip_edf']['no'] === 1);
+
+$st = $D::emptyStore();
+for ($i = 0; $i < 3; $i++) {
+	list($st, $id) = $ask($st, $t0 + $i * 86400, 'skip_edf');
+	$st = $reply($st, $id, 'NON', $t0 + $i * 86400 + 10);
+}
+check('L5 trois NON de suite : question « je ne te propose plus ça ? »', $st['msgs'][0]['q']['sit'] === 'rule|skip_edf|mute');
+$st = $reply($st, (int) $st['msgs'][0]['id'], 'OUI', $t0 + 2 * 86400 + 3600);
+check('L5b OUI : la question est coupée (règle « mute »)', $D::ruleFor($st, 'skip_edf') === 'mute');
+
+list($st, $id) = $ask($D::emptyStore(), $t0, 'skip_edf');
+check('L6 question sans réponse : on ne saute pas la chauffe', $D::skipEdfToday($st, $t0 + 60) === false);
+$stY = $reply($st, $id, 'OUI', $t0 + 60);
+check('L6b OUI aujourd\'hui : chauffe EDF sautée', $D::skipEdfToday($stY, $t0 + 120) === true);
+check('L6c OUI d\'hier : la chauffe n\'est plus sautée', $D::skipEdfToday($stY, $t0 + 86400 + 120) === false);
+$stN = $reply($st, $id, 'NON', $t0 + 60);
+check('L6d NON : chauffe EDF maintenue', $D::skipEdfToday($stN, $t0 + 120) === false);
+$stR = $D::emptyStore();
+$stR['learn']['skip_edf'] = array('yes' => 0, 'no' => 0, 'rule' => 'apply', 'since' => $t0);
+check('L6e règle apprise : la chauffe est sautée sans question', $D::skipEdfToday($stR, $t0 + 120) === true);
+
+$q = array('water' => 47.0, 'min_temp' => 53.0, 'skip_min' => 45.0, 'need_kwh' => 2.0, 'tomorrow_kwh' => 6.0);
+check('L7 question possible : eau entre 45 °C et le minimum, demain assez de soleil', is_string($D::skipEdfQuestion($q)));
+check('L7b eau sous 45 °C : pas de question', $D::skipEdfQuestion(array_merge($q, array('water' => 40.0))) === null);
+check('L7c eau au minimum : pas de question', $D::skipEdfQuestion(array_merge($q, array('water' => 53.0))) === null);
+check('L7d demain trop faible : pas de question', $D::skipEdfQuestion(array_merge($q, array('tomorrow_kwh' => 2.5))) === null);
+check('L7e eau inconnue : pas de question', $D::skipEdfQuestion(array_merge($q, array('water' => null))) === null);
+
 echo PHP_EOL . ($fail === 0 ? 'Tous les tests passent.' : $fail . ' test(s) en échec.') . PHP_EOL;
 exit($fail === 0 ? 0 : 1);

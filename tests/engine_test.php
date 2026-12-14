@@ -150,6 +150,12 @@ check('surplus critique : tampon batterie rouvert', ($a = find_action($r, 'charg
 $r = energyManagerEngine::decide(base(array('pv' => 100, 'hc_afternoon' => true, 'equips' => array(ecs()))));
 check('ballon : chauffe en HC d\'après-midi sans soleil', find_action($r, 'equip', array('id' => 50, 'cmd' => 'on')) !== null);
 
+// v0.19 : question « sauter la chauffe EDF du ballon » répondue OUI (ou règle apprise) : pas de chauffe EDF cet après-midi
+$r = energyManagerEngine::decide(base(array('pv' => 100, 'hc_afternoon' => true, 'ecs_skip_edf' => true, 'equips' => array(ecs()))));
+check('ballon : chauffe EDF d\'après-midi sautée sur réponse OUI', find_action($r, 'equip', array('id' => 50, 'cmd' => 'on')) === null);
+$r = energyManagerEngine::decide(base(array('pv' => 100, 'hc_afternoon' => true, 'ecs_skip_edf' => false, 'equips' => array(ecs()))));
+check('ballon : sans réponse OUI, la chauffe EDF d\'après-midi reste', find_action($r, 'equip', array('id' => 50, 'cmd' => 'on')) !== null);
+
 // 21. Ballon : déjà chaud pour la journée
 $r = energyManagerEngine::decide(base(array('pv' => 100, 'hc_afternoon' => true, 'equips' => array(ecs(array('done_today' => true, 'water_temp' => 56))))));
 check('ballon terminé et chaud : pas de chauffe', find_action($r, 'equip', array('cmd' => 'on')) === null);

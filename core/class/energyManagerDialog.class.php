@@ -31,7 +31,7 @@ class energyManagerDialog {
 	/* ---------- Magasin ---------- */
 
 	public static function emptyStore() {
-		return array('seq' => 0, 'msgs' => array(), 'last' => array(), 'done' => array(), 'prev' => array(), 'morning' => array(), 'imp_eval' => 0,
+		return array('seq' => 0, 'msgs' => array(), 'last' => array(), 'done' => array(), 'prev' => array(), 'morning' => array(), 'imp_eval' => 0, 'learn' => array(),
 			'discord' => array('day' => '', 'n' => 0, 'subj' => array(), 'queue' => array()));
 	}
 
@@ -43,7 +43,7 @@ class energyManagerDialog {
 			return $e;
 		}
 		$out = array_merge($e, array_intersect_key($d, $e));
-		foreach (array('msgs', 'last', 'done', 'prev', 'morning') as $k) {
+		foreach (array('msgs', 'last', 'done', 'prev', 'morning', 'learn') as $k) {
 			if (!is_array($out[$k])) {
 				$out[$k] = array();
 			}
@@ -80,6 +80,9 @@ class energyManagerDialog {
 		$m = array('id' => $_st['seq'], 't' => (int) $_now, 'k' => in_array($_kind, self::KINDS, true) ? $_kind : 'expl', 's' => $s, 'x' => (string) $_text, 'r' => 0);
 		if (is_array($_q)) {
 			$m['q'] = array('until' => (int) $_q['until'], 'def' => isset($_q['def']) ? (string) $_q['def'] : '', 'a' => null, 'at' => null);
+			if (isset($_q['sit']) && $_q['sit'] !== '') {
+				$m['q']['sit'] = (string) $_q['sit']; // situation : sert à apprendre les réponses
+			}
 		}
 		array_unshift($_st['msgs'], $m);
 		$_st['last'][$s] = (int) $_now;
@@ -149,6 +152,118 @@ class energyManagerDialog {
 			return null;
 		}
 		return array((int) $m[1], strtoupper($m[2]));
+	}
+
+	/* ---------- Apprentissage des réponses et chauffe EDF du ballon sautée (v0.19) ---------- */
+
+	/** Règle apprise d'une situation : 'apply' (le plugin le fait sans demander), 'mute' (il ne le propose plus) ou null. */
+	public static function ruleFor(array $_st, $_sit) {
+		$r = isset($_st['learn'][$_sit]['rule']) ? $_st['learn'][$_sit]['rule'] : null;
+		return ($r === 'apply' || $r === 'mute') ? $r : null;
+	}
+
+	private static function pendingSit(array $_st, $_sit, $_now) {
+		foreach ($_st['msgs'] as $m) {
+			if (isset($m['q']['sit']) && $m['q']['sit'] === $_sit && self::pending($m, $_now)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * Tient les comptes après la réponse donnée à la question $_id : OUI ou NON de suite pour une situation ; au bout de
+	 * $_learnCount identiques, pose la question de règle ; la réponse à une question de règle la crée (OUI) ou remet à zéro (NON).
+	 */
+	public static function learnFromAnswer(array $_st, $_id, $_learnCount, $_now) {
+		$msg = null;
+		foreach ($_st['msgs'] as $m) {
+			if ((int) $m['id'] === (int) $_id) {
+				$msg = $m;
+			}
+		}
+		if ($msg === null || !isset($msg['q']['sit'], $msg['q']['a']) || $msg['q']['a'] === null) {
+			return $_st;
+		}
+		$sit = (string) $msg['q']['sit'];
+		$yes = ($msg['q']['a'] === 'OUI');
+		if (strpos($sit, 'rule|') === 0) {
+			$p = explode('|', $sit);
+			if (count($p) !== 3) {
+				return $_st;
+			}
+			$base = $p[1];
+			$c = isset($_st['learn'][$base]) ? $_st['learn'][$base] : array('yes' => 0, 'no' => 0, 'rule' => null, 'since' => 0);
+			if ($yes) {
+				$c['rule'] = $p[2];
+				$c['since'] = (int) $_now;
+			}
+			$c['yes'] = 0;
+			$c['no'] = 0;
+			$_st['learn'][$base] = $c;
+			return $_st;
+		}
+		$c = isset($_st['learn'][$sit]) ? $_st['learn'][$sit] : array('yes' => 0, 'no' => 0, 'rule' => null, 'since' => 0);
+		if ($yes) {
+			$c['yes'] = (int) $c['yes'] + 1;
+			$c['no'] = 0;
+		} else {
+			$c['no'] = (int) $c['no'] + 1;
+			$c['yes'] = 0;
+		}
+		$_st['learn'][$sit] = $c;
+		if ($c['rule'] === null && max((int) $c['yes'], (int) $c['no']) >= (int) $_learnCount) {
+			$kind = $yes ? 'apply' : 'mute';
+			$rsit = 'rule|' . $sit . '|' . $kind;
+			if (!self::pendingSit($_st, $rsit, $_now)) {
+				$what = isset(self::SITUATIONS[$sit]) ? self::SITUATIONS[$sit] : $sit;
+				$text = $yes
+					? 'Tu as accepté ' . (int) $_learnCount . ' fois de suite : ' . $what . '. Je le fais désormais sans demander ?'
+					: 'Tu as refusé ' . (int) $_learnCount . ' fois de suite : ' . $what . '. Je ne te le propose plus ?';
+				$_st = self::add($_st, $_now, 'question', 'rule_' . $sit, $text, 0,
+					array('until' => $_now + 12 * 3600, 'def' => $yes ? 'je continue de te demander' : 'je continue de te le proposer', 'sit' => $rsit));
+			}
+		}
+		return $_st;
+	}
+
+	const SITUATIONS = array(
+		'skip_edf' => 'sauter la chauffe EDF du ballon quand demain le chauffera au soleil',
+	);
+
+	/** Vrai si la chauffe EDF de l'après-midi du ballon doit être sautée aujourd'hui (réponse OUI du jour, ou règle apprise). */
+	public static function skipEdfToday(array $_st, $_now) {
+		if (self::ruleFor($_st, 'skip_edf') === 'apply') {
+			return true;
+		}
+		$day = date('Ymd', $_now);
+		foreach ($_st['msgs'] as $m) {
+			if (isset($m['q']['sit']) && $m['q']['sit'] === 'skip_edf' && $m['q']['a'] === 'OUI' && date('Ymd', (int) $m['t']) === $day) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * Texte de la question « sauter la chauffe EDF du ballon cet après-midi » ou null si elle n'a pas lieu d'être :
+	 * eau sous son minimum mais au-dessus de $_in['skip_min'], et demain assez de soleil pour tout chauffer en direct.
+	 * @param array $_in water (°C ou null), min_temp, skip_min, need_kwh (énergie d'une chauffe), tomorrow_kwh (soleil libre demain)
+	 */
+	public static function skipEdfQuestion(array $_in) {
+		if (!isset($_in['water']) || !is_numeric($_in['water'])) {
+			return null;
+		}
+		$w = (float) $_in['water'];
+		if ($w >= (float) $_in['min_temp'] || $w < (float) $_in['skip_min']) {
+			return null;
+		}
+		if ((float) $_in['tomorrow_kwh'] < (float) $_in['need_kwh'] + 1.0) {
+			return null;
+		}
+		return 'Le ballon est à ' . str_replace('.', ',', (string) round($w, 1)) . ' °C (minimum ' . str_replace('.', ',', (string) round((float) $_in['min_temp'], 1))
+			. ' °C). Demain, le soleil devrait suffire à le chauffer seul (' . self::kwh($_in['tomorrow_kwh']) . ' libres pour ' . self::kwh($_in['need_kwh'])
+			. '). Je saute la chauffe EDF de cet après-midi ? Sans réponse, je chauffe comme d\'habitude.';
 	}
 
 	private static function pending(array $_m, $_now) {

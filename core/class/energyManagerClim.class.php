@@ -526,7 +526,7 @@ class energyManagerClim {
 					$default = array('verdict' => 'keep_off', 'text' => 'arrêtée pour aujourd\'hui');
 				} elseif ($mem['above_since'] > 0) {
 					$left = (int) ceil(max(0, $startDelay - ($now - $mem['above_since'])) / 60);
-					$default = array('verdict' => 'wait', 'text' => 'démarrage du matin dans ' . $left . ' min');
+					$default = array('verdict' => 'wait', 'text' => 'démarrage dans ' . $left . ' min');
 				} else {
 					$default = array('verdict' => 'keep_off', 'text' => 'production ' . (int) round($pv) . ' W sous le seuil de ' . (int) round($threshold) . ' W');
 				}

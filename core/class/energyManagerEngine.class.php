@@ -110,6 +110,10 @@ class energyManagerEngine {
 	 * @return array actions, alerts, info, mem
 	 */
 	public static function decide(array $s) {
+		// question « sauter la chauffe EDF du ballon cet après-midi » répondue OUI (ou règle apprise) : l'heure creuse de l'après-midi ne sert pas aujourd'hui
+		if (!empty($s['ecs_skip_edf'])) {
+			$s['hc_afternoon'] = false;
+		}
 		// Surcharges de configuration : une valeur vide, nulle ou non numérique là où le défaut est numérique est ignorée (valeur Jeedom non saisie)
 		$cfgIn = (isset($s['cfg']) && is_array($s['cfg'])) ? $s['cfg'] : array();
 		foreach ($cfgIn as $k => $v) {

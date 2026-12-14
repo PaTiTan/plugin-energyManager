@@ -325,6 +325,8 @@ class energyManager extends eqLogic {
 				'cfg' => self::engineConfig(),
 				'equips' => array(),
 				'mem' => self::cacheJson('energyManager::mem'),
+				// réponse OUI du jour (ou règle apprise) à « sauter la chauffe EDF du ballon cet après-midi »
+				'ecs_skip_edf' => energyManagerDialog::skipEdfToday(energyManagerDialog::load(cache::byKey('energyManager::dialog')->getValue('')), $now),
 			);
 			// seuls les équipements "pilotés" (voyant vert) sont confiés au moteur ; les autres restent juste mesurés
 			$state['all_equips'] = self::buildEquips($now, $minute, $hcAfternoonEnd);
@@ -499,10 +501,11 @@ class energyManager extends eqLogic {
 	 */
 	public static function hcInfo($_minute) {
 		$slots = energyManagerEngine::parseSlots(self::cfg('hc_slots', ''));
-		$out = array('slot' => energyManagerEngine::slotAt($slots, $_minute), 'afternoon' => false, 'afternoon_end' => null);
+		$out = array('slot' => energyManagerEngine::slotAt($slots, $_minute), 'afternoon' => false, 'afternoon_end' => null, 'afternoon_start' => null);
 		foreach ($slots as $sl) {
 			if ($sl[2] === 'HC' && $sl[0] >= 720 && $sl[0] < 1080) {
 				$out['afternoon_end'] = $sl[1];
+				$out['afternoon_start'] = $sl[0];
 				if ($_minute >= $sl[0] && $_minute < $sl[1]) {
 					$out['afternoon'] = true;
 				}
@@ -1406,6 +1409,9 @@ class energyManager extends eqLogic {
 				$r = energyManagerDialog::answer($st, (int) $a[0], (string) $a[1], (int) $a[2]);
 				log::add('energyManager', $r['ok'] ? 'info' : 'warning', 'Réponse ' . $a[1] . ' au message ' . (int) $a[0] . ($r['ok'] ? ' enregistrée.' : ' refusée : ' . $r['why'] . '.'));
 				$st = $r['store'];
+				if ($r['ok']) {
+					$st = energyManagerDialog::learnFromAnswer($st, (int) $a[0], max(2, (int) self::cfg('learn_count', 3)), $_now);
+				}
 			}
 		}
 		$cfg = array_merge(energyManagerEngine::DEFAULTS, $_state['cfg']);
@@ -1438,6 +1444,31 @@ class energyManager extends eqLogic {
 		if ($plan !== null && !energyManagerDialog::doneToday($st, 'bilan', $_now) && $minute >= (int) $cfg['evening'] + 15) {
 			$st = energyManagerDialog::add($st, $_now, 'bilan', 'bilan', energyManagerDialog::bilanText(self::dayMeasures($_now, $minute), (string) $plan['days'][1]['text']));
 			$st = energyManagerDialog::setDone($st, 'bilan', $_now);
+		}
+
+		// question : sauter la chauffe EDF du ballon cet après-midi (une fois par jour, dans les 3 h avant l'heure creuse)
+		$hcI = self::hcInfo($minute);
+		$skipRule = energyManagerDialog::ruleFor($st, 'skip_edf');
+		if ($plan !== null && $_active && $hcI['afternoon_start'] !== null && $minute >= (int) $hcI['afternoon_start'] - 180 && $minute < (int) $hcI['afternoon_start']
+			&& $skipRule !== 'mute' && !energyManagerDialog::doneToday($st, 'q_skip_edf', $_now)) {
+			foreach ($_state['equips'] as $e) {
+				if ($e['type'] !== 'ecs' || $e['mode'] !== 'auto' || !empty($e['done_today']) || !empty($e['hot_today'])) {
+					continue;
+				}
+				$text = energyManagerDialog::skipEdfQuestion(array('water' => $e['water_temp'], 'min_temp' => $e['min_temp'],
+					'skip_min' => (float) self::cfg('ecs_skip_min', 45), 'need_kwh' => energyManagerEngine::ecsNeed($e, $cfg),
+					'tomorrow_kwh' => isset($plan['days'][1]['lost']) ? (float) $plan['days'][1]['lost'] : 0.0));
+				if ($text !== null) {
+					if ($skipRule === 'apply') {
+						$st = energyManagerDialog::add($st, $_now, 'expl', 'q_skip_edf', 'Comme convenu : pas de chauffe EDF du ballon cet après-midi, demain le soleil le chauffera.');
+					} else {
+						$st = energyManagerDialog::add($st, $_now, 'question', 'q_skip_edf', $text, 0,
+							array('until' => $_now + ((int) $hcI['afternoon_start'] - $minute) * 60, 'def' => 'chauffe EDF comme d\'habitude', 'sit' => 'skip_edf'));
+					}
+					$st = energyManagerDialog::setDone($st, 'q_skip_edf', $_now);
+				}
+				break;
+			}
 		}
 
 		$names = array();

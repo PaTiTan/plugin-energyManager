@@ -218,6 +218,8 @@ function em_val_row($key, $label, $default, $help = '', $unit = '') {
 		<?php em_val_row('imp_sun_pct', '{{Soleil très en dessous de la prévision}}', '60', '{{Imprévu quand le soleil mesuré depuis le matin est sous ce pourcentage de la prévision et que la réserve de nuit ou la chauffe du ballon au soleil ne tiennent plus.}}', '%'); ?>
 		<?php em_val_row('quiet_from', '{{Pas de message Discord d\'imprévu à partir de}}', '22', '{{Un imprévu survenu pendant le silence attend la fin du silence. Au plus un message par sujet et par jour, trois par jour. Les alertes techniques ne sont pas concernées.}}', 'h'); ?>
 		<?php em_val_row('quiet_to', '{{... jusqu\'à}}', '7', '', 'h'); ?>
+		<?php em_val_row('ecs_skip_min', '{{Question « sauter la chauffe EDF du ballon » : eau au moins à}}', '45', '{{Avant l\'heure creuse de l\'après-midi, si l\'eau est entre cette température et le minimum du ballon et que demain le soleil suffira à le chauffer, le plugin demande s\'il peut sauter la chauffe EDF. Sans réponse, il chauffe comme d\'habitude.}}', '°C'); ?>
+		<?php em_val_row('learn_count', '{{Réponses identiques avant de proposer une règle}}', '3', '{{Après ce nombre de OUI (ou de NON) de suite à la même question, le plugin propose d\'en faire une règle : la proposition s\'applique alors sans demander (ou n\'est plus posée).}}', ''); ?>
 
 		<legend><i class="fab fa-discord"></i> {{Alertes Discord}}</legend>
 		<?php em_cmd_row('discord_webhook', '{{Alertes Discord : commande de message ou webhook}}', 'action', '{{Une commande de message Jeedom (plugin Discord, bouton liste) ou une URL https://discord.com/api/webhooks/... Les alertes y sont envoyées avec leur heure.}}'); ?>
