@@ -195,6 +195,11 @@ for (const v of ['dashboard', 'mobile']) {
 	check(v + ' : mode et consigne', html.includes('Chaud 21,5 °C · pièce 19,3 °C'))
 	check(v + ' : puissance du groupe une seule fois', html.includes('unité ext. 850 W') && html.includes('puissance commune'))
 	check(v + ' : commutateur en mi-saison', html.includes('data-mid="cool"'))
+	// capteur de puissance externe : la mesure est répartie, chaque clim affiche sa part (plus de « puissance commune »)
+	const ext = (c) => Object.assign({}, c, { clim: Object.assign({}, c.clim, { ext: true }) })
+	const hx = run(scriptOf(v), { season_val: 'off' }, [ext(Object.assign({}, climA, { power: 450 })), ext(Object.assign({}, climB, { power: 450 }))])['cons-u1'].innerHTML
+	check(v + ' : puissance répartie, 450 W sur chaque clim', (hx.match(/450 W/g) || []).length === 2 && !hx.includes('puissance commune') && !hx.includes('unité ext.'))
+
 	const els2 = run(scriptOf(v), { season_val: 'heat' }, [climA])
 	check(v + ' : pas de commutateur hors mi-saison', !els2['cons-u1'].innerHTML.includes('data-mid='))
 	const climC = Object.assign({}, climA, { clim: Object.assign({}, climA.clim, { mode: 'Arrêt', setpoint: 18, room: null }) })

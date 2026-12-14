@@ -313,5 +313,24 @@ list($l, $mm) = $mk(array(1 => array('a', $old, 600, $old), 2 => array('b', $n -
 $r = energyManagerClim::decide($l, ctx(array_merge($gOpen, array('now' => $n))), $mm);
 check('F6 la clim 2 monte encore en puissance : la clim 3 attend', find_action($r, 'clim_setpoint', array('id' => 3)) === null);
 
+// ---- Puissance mesurée par une commande externe (Shelly EM...) : répartie entre les clims allumées du groupe ----
+$dp = function ($items) { return energyManagerClim::distributePower($items); };
+$it = function ($id, $g, $on, $w, $ext) { return array('id' => $id, 'group' => $g, 'is_on' => $on, 'w' => $w, 'ext' => $ext); };
+$r = $dp(array($it(1, 'global', false, 900.0, true), $it(2, 'global', true, null, true), $it(3, 'global', false, null, true)));
+check('D1 une seule clim allumée : la mesure lui revient en totalité', $r[2]['w'] == 900.0 && $r[1]['w'] == 0.0 && $r[3]['w'] == 0.0);
+$r = $dp(array($it(1, 'global', false, 900.0, true), $it(2, 'global', true, null, true), $it(3, 'global', true, null, true)));
+check('D2 deux clims allumées : mesure divisée par 2', $r[2]['w'] == 450.0 && $r[3]['w'] == 450.0 && $r[1]['w'] == 0.0);
+$r = $dp(array($it(1, 'global', true, 900.0, true), $it(2, 'global', true, 900.0, true), $it(3, 'global', true, 900.0, true)));
+check('D3 trois allumées, même Shelly sur chaque fiche : 300 W chacune (pas 900 x 3)', $r[1]['w'] == 300.0 && $r[2]['w'] == 300.0 && $r[3]['w'] == 300.0);
+$r = $dp(array($it(1, 'global', false, 120.0, true), $it(2, 'global', false, null, true)));
+check('D4 aucune allumée : la mesure reste sur la première (rien n\'est perdu)', $r[1]['w'] == 120.0 && $r[2]['w'] == 0.0);
+check('D5 mesure externe : puissance « répartie » (plus de « puissance commune »)', $r[1]['split'] === true);
+$r = $dp(array($it(1, 'global', true, 300.0, false), $it(2, 'global', true, null, false)));
+check('D6 sans mesure externe (ESP) : comportement d\'avant, la première porte tout', $r[1]['w'] == 300.0 && $r[2]['w'] == 0.0 && $r[1]['split'] === false);
+$r = $dp(array($it(1, 'eq1', true, 50.0, false), $it(2, 'eq2', true, 700.0, true), $it(3, 'eq2', false, null, true)));
+check('D7 groupes séparés : chacun garde sa mesure', $r[1]['w'] == 50.0 && $r[2]['w'] == 700.0 && $r[3]['w'] == 0.0);
+$r = $dp(array($it(1, 'global', true, null, true), $it(2, 'global', true, null, true)));
+check('D8 aucune mesure : 0 W partout', $r[1]['w'] == 0.0 && $r[2]['w'] == 0.0);
+
 echo PHP_EOL . ($fail === 0 ? 'Tous les tests passent.' : $fail . ' test(s) en échec.') . PHP_EOL;
 exit($fail === 0 ? 0 : 1);

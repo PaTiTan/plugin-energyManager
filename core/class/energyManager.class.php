@@ -1511,7 +1511,7 @@ class energyManager extends eqLogic {
 				$out[] = array('n' => $short($e['name']), 'w' => (float) $e['power_real'], 's' => $f['src'], '_k' => (float) $e['power_real'], '_c' => 1);
 				continue;
 			}
-			$shared = (isset($e['group']) && $e['group'] === 'global');
+			$shared = (isset($e['group']) && $e['group'] === 'global' && empty($e['power_split'])); // puissance répartie : une bulle chacune
 			$g = $shared ? 'global' : ('own' . (int) $e['id']);
 			$sum[$g] = (isset($sum[$g]) ? $sum[$g] : 0.0) + (float) $e['power_real'];
 			$tip = array();
@@ -1661,21 +1661,16 @@ class energyManager extends eqLogic {
 		}
 		// Puissance des clims : celle d'un groupe global est la puissance de l'unité extérieure commune ; elle est portée
 		// par le split de plus petit id du groupe (lue sur le premier split qui la donne), 0 W sur les autres.
-		$first = array();
-		$gPow = array();
+		// Capteur externe : sa mesure est répartie entre les clims allumées du groupe (voir energyManagerClim::distributePower).
+		$items = array();
 		foreach ($climPower as $i => $w) {
-			$g = $list[$i]['group'];
-			$id = (int) $list[$i]['id'];
-			if (!isset($first[$g]) || $id < (int) $list[$first[$g]]['id']) {
-				$first[$g] = $i;
-			}
-			if ($w !== null && (!isset($gPow[$g]) || $id < $gPow[$g]['id'])) {
-				$gPow[$g] = array('id' => $id, 'w' => $w);
-			}
+			$items[] = array('id' => (int) $list[$i]['id'], 'group' => $list[$i]['group'], 'is_on' => !empty($list[$i]['is_on']), 'w' => $w, 'ext' => !empty($list[$i]['power_ext']));
 		}
+		$dist = energyManagerClim::distributePower($items);
 		foreach ($climPower as $i => $w) {
-			$g = $list[$i]['group'];
-			$list[$i]['power_real'] = ($first[$g] === $i && isset($gPow[$g])) ? $gPow[$g]['w'] : 0.0;
+			$d = $dist[(int) $list[$i]['id']];
+			$list[$i]['power_real'] = $d['w'];
+			$list[$i]['power_split'] = $d['split'];
 		}
 		return $list;
 	}
@@ -1793,7 +1788,7 @@ class energyManager extends eqLogic {
 			'max_heat' => $num('clim_max_heat', 26),
 			'min_cool' => $num('clim_min_cool', 20),
 			'midseason' => ($_eq->getConfiguration('clim_midseason', 'heat') === 'cool') ? 'cool' : 'heat',
-			'is_on' => false, 'power_real' => 0.0, 'power_theo' => 0,
+			'is_on' => false, 'power_real' => 0.0, 'power_theo' => 0, 'power_ext' => false, 'power_split' => false,
 		);
 		try {
 			$cc = self::climCommands($_eq);
@@ -1817,6 +1812,16 @@ class energyManager extends eqLogic {
 			$e['room_temp'] = ($rt !== null && $rt['age'] <= 1800) ? $fnum($rt) : null;
 			$e['unit_temp'] = $fnum($read('unit_temp'));
 			$_power = $fnum($read('power'));
+			// capteur de puissance externe (Shelly EM...) : plus fiable que la puissance remontée par l'ESP ; répartie ensuite entre
+			// les clims allumées du groupe (voir energyManagerClim::distributePower)
+			$extCmd = trim((string) $_eq->getConfiguration('clim_power_cmd', ''));
+			if ($extCmd !== '') {
+				$xr = self::readCmd($extCmd);
+				if ($xr !== null && is_numeric($xr['value'])) {
+					$_power = (float) $xr['value'];
+					$e['power_ext'] = true;
+				}
+			}
 		} catch (Throwable $ex) {
 			log::add('energyManager', 'error', 'Lecture de la clim ' . $_eq->getName() . ' : ' . $ex->getMessage());
 			$e['online'] = false;
@@ -3252,6 +3257,7 @@ class energyManager extends eqLogic {
 					'room' => (isset($known['room']) && !$known['room']) ? null : $num($info($rt)),
 					'group' => $global ? 'global' : 'eq' . $eq->getId(),
 					'first' => (!$global || (int) $eq->getId() === $firstGlobal),
+					'ext' => (trim((string) $eq->getConfiguration('clim_power_cmd', '')) !== ''), // puissance mesurée à part et répartie : une valeur par clim
 					'mid' => $mid,
 					'mid_heat_id' => $cid($eq->getCmd(null, 'midseason_heat')), 'mid_cool_id' => $cid($eq->getCmd(null, 'midseason_cool')),
 					'mid_id' => $cid($mi), 'mode_id' => $cid($mo), 'setpoint_id' => $cid($sp), 'room_id' => $cid($rt),

@@ -174,6 +174,8 @@ Une clim est « allumée » quand son info Mode n'est pas `off`. Une clim dont l
 - **Interrupteur général au rouge, ou simulation activée en pleine journée** : une dernière fois, consigne d'origine puis Off sur les splits allumés par le plugin (sinon une clim resterait toute la nuit à une consigne de « confort ++ »). Au passage de la simulation au réel, les splits démarrés **seulement en simulation** sont redémarrés normalement.
 - **Conflit de mode** : si un split du groupe tourne dans le mode opposé (réglé à la main), les autres ne sont pas allumés et l'aperçu le dit.
 
+Le champ **Puissance mesurée (capteur externe)** accepte une commande info de puissance (Shelly EM, par exemple). Il remplace la puissance remontée par l'ESP. Avec une unité extérieure commune, saisis la même commande sur chaque clim : le plugin divise la mesure entre les clims allumées (une seule allumée : toute la mesure ; deux : la moitié chacune). Chaque clim affiche sa part dans le widget.
+
 ### Commandes de l'équipement
 
 Communes : Puissance, Statut, Mode, Dernière décision, Aperçu si piloté, Piloté (et Piloté ON / OFF). Pas de Mode auto, Forcé ON ni Inactif. Propres à la clim :

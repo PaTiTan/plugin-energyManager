@@ -238,6 +238,7 @@ function em_eq_val($key, $label, $default, $unit = '', $help = '') {
 										<label class="checkbox-inline"><input type="checkbox" class="eqLogicAttr" data-l1key="configuration" data-l2key="clim_global"/>{{La puissance mesurée est celle de l'unité extérieure, commune à toutes les clims cochées}}</label>
 									</div>
 								</div>
+								<?php em_eq_cmd('clim_power_cmd', '{{Puissance mesurée (capteur externe)}}', 'info', '{{Optionnel : capteur de puissance de l\'unité extérieure (Shelly EM...). Il remplace la puissance remontée par l\'ESP. Avec une unité extérieure commune, saisis la même commande sur chaque clim : la puissance est divisée entre les clims allumées (une seule allumée : toute la mesure ; deux : la moitié chacune).}}'); ?>
 								<legend><i class="fas fa-thermometer-half"></i> {{Consigne}}</legend>
 								<?php em_eq_val('clim_comfort', '{{Confort}}', '5', '°C', '{{Écart maximal entre la consigne d\'origine et la consigne réglée avec le surplus solaire (0 à 10 °C).}}'); ?>
 								<?php em_eq_val('clim_max_heat', '{{Consigne maximale en Chaud}}', '26', '°C', '{{Garde-fou : en Chaud, la consigne ne dépasse jamais cette valeur.}}'); ?>

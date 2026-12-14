@@ -200,7 +200,7 @@
 				if (deg(cl.setpoint) !== '') { line += (line !== '' ? ' ' : '') + deg(cl.setpoint) }
 				// pièce inconnue (sonde absente ou périmée) : « pièce ? », pas un faux 0,0 °C
 				line += (line !== '' ? ' · ' : '') + 'pièce ' + (deg(cl.room) !== '' ? deg(cl.room) : '?')
-				var pw = (cl.group === 'global') ? (cl.first ? 'unité ext. ' + Math.round(num(c.power)) + ' W' : 'puissance commune') : Math.round(num(c.power)) + ' W'
+				var pw = (cl.group === 'global' && !cl.ext) ? (cl.first ? 'unité ext. ' + Math.round(num(c.power)) + ' W' : 'puissance commune') : Math.round(num(c.power)) + ' W'
 				var h = '<b>' + pw + '</b>' + esc(c.status) + '<div class="clm">' + line + '</div>'
 				if (String(V.season) === 'off') {
 					h += '<div class="mid">' + ['heat', 'cool'].map(function (m) {

@@ -730,6 +730,53 @@ class energyManagerClim {
 		return array('w' => (float) $ctx['avail_late'] + $hid, 'why' => '');
 	}
 
+	/**
+	 * Répartit la puissance mesurée d'un groupe de clims entre ses splits.
+	 * - mesure d'un capteur externe (Shelly EM...) : elle est divisée entre les splits ALLUMÉS du groupe (un seul allumé : la mesure
+	 *   entière ; deux : la moitié chacun...) ; aucun allumé : la première clim du groupe la garde, rien n'est perdu ;
+	 * - mesure lue sur le split lui-même (ESP) : celle de l'unité extérieure, portée par la première clim du groupe (comme avant).
+	 * La mesure du groupe est celle de la clim de plus petit id qui en a une (la même commande peut être saisie sur chaque fiche).
+	 * @param array $items liste de array('id' => int, 'group' => string, 'is_on' => bool, 'w' => float|null, 'ext' => bool)
+	 * @return array id => array('w' => float, 'split' => bool) ; split = puissance répartie (le widget l'affiche sur chaque clim)
+	 */
+	public static function distributePower(array $items) {
+		$groups = array();
+		foreach ($items as $it) {
+			$groups[(string) $it['group']][] = $it;
+		}
+		$out = array();
+		foreach ($groups as $members) {
+			usort($members, function ($a, $b) {
+				return ((int) $a['id'] <=> (int) $b['id']);
+			});
+			$src = null;
+			foreach ($members as $m) {
+				if ($m['w'] !== null && is_numeric($m['w'])) {
+					$src = $m;
+					break;
+				}
+			}
+			$w = ($src === null) ? 0.0 : (float) $src['w'];
+			$ext = ($src !== null && !empty($src['ext']));
+			$on = array();
+			foreach ($members as $m) {
+				if (!empty($m['is_on'])) {
+					$on[] = (int) $m['id'];
+				}
+			}
+			foreach ($members as $i => $m) {
+				$id = (int) $m['id'];
+				if ($ext && count($on) > 0) {
+					$p = in_array($id, $on, true) ? $w / count($on) : 0.0;
+				} else {
+					$p = ($i === 0) ? $w : 0.0;
+				}
+				$out[$id] = array('w' => $p, 'split' => $ext);
+			}
+		}
+		return $out;
+	}
+
 	/** Réglage lu dans $ctx['cfg'], valeur de secours sinon. */
 	private static function cfg(array $ctx, $key) {
 		if (isset($ctx['cfg'][$key]) && is_numeric($ctx['cfg'][$key])) {
