@@ -1005,18 +1005,31 @@ class energyManagerEngine {
 	 * @param array $prev état précédent (d = jour Ymd, kwh, t0, t = horodatage du relevé)
 	 * @return array nouvel état (d, kwh, t0, t)
 	 */
-	public static function ecsEnergyStep(array $prev, $now, $date, $power, $zero, $water) {
+	public static function ecsEnergyStep(array $prev, $now, $date, $power, $zero, $water, $counter = null) {
 		$same = isset($prev['d'], $prev['kwh'], $prev['t']) && (string) $prev['d'] === (string) $date;
 		$st = $same
 			? array('d' => (string) $date, 'kwh' => (float) $prev['kwh'], 't0' => (isset($prev['t0']) && is_numeric($prev['t0'])) ? (float) $prev['t0'] : null, 't' => (int) $prev['t'])
 			: array('d' => (string) $date, 'kwh' => 0.0, 't0' => null, 't' => (int) $now);
-		if (is_numeric($power) && (float) $power > (float) $zero) {
-			if ($same) {
-				$st['kwh'] += (float) $power * min(120, max(0, (int) $now - $st['t'])) / 3600000;
+		$hasCounter = ($counter !== null && is_numeric($counter));
+		// dernier relevé du compteur gardé d'un cycle à l'autre (même d'un jour à l'autre : c'est le point de départ du jour)
+		if (isset($prev['c']) && is_numeric($prev['c'])) {
+			$st['c'] = (float) $prev['c'];
+		}
+		$delta = 0.0;
+		if ($hasCounter) {
+			// compteur en kWh (fiable) : l'énergie est sa variation ; une baisse est une remise à zéro (compteur du jour)
+			if ($same && isset($prev['c']) && is_numeric($prev['c'])) {
+				$delta = ((float) $counter >= (float) $prev['c']) ? (float) $counter - (float) $prev['c'] : (float) $counter;
+				$st['kwh'] += $delta;
 			}
-			if ($st['t0'] === null && is_numeric($water)) {
-				$st['t0'] = (float) $water;
-			}
+			$st['c'] = (float) $counter;
+		}
+		$heating = is_numeric($power) && (float) $power > (float) $zero;
+		if ($heating && !$hasCounter && $same) {
+			$st['kwh'] += (float) $power * min(120, max(0, (int) $now - $st['t'])) / 3600000;
+		}
+		if (($heating || $delta > 0) && $st['t0'] === null && is_numeric($water)) {
+			$st['t0'] = (float) $water;
 		}
 		$st['t'] = (int) $now;
 		return $st;

@@ -51,5 +51,20 @@ check('H9 équipement plus gros que la maison : incohérent', energyManagerHabit
 check('H9b équipement plausible : gardé', energyManagerHabits::incoherent(array(0 => 0.0, 3600 => 0.4, 7200 => 0.2), $hs) === false);
 check('H9c équipement sans mesure : pas incohérent', energyManagerHabits::incoherent(array(), $hs) === false);
 
+// ---- compteur d'énergie (kWh) : énergie de chaque heure ----
+$d0 = mktime(0, 0, 0, 12, 1, 2026);
+$t = function ($h, $m = 0) use ($d0) { return $d0 + $h * 3600 + $m * 60; };
+$c = energyManagerHabits::hourlyFromCounter(array(array($t(9), 5.0), array($t(10), 5.0), array($t(11), 7.0), array($t(12), 7.0)), $t(9), $t(12));
+check('C1 compteur cumulé : 2 kWh dans l\'heure où il monte, 0 ailleurs', abs($c[$t(10)] - 2.0) < 1e-9 && $c[$t(9)] == 0.0 && $c[$t(11)] == 0.0);
+$c = energyManagerHabits::hourlyFromCounter(array(array($t(9), 3.0), array($t(10), 5.0), array($t(10, 30), 0.0), array($t(11), 1.5)), $t(9), $t(11));
+check('C2 remise à zéro du compteur (du jour) : l\'énergie d\'après la remise à zéro est comptée', abs($c[$t(9)] - 2.0) < 1e-9 && abs($c[$t(10)] - 1.5) < 1e-9);
+$c = energyManagerHabits::hourlyFromCounter(array(array($t(9, 30), 1.0), array($t(11, 30), 5.0)), $t(9), $t(12));
+check('C3 intervalle de 2 h : 4 kWh partagés au prorata du temps (heure partielle avant le premier relevé : absente)', !isset($c[$t(9)]) && abs($c[$t(10)] - 2.0) < 1e-9 && abs($c[$t(11)] - 1.0) < 1e-9);
+$c = energyManagerHabits::hourlyFromCounter(array(array($t(11), 2.0), array($t(11, 30), 2.5)), $t(9), $t(13));
+check('C4b heures avant le premier relevé absentes, après le dernier : 0 kWh (valeur gardée)', !isset($c[$t(9)]) && !isset($c[$t(10)]) && isset($c[$t(12)]) && $c[$t(12)] == 0.0);
+check('C5 aucun relevé : rien', energyManagerHabits::hourlyFromCounter(array(), $t(9), $t(12)) === array());
+$c = energyManagerHabits::hourlyFromCounter(array(array($t(9), 100.0), array($t(10), 101.0), array($t(11), 103.5)), $t(9), $t(12));
+check('C6 compteur cumulé haut (jamais remis à zéro) : seule la différence compte', abs($c[$t(9)] - 1.0) < 1e-9 && abs($c[$t(10)] - 2.5) < 1e-9);
+
 echo PHP_EOL . ($fail === 0 ? 'Tous les tests passent.' : $fail . ' test(s) en échec.') . PHP_EOL;
 exit($fail === 0 ? 0 : 1);

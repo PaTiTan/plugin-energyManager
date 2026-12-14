@@ -1097,7 +1097,18 @@ class energyManager extends eqLogic {
 				$src = (string) $eq->getConfiguration('cmd_power', '');
 			}
 			$cmd = (trim($src) !== '') ? self::resolveCmd($src) : null;
-			if (!is_object($cmd) || (int) $cmd->getIsHistorized() !== 1) {
+			// ballon : son compteur d'énergie (kWh, historisé) est la source la plus fiable
+			$isCounter = false;
+			if ($type === 'ecs' && trim((string) $eq->getConfiguration('cmd_energy', '')) !== '') {
+				$ecmd = self::resolveCmd((string) $eq->getConfiguration('cmd_energy', ''));
+				if (is_object($ecmd) && (int) $ecmd->getIsHistorized() === 1) {
+					$cmd = $ecmd;
+					$isCounter = true;
+				} else {
+					log::add('energyManager', 'warning', 'Habitudes : le compteur d\'énergie du ballon n\'est pas historisé ou est introuvable, la puissance est utilisée à la place.');
+				}
+			}
+			if (!$isCounter && (!is_object($cmd) || (int) $cmd->getIsHistorized() !== 1)) {
 				$own = $eq->getCmd(null, 'power');
 				$cmd = (is_object($own) && (int) $own->getIsHistorized() === 1) ? $own : null;
 			}
@@ -1109,7 +1120,7 @@ class energyManager extends eqLogic {
 			if (count($series) === 0 || $series[0][0] > $from + 86400) {
 				$partial = true; // historique plus court que la période apprise (commande historisée depuis peu)
 			}
-			$hourlyEq = energyManagerHabits::hourlyKwh($series, $from, $todayStart);
+			$hourlyEq = $isCounter ? energyManagerHabits::hourlyFromCounter($series, $from, $todayStart) : energyManagerHabits::hourlyKwh($series, $from, $todayStart);
 			if (energyManagerHabits::incoherent($hourlyEq, $hourlyHouse)) {
 				$partial = true;
 				// repli : la puissance propre de l'équipement, historisée par le plugin (propre, mais seulement depuis son activation)
@@ -1692,6 +1703,9 @@ class energyManager extends eqLogic {
 				$today = (isset($en['d'], $en['kwh']) && (string) $en['d'] === date('Ymd')) ? (float) $en['kwh'] : 0.0;
 				$e['need_kwh'] = energyManagerEngine::ecsLearnedNeed(energyManagerEngine::ecsSamplesParse((string) self::cfg('ecs_samples_' . $eq->getId(), '')), $e['water_temp'], $today);
 				$e['cut_on_zero'] = (int) $eq->getConfiguration('cut_on_zero', 1);
+				// compteur d'énergie du ballon (kWh), s'il est renseigné : base des estimations d'énergie
+				$ec = trim((string) $eq->getConfiguration('cmd_energy', '')) !== '' ? self::readCmd($eq->getConfiguration('cmd_energy')) : null;
+				$e['energy_counter'] = ($ec !== null && is_numeric($ec['value'])) ? (float) $ec['value'] : null;
 			} elseif ($type === 'tesla') {
 				// le mode est décidé et mémorisé par teslasmartcharge (il bascule seul en Stand-By si débranchée ou cible atteinte)
 				$m = self::readCmd($eq->getConfiguration('cmd_mode_info'));
@@ -2454,7 +2468,7 @@ class energyManager extends eqLogic {
 				continue;
 			}
 			$k = 'energyManager::ecs_energy::' . $e['id'];
-			$st = energyManagerEngine::ecsEnergyStep(self::cacheJson($k), $_now, date('Ymd', $_now), $e['power_real'], $e['zero_threshold'], $e['water_temp']);
+			$st = energyManagerEngine::ecsEnergyStep(self::cacheJson($k), $_now, date('Ymd', $_now), $e['power_real'], $e['zero_threshold'], $e['water_temp'], isset($e['energy_counter']) ? $e['energy_counter'] : null);
 			cache::set($k, json_encode($st));
 		}
 	}

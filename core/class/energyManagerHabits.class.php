@@ -67,6 +67,49 @@ class energyManagerHabits {
 	}
 
 	/**
+	 * Énergie de chaque heure de [$from ; $to[ d'après un COMPTEUR en kWh (cumulé, ou remis à zéro chaque jour).
+	 * Entre deux relevés, l'énergie est la différence ; une baisse du compteur est une remise à zéro (l'énergie d'après compte entière) ;
+	 * l'énergie d'un intervalle est partagée entre ses heures au prorata du temps. Une valeur reste valable jusqu'au relevé suivant.
+	 * @param array $series liste de array(horodatage, kWh) triée
+	 * @return array horodatage du début de l'heure => kWh, pour les heures couvertes à au moins 80 % (avant le premier relevé : absentes)
+	 */
+	public static function hourlyFromCounter(array $series, $from, $to) {
+		$out = array();
+		$n = count($series);
+		if ($n === 0) {
+			return $out;
+		}
+		$from = (int) $from;
+		$kwh = array();
+		for ($i = 1; $i < $n; $i++) {
+			$t0 = (int) $series[$i - 1][0];
+			$t1 = (int) $series[$i][0];
+			if ($t1 <= $t0) {
+				continue;
+			}
+			$d = ((float) $series[$i][1] >= (float) $series[$i - 1][1]) ? (float) $series[$i][1] - (float) $series[$i - 1][1] : (float) $series[$i][1];
+			if ($d <= 0) {
+				continue;
+			}
+			for ($h = $from + (int) floor(($t0 - $from) / 3600) * 3600; $h < $t1; $h += 3600) {
+				$a = max($t0, $h);
+				$b = min($t1, $h + 3600);
+				if ($b > $a) {
+					$kwh[$h] = (isset($kwh[$h]) ? $kwh[$h] : 0.0) + $d * ($b - $a) / ($t1 - $t0);
+				}
+			}
+		}
+		$first = (int) $series[0][0];
+		for ($h = $from; $h < (int) $to; $h += 3600) {
+			$covered = $h + 3600 - max($h, $first);
+			if ($covered >= self::MIN_COVER * 3600) {
+				$out[$h] = (isset($kwh[$h]) ? $kwh[$h] : 0.0) * 3600 / $covered;
+			}
+		}
+		return $out;
+	}
+
+	/**
 	 * Un équipement dont l'énergie dépasse celle de la maison entière sur la période a un historique faux
 	 * (valeur qui ne revient jamais à 0, mauvaise unité) : on ne le retire pas, il viderait la maison.
 	 */

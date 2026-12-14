@@ -84,6 +84,20 @@ check('E11 nouveau jour : repart de zéro', $z4['kwh'] == 0 && $z4['t0'] == 30 &
 $z5 = energyManagerEngine::ecsEnergyStep(array('d' => '20261209', 'kwh' => 1.0, 't0' => null, 't' => 1000000), 1000030, '20261209', 2300, 20, null);
 check('E11b sans sonde d\'eau : cumul quand même', $z5['kwh'] > 1.0 && $z5['t0'] === null);
 
+// E12-E16. Même cumul, d'après le compteur en kWh du ballon (fiable) : la puissance ne sert plus à compter l'énergie
+$c0 = energyManagerEngine::ecsEnergyStep(array(), 1000000, '20261209', 0, 20, 45, 120.0);
+check('E12 premier relevé du compteur : rien de cumulé, valeur du compteur notée', $c0['kwh'] == 0 && $c0['c'] == 120.0);
+$c1 = energyManagerEngine::ecsEnergyStep($c0, 1000060, '20261209', 2300, 20, 46, 120.5);
+check('E13 le compteur monte de 0,5 kWh : 0,5 kWh cumulés (et non 60 s x 2300 W), départ noté', abs($c1['kwh'] - 0.5) < 1e-9 && $c1['t0'] == 46 && $c1['c'] == 120.5);
+$c2 = energyManagerEngine::ecsEnergyStep($c1, 1000120, '20261209', 0, 20, 47, 120.9);
+check('E14 puissance lue à 0 mais compteur en hausse : l\'énergie compte quand même', abs($c2['kwh'] - 0.9) < 1e-9);
+$c3 = energyManagerEngine::ecsEnergyStep($c2, 1000180, '20261209', 2300, 20, 48, 0.2);
+check('E15 compteur remis à zéro (compteur du jour) : l\'énergie d\'après compte', abs($c3['kwh'] - 1.1) < 1e-9 && $c3['c'] == 0.2);
+$c4 = energyManagerEngine::ecsEnergyStep($c3, 1000240, '20261210', 2300, 20, 30, 0.3);
+check('E16 nouveau jour : cumul à zéro, compteur gardé comme point de départ', $c4['kwh'] == 0 && $c4['c'] == 0.3 && $c4['d'] === '20261210');
+$c5 = energyManagerEngine::ecsEnergyStep($c3, 1000240, '20261209', 2300, 20, 49, null);
+check('E17 compteur illisible : retour au calcul par la puissance', $c5['kwh'] > $c3['kwh'] && abs($c5['kwh'] - $c3['kwh'] - 2300 * 60 / 3600000) < 0.0001);
+
 // K. Niveau de charge de la batterie
 $morning = array_fill(0, 24, 0.0); foreach (array(9, 10, 11, 12) as $h) { $morning[$h] = 4.0; } foreach (array(13, 14, 15, 16, 17, 18) as $h) { $morning[$h] = 0.3; }
 $sunny = array_fill(0, 24, 0.0); for ($h = 9; $h <= 18; $h++) { $sunny[$h] = 4.0; }

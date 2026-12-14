@@ -175,6 +175,7 @@ function em_eq_val($key, $label, $default, $unit = '', $help = '') {
 							<div class="emType emType-ecs">
 								<legend><i class="fas fa-tint"></i> {{Ballon d'eau chaude}}</legend>
 								<?php em_eq_cmd('cmd_water_temp', '{{Température de l\'eau}}'); ?>
+								<?php em_eq_cmd('cmd_energy', '{{Consommation du ballon (kWh)}}', 'info', '{{Compteur d\'énergie en kWh, historisé et fiable (cumulé, ou remis à zéro chaque jour). Il sert aux estimations : énergie du ballon par chauffe et habitudes de la maison. La puissance en W reste utilisée pour le pilotage.}}'); ?>
 								<?php em_eq_val('min_temp', '{{Température minimale garantie}}', '50', '°C', '{{En dessous, le ballon est (re)chauffé avant l\'heure limite. Pas de maximum : le thermostat interne coupe seul.}}'); ?>
 								<?php em_eq_val('zero_threshold', '{{Seuil de consommation nulle}}', '20', 'W'); ?>
 								<?php em_eq_val('zero_delay', '{{Délai avant de conclure « thermostat atteint »}}', '120', 's'); ?>
