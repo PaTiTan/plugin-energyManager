@@ -912,6 +912,8 @@ class energyManager extends eqLogic {
 			'batt_draw_hold' => self::cfgNum('batt_draw_hold', 60),
 			'restart_min' => self::cfgNum('restart_min', 3) * 60,
 			'lost_margin_kwh' => self::cfgNum('lost_margin_kwh', 1),
+			'ecs_loan_max_w' => self::cfgNum('ecs_loan_max_w', 0),
+			'ecs_loan_min_soc' => self::cfgNum('ecs_loan_min_soc', 0),
 			'batt_eff' => self::battEff()['eff'],
 			'inv_zero_ecs_edf' => (int) self::cfg('inv_zero_ecs_edf', 1),
 			'grey_hold' => (int) self::cfg('grey_hold', 1),

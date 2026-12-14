@@ -410,62 +410,73 @@ class energyManagerClim {
 		$visible = array_key_exists('surplus_w', $ctx) ? (float) $ctx['surplus_w'] + (isset($ctx['hoy_hidden']) ? (float) $ctx['hoy_hidden'] : 0.0) : $lost;
 		if (!$done && max($lost, $visible) >= $upW && empty($ctx['tesla_holds']) && empty($ctx['started'])
 			&& $now - $lastStart >= self::cfg($ctx, 'settle')) {
-			// Monter : le split le plus prioritaire sous son plafond, sonde connue.
-			foreach ($cands as $k) {
-				$room = self::room($k['c']);
-				if (!$k['started'] || !$k['ready'] || $room === null) {
-					continue;
-				}
-				$ms = $mem['splits'][$k['id']];
-				$mode = $ms['mode'];
-				$ceiling = (float) $ms['ceiling'];
-				if (!self::lower($k['sp'], $ceiling, $mode)) {
-					continue;
-				}
-				// Priorité face à la batterie : la priorité 1 passe avant elle, les autres attendent sa cible (calculé par le moteur)
-				$av = self::availFor($k['c'], $ctx, $lost);
-				if ($av['w'] === null) {
-					$avis[$k['id']] = array('verdict' => 'wait', 'text' => $av['why']);
-					continue;
-				}
-				if ($av['w'] < $upW) {
-					continue;
-				}
-				// régime de croisière : une clim de priorité plus haute qui vient de monter (ou dont la puissance bouge encore) passe d'abord
-				$kp = isset($k['c']['priority']) ? (int) $k['c']['priority'] : 1;
-				$ramping = false;
-				foreach ($cands as $o) {
-					$op = isset($o['c']['priority']) ? (int) $o['c']['priority'] : 1;
-					if ($op < $kp && $o['started'] && self::ramping($mem, $o['g'], $now, $ctx)) {
-						$ramping = true;
-						break;
+			// Monter, en deux temps. 1) Premiers démarrages : toutes les clims d'un niveau démarrent (l'une après l'autre) et atteignent leur
+			// régime avant le niveau suivant. 2) Montée vers les plafonds : le split le plus prioritaire sous son plafond. Sonde connue.
+			foreach (array(true, false) as $firstPass) {
+				foreach ($cands as $k) {
+					$room = self::room($k['c']);
+					if (!$k['started'] || !$k['ready'] || $room === null) {
+						continue;
 					}
+					$ms = $mem['splits'][$k['id']];
+					$mode = $ms['mode'];
+					$ceiling = (float) $ms['ceiling'];
+					if (!self::lower($k['sp'], $ceiling, $mode)) {
+						continue;
+					}
+					$first = self::notHeating($k['sp'], $room, $mode); // pas encore montée au-dessus de la pièce : premier démarrage
+					if ($first !== $firstPass) {
+						continue;
+					}
+					// Priorité face à la batterie : la priorité 1 passe avant elle, les autres attendent sa cible (calculé par le moteur)
+					$av = self::availFor($k['c'], $ctx, $lost);
+					if ($av['w'] === null) {
+						$avis[$k['id']] = array('verdict' => 'wait', 'text' => $av['why']);
+						continue;
+					}
+					if ($av['w'] < $upW) {
+						continue;
+					}
+					// régime de croisière : une clim de priorité plus haute qui vient de monter (ou dont la puissance bouge encore) passe d'abord ;
+					// un premier démarrage attend aussi le régime des clims déjà montées de son propre niveau
+					$kp = isset($k['c']['priority']) ? (int) $k['c']['priority'] : 1;
+					$ramping = false;
+					foreach ($cands as $o) {
+						$op = isset($o['c']['priority']) ? (int) $o['c']['priority'] : 1;
+						if (!$o['started'] || !self::ramping($mem, $o['g'], $now, $ctx)) {
+							continue;
+						}
+						if ($op < $kp || ($first && $op === $kp && $o['id'] !== $k['id'] && !self::notHeating($o['sp'], self::room($o['c']), $mem['splits'][$o['id']]['mode']))) {
+							$ramping = true;
+							break;
+						}
+					}
+					if ($ramping) {
+						$avis[$k['id']] = array('verdict' => 'wait', 'text' => 'attend : les clims qui passent avant ne sont pas encore en régime (puissance du compresseur pas stable)');
+						continue;
+					}
+					if ($mode === 'heat') {
+						// Depuis le repos : pièce arrondie au 0,5 supérieur + 0,5, pour que la clim démarre vraiment.
+						$new = $first ? self::ceil05($room) + 0.5 : self::round05($k['sp'] + $step);
+						$new = min($new, $ceiling);
+					} else {
+						$new = $first ? self::floor05($room) - 0.5 : self::round05($k['sp'] - $step);
+						$new = max($new, $ceiling);
+					}
+					$new = self::bound($new, self::SETPOINT_MIN, self::SETPOINT_MAX);
+					if (!self::lower($k['sp'], $new, $mode)) {
+						continue;
+					}
+					$text = 'consigne ' . self::fmt($new) . ' °C (plafond ' . self::fmt($ceiling) . ') : ' . (int) round($av['w'])
+						. ($av['w'] > $lost + 1 ? ' W de surplus (priorité sur la batterie)' : ' W perdus');
+					$actions[] = array('type' => 'clim_setpoint', 'id' => $k['id'], 'value' => $new, 'reason' => $text);
+					$avis[$k['id']] = array('verdict' => 'up', 'text' => $text);
+					$mem['splits'][$k['id']]['sent'] = $new;
+					$mem['splits'][$k['id']]['sent_at'] = $now;
+					$mem['groups'][$k['g']]['last_step'] = $now;
+					$steppedUp = true;
+					break 2;
 				}
-				if ($ramping) {
-					$avis[$k['id']] = array('verdict' => 'wait', 'text' => 'attend : les clims de priorité plus haute ne sont pas encore en régime (puissance du compresseur pas stable)');
-					continue;
-				}
-				if ($mode === 'heat') {
-					// Depuis le repos : pièce arrondie au 0,5 supérieur + 0,5, pour que la clim démarre vraiment.
-					$new = ($k['sp'] <= $room) ? self::ceil05($room) + 0.5 : self::round05($k['sp'] + $step);
-					$new = min($new, $ceiling);
-				} else {
-					$new = ($k['sp'] >= $room) ? self::floor05($room) - 0.5 : self::round05($k['sp'] - $step);
-					$new = max($new, $ceiling);
-				}
-				$new = self::bound($new, self::SETPOINT_MIN, self::SETPOINT_MAX);
-				if (!self::lower($k['sp'], $new, $mode)) {
-					continue;
-				}
-				$text = 'consigne ' . self::fmt($new) . ' °C (plafond ' . self::fmt($ceiling) . ') : ' . (int) round($av['w'])
-					. ($av['w'] > $lost + 1 ? ' W de surplus (priorité sur la batterie)' : ' W perdus');
-				$actions[] = array('type' => 'clim_setpoint', 'id' => $k['id'], 'value' => $new, 'reason' => $text);
-				$avis[$k['id']] = array('verdict' => 'up', 'text' => $text);
-				$mem['splits'][$k['id']]['sent'] = $new;
-				$mem['splits'][$k['id']]['sent_at'] = $now;
-				$mem['groups'][$k['g']]['last_step'] = $now;
-				$steppedUp = true;
-				break;
 			}
 		}
 
@@ -674,6 +685,14 @@ class energyManagerClim {
 			return array('ok' => true, 'why' => '');
 		}
 		return array('ok' => false, 'why' => 'attend : ' . (isset($ctx['late_why']) ? (string) $ctx['late_why'] : 'la batterie passe d\'abord'));
+	}
+
+	/** La consigne est-elle encore au repos, c'est-à-dire pas au-dessus de la pièce (Chaud) ou pas en dessous (Froid) ? Sans sonde : non. */
+	private static function notHeating($sp, $room, $mode) {
+		if ($room === null || $sp === null) {
+			return false;
+		}
+		return ($mode === 'heat') ? ((float) $sp <= (float) $room) : ((float) $sp >= (float) $room);
 	}
 
 	/** Le groupe monte-t-il encore en puissance ? Vrai si un pas vient d'être envoyé, ou si sa puissance (au-dessus du minimum) n'est pas stable depuis assez longtemps. */

@@ -82,6 +82,8 @@ class energyManagerEngine {
 		'talon'             => 400,   // W - consommation de base de la maison
 		'batt_kwh'          => 16,    // kWh - capacité de la batterie
 		'lost_margin_kwh'   => 1.0,   // kWh - marge de soleil « perdu sinon » exigée en plus du prêt (règle du prêt)
+		'ecs_loan_max_w'    => 0,     // W - plafond manuel du prêt de la batterie au ballon (0 = calcul automatique seul)
+		'ecs_loan_min_soc'  => 0,     // % - plancher manuel de SOC pour ce prêt (0 = calcul automatique seul)
 		'batt_eff'          => 0.85,  // rendement aller-retour de la batterie (0-1) : réglage, ou médiane mesurée (energyManager::engineConfig)
 		'charge_low'        => 1000,  // W - curseur de charge « faible »
 		'charge_medium'     => 2500,  // W - curseur de charge « moyenne » (« à fond » = charge_max)
@@ -247,8 +249,11 @@ class energyManagerEngine {
 			$projected = $soc + ($netKwh / max(1.0, (float) $cfg['batt_kwh'])) * 100;
 		}
 		$projected = min(100, $projected);
-		$ecsMayTake = ($projected >= $cfg['night_reserve']);
-		$ecsAvail = $ecsMayTake ? $potential : $injection;
+		$ecsMayTake = ($projected >= $cfg['night_reserve']); // nuit couverte : pilote les priorités 1 des clims et l'information du widget
+		// Le ballon froid (chauffe minimale du jour pas encore atteinte) démarre dès que le solaire le couvre (injection + charge de la
+		// batterie + Tesla), quel que soit le SOC et l'heure. Ce qui est limité, c'est le PRÊT de la batterie quand le solaire ne suffit plus
+		// (voir ecsLoan : SOC mini et puissance maxi, calculés d'après la prévision et plafonnés à la main).
+		$ecsAvail = $potential;
 		$s['_potential'] = $ecsAvail;
 
 		// Soleil direct d'abord : un consommateur lancé au soleil ne doit pas tirer sur la batterie, sauf si elle peut le lui prêter
@@ -257,7 +262,10 @@ class energyManagerEngine {
 		$draw = $battMeasured ? max(0.0, -(float) $s['batt']) : 0.0;
 		$mem['draw_since'] = ($draw >= $cfg['batt_draw_off']) ? ($mem['draw_since'] ?: $now) : 0;
 		$loan = self::loanAllowed($s, $cfg, $equips, $projected, $draw, $teslaSolar && $teslaRoom);
-		$drawShed = $battMeasured && $daytime && $mem['draw_since'] > 0 && ($now - $mem['draw_since']) >= $cfg['batt_draw_hold'] && !$loan['ok'];
+		$ecsLoan = self::ecsLoan($s, $cfg, $equips, $draw);
+		$drawHeld = $battMeasured && $daytime && $mem['draw_since'] > 0 && ($now - $mem['draw_since']) >= $cfg['batt_draw_hold'];
+		$drawShed = $drawHeld && !$loan['ok'];            // les autres consommateurs
+		$ecsDrawShed = $drawHeld && !$ecsLoan['ok'];      // le ballon : ses propres limites de prêt
 		$drawCut = is_array($mem['draw_cut']) ? $mem['draw_cut'] : array();
 		foreach ($drawCut as $id => $t) {
 			if ($now - (int) $t >= $cfg['restart_min']) {
@@ -420,20 +428,25 @@ class energyManagerEngine {
 		// décharge sans prêt seule : on nomme la vraie raison (l'énergie passerait par la batterie et ses pertes)
 		$byDraw = $drawShed && !$shedding;
 		$lossPct = round((1 - max(0.5, min(1.0, (float) $cfg['batt_eff']))) * 100);
-		if ($shedding || $drawShed || !$daytime) {
+		if ($shedding || $drawShed || $ecsDrawShed || !$daytime) {
 			// en journée, le ballon passe avant les clims : il n'est pas délesté tant qu'une clim allumée par le plugin peut encore baisser
 			$climsLower = $daytime && count($clims) > 0 && energyManagerClim::canLower($clims, $climCtx, $climMem);
 			$rev = array_reverse($cands);
 			foreach ($rev as $e) {
+				// la décharge de la batterie ne délestera le ballon que hors de ses limites de prêt (ecsLoan), les autres consommateurs que sans prêt général
+				$byDrawE = ($e['type'] === 'ecs') ? ($ecsDrawShed && !$shedding) : $byDraw;
+				if (!$shedding && $daytime && !$byDrawE) {
+					continue;
+				}
 				if ($e['is_on'] && $e['mode'] === 'auto' && $e['_source'] === 'solar'
 					&& !self::alreadyOff($out['actions'], $e['id'])) {
 					if ($e['type'] === 'ecs' && $climsLower) {
-						$avis[$e['id']] = array('verdict' => 'keep_on', 'text' => ($byDraw ? 'batterie en décharge de ' . round($draw) . ' W' : 'soutirage EDF de ' . round($import) . ' W') . ' : les climatisations baissent d\'abord');
+						$avis[$e['id']] = array('verdict' => 'keep_on', 'text' => ($byDrawE ? 'batterie en décharge de ' . round($draw) . ' W' : 'soutirage EDF de ' . round($import) . ' W') . ' : les climatisations baissent d\'abord');
 						continue;
 					}
-					if ($byDraw) {
+					if ($byDrawE) {
 						$reason = 'batterie en décharge de ' . round($draw) . ' W depuis ' . ($now - $mem['draw_since']) . ' s : ' . (isset($e['name']) ? $e['name'] : 'le consommateur')
-							. ' passerait par la batterie (aller-retour ≈ ' . $lossPct . ' % de pertes) — ' . $loan['why'];
+							. ' passerait par la batterie (aller-retour ≈ ' . $lossPct . ' % de pertes) — ' . ($e['type'] === 'ecs' ? $ecsLoan['why'] : $loan['why']);
 						$drawCut[(string) $e['id']] = $now;
 					} else {
 						$reason = $daytime ? 'soutirage EDF de ' . round($import) . ' W : délestage' : 'plus de production solaire';
@@ -450,17 +463,7 @@ class energyManagerEngine {
 			}
 		}
 
-		// 4b'. réserve de nuit : le ballon alimenté en solaire ne doit pas vider la batterie
-		if (!$ecsMayTake && $battNow <= -100) {
-			foreach ($cands as $e) {
-				if ($e['type'] === 'ecs' && $e['is_on'] && $e['mode'] === 'auto' && $e['_source'] === 'solar'
-					&& !self::alreadyOff($out['actions'], $e['id'])) {
-					$out['actions'][] = array('type' => 'equip', 'id' => $e['id'], 'cmd' => 'off',
-						'reason' => 'réserve de nuit : le ballon ne doit pas décharger la batterie (SOC projeté ' . round($projected) . ' % < ' . round($cfg['night_reserve']) . ' %)');
-					$avis[$e['id']] = array('verdict' => 'off', 'text' => end($out['actions'])['reason']);
-				}
-			}
-		}
+		// (4b' supprimé : la décharge de la batterie par le ballon est limitée par son prêt — SOC mini et puissance maxi, voir ecsLoan)
 
 		// 4c. démarrage : forcés et besoins EDF autorisés d'abord, puis surplus solaire.
 		// Ordre de service : le ballon, puis les clims (module energyManagerClim), puis les radiateurs. Un seul geste qui consomme
@@ -549,7 +552,7 @@ class energyManagerEngine {
 			$settled = ($now - $mem['last_start']) >= $cfg['settle'];
 			if ($avail >= $need && $settled) {
 				$out['actions'][] = array('type' => 'equip', 'id' => $e['id'], 'cmd' => 'on',
-					'reason' => 'surplus ' . round($avail) . ' W ≥ ' . round($need) . ' W' . ($isEcs && $ecsMayTake ? ' (prioritaire sur la batterie)' : '') . ' : ' . $e['_why']);
+					'reason' => 'surplus ' . round($avail) . ' W ≥ ' . round($need) . ' W' . ($isEcs ? ' (prioritaire sur la batterie)' : '') . ' : ' . $e['_why']);
 				$avis[$e['id']] = array('verdict' => 'on', 'text' => end($out['actions'])['reason']);
 				$mem['last_start'] = $now;
 				$started = true;
@@ -557,9 +560,6 @@ class energyManagerEngine {
 			} else {
 				$wantsPending = true;
 				$txt = 'surplus ' . round($avail) . ' W < ' . round($need) . ' W' . ($settled ? '' : ' (stabilisation)');
-				if ($isEcs && !$ecsMayTake) {
-					$txt .= ' — réserve de nuit : SOC projeté ' . round($projected) . ' % < ' . round($cfg['night_reserve']) . ' % (le ballon n\'utilise que l\'injection ou l\'heure creuse EDF)';
-				}
 				$waiting[] = $e['name'] . ' attend : ' . $txt;
 				$avis[$e['id']] = array('verdict' => 'wait', 'text' => $txt);
 			}
@@ -1240,6 +1240,69 @@ class energyManagerEngine {
 	public static function lostBeforeEvening(array $s, array $cfg, array $equips) {
 		$sim = self::eveningSim($s, $cfg, $equips, (float) $cfg['charge_max']);
 		return ($sim === null) ? null : $sim['lost'];
+	}
+
+	/**
+	 * Prêt de la batterie au BALLON quand le solaire ne suffit plus (il a démarré sur le solaire, un nuage passe).
+	 * Deux limites, calculées d'après la prévision Solcast pessimiste jusqu'au soir (eveningSim, ballon servi d'abord), puis plafonnées à la main :
+	 *  - SOC mini : nuit couverte au soir avec marge m (points de SOC) => on peut descendre jusqu'à (réserve - m), au plus bas plancher + 5 ;
+	 *    nuit non couverte => on ne descend pas sous la réserve ;
+	 *  - puissance maxi : nuit couverte => celle du ballon ; sinon, ce que le soleil perdu sinon rembourse pendant la durée de chauffe restante ;
+	 *    sans prévision horaire : aucun prêt.
+	 * Réglages manuels (0 = automatique seul) : ecs_loan_min_soc relève le SOC mini, ecs_loan_max_w abaisse la puissance maxi.
+	 * @param float $drawW décharge de la batterie (W)
+	 * @return array ok (bool), why (texte), min_soc (%), max_w (W)
+	 */
+	public static function ecsLoan(array $s, array $cfg, array $equips, $drawW) {
+		if (!isset($s['batt']) || !is_numeric($s['batt']) || !isset($s['soc']) || !is_numeric($s['soc'])) {
+			return array('ok' => false, 'why' => 'prêt au ballon refusé : batterie non mesurée', 'min_soc' => null, 'max_w' => 0);
+		}
+		$soc = (float) $s['soc'];
+		$reserve = (float) $cfg['night_reserve'];
+		$floor = isset($cfg['soc_min']) ? (float) $cfg['soc_min'] : 10.0;
+		$ecs = null;
+		foreach ($equips as $e) {
+			if ($e['type'] === 'ecs' && $e['mode'] === 'auto') {
+				$ecs = $e;
+				break;
+			}
+		}
+		$power = ($ecs !== null) ? max(1.0, (float) $ecs['power_theo']) : 2000.0;
+		$sim = self::eveningSim($s, $cfg, $equips, (float) $cfg['charge_max']);
+		if ($sim === null) {
+			$minSoc = $reserve;
+			$maxW = 0.0;
+			$how = 'pas de prévision horaire : aucun prêt';
+		} else {
+			$need = ($ecs !== null) ? self::ecsNeed($ecs, $cfg) : 3.0;
+			$hours = max(0.25, $need / ($power / 1000));
+			// marge du soir, une fois retirée l'énergie que ce prêt coûterait à la batterie (la simulation ne la compte pas)
+			$cost = ((float) $drawW / 1000 * $hours) / (max(1.0, (float) $cfg['batt_kwh']) * self::effCharge($cfg)) * 100;
+			$m = (float) $sim['soc'] - $reserve - $cost;
+			if ($m >= 0) {
+				$minSoc = max($floor + 5, $reserve - $m);
+				$maxW = $power;
+				$how = 'nuit couverte avec ' . round($m) . ' points de marge après ce prêt';
+			} else {
+				$minSoc = $reserve;
+				$maxW = max(0.0, min($power, (((float) $sim['lost'] - (float) $cfg['lost_margin_kwh']) / $hours) * 1000));
+				$how = 'nuit non couverte après ce prêt (SOC prévu ' . round((float) $sim['soc'] - $cost) . ' % < ' . round($reserve) . ' %), soleil perdu ' . round((float) $sim['lost'], 1) . ' kWh';
+			}
+		}
+		if (isset($cfg['ecs_loan_min_soc']) && (float) $cfg['ecs_loan_min_soc'] > 0) {
+			$minSoc = max($minSoc, (float) $cfg['ecs_loan_min_soc']);
+		}
+		if (isset($cfg['ecs_loan_max_w']) && (float) $cfg['ecs_loan_max_w'] > 0) {
+			$maxW = min($maxW, (float) $cfg['ecs_loan_max_w']);
+		}
+		$limits = 'SOC mini ' . round($minSoc) . ' %, maximum ' . round($maxW) . ' W (' . $how . ')';
+		if ($soc < $minSoc) {
+			return array('ok' => false, 'why' => 'prêt au ballon refusé : SOC ' . round($soc) . ' % sous le minimum de ' . round($minSoc) . ' % — ' . $limits, 'min_soc' => $minSoc, 'max_w' => $maxW);
+		}
+		if ((float) $drawW > $maxW) {
+			return array('ok' => false, 'why' => 'prêt au ballon refusé : ' . round((float) $drawW) . ' W > ' . round($maxW) . ' W — ' . $limits, 'min_soc' => $minSoc, 'max_w' => $maxW);
+		}
+		return array('ok' => true, 'why' => 'prêt au ballon accordé : ' . $limits, 'min_soc' => $minSoc, 'max_w' => $maxW);
 	}
 
 	/**

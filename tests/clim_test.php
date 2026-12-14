@@ -274,5 +274,44 @@ check('K4 priorité 3 : la priorité 2 ne consomme rien (au plafond), la 3 monte
 $r = energyManagerClim::decide(array($p2(800), $p3), ctx(array_merge($gOpen, array('now' => $n))), $cm($n - 400, null, 0));
 check('K5 première mesure de puissance : régime pas encore établi, la priorité 3 attend', find_action($r, 'clim_setpoint', array('id' => 2)) === null);
 
+// Ordre de démarrage : toutes les clims d'un niveau démarrent (l'une après l'autre) et atteignent leur régime, puis le niveau suivant ;
+// ensuite seulement, la montée vers les plafonds, dans l'ordre des priorités.
+// $spec : id => array(groupe, last_step, pw, pw_since) ; consigne lue : $sp[id] ; priorité : $pr[id]
+$mk = function ($spec, $sp, $pr) use ($n) {
+	$groups = array(); $splits = array(); $list = array();
+	foreach ($spec as $id => $sd) {
+		$groups[$sd[0]] = array('started' => 1, 'stopped' => 0, 'last_step' => $sd[1], 'pw' => $sd[2], 'pw_since' => $sd[3]);
+		$splits[$id] = array('origin' => 18, 'ceiling' => 23, 'mode' => 'heat', 'on_by_us' => 1, 'sent' => $sp[$id], 'sent_at' => 0);
+		$list[] = clim($id, array('priority' => $pr[$id], 'group' => $sd[0], 'mode_read' => 'heat', 'setpoint' => $sp[$id], 'power_real' => $sd[2] === null ? 0 : $sd[2]));
+	}
+	return array($list, array('day' => date('Ymd', 1000000), 'above_since' => 990000, 'below_since' => 0, 'groups' => $groups, 'splits' => $splits));
+};
+$pr = array(1 => 2, 2 => 2, 3 => 3);
+$old = $n - 400;
+// F1 : tout au repos : la première clim de priorité 2 démarre, seule
+list($l, $mm) = $mk(array(1 => array('a', 0, 0, $old), 2 => array('b', 0, 0, $old), 3 => array('c', 0, 0, $old)), array(1 => 18.5, 2 => 18.5, 3 => 18.5), $pr);
+$r = energyManagerClim::decide($l, ctx(array_merge($gOpen, array('now' => $n))), $mm);
+check('F1 premier démarrage : la clim 1 (priorité 2) seule', find_action($r, 'clim_setpoint', array('id' => 1)) !== null && count($r['actions']) === 1);
+// F2 : la clim 1 est en régime : la clim 2 démarre à son tour (pas la 3, pas la montée de la 1)
+list($l, $mm) = $mk(array(1 => array('a', $old, 600, $old), 2 => array('b', 0, 0, $old), 3 => array('c', 0, 0, $old)), array(1 => 20, 2 => 18.5, 3 => 18.5), $pr);
+$r = energyManagerClim::decide($l, ctx(array_merge($gOpen, array('now' => $n))), $mm);
+check('F2 la clim 1 en régime : la clim 2 démarre', find_action($r, 'clim_setpoint', array('id' => 2)) !== null && count($r['actions']) === 1);
+// F3 : la clim 1 vient de monter : la 2 (même niveau) et la 3 attendent son régime
+list($l, $mm) = $mk(array(1 => array('a', $n - 100, 600, $n - 100), 2 => array('b', 0, 0, $old), 3 => array('c', 0, 0, $old)), array(1 => 20, 2 => 18.5, 3 => 18.5), $pr);
+$r = energyManagerClim::decide($l, ctx(array_merge($gOpen, array('now' => $n))), $mm);
+check('F3 la clim 1 monte encore en puissance : personne ne démarre', $r['actions'] === array());
+// F4 : les deux clims de priorité 2 en régime (sous leur plafond) : la clim 3 démarre
+list($l, $mm) = $mk(array(1 => array('a', $old, 600, $old), 2 => array('b', $old, 600, $old), 3 => array('c', 0, 0, $old)), array(1 => 20, 2 => 20, 3 => 18.5), $pr);
+$r = energyManagerClim::decide($l, ctx(array_merge($gOpen, array('now' => $n))), $mm);
+check('F4 toutes les clims de priorité 2 en régime : la clim 3 démarre', find_action($r, 'clim_setpoint', array('id' => 3)) !== null && count($r['actions']) === 1);
+// F5 : tout le monde a démarré et est en régime : la montée suit l'ordre des priorités
+list($l, $mm) = $mk(array(1 => array('a', $old, 600, $old), 2 => array('b', $old, 600, $old), 3 => array('c', $old, 600, $old)), array(1 => 20, 2 => 20, 3 => 20), $pr);
+$r = energyManagerClim::decide($l, ctx(array_merge($gOpen, array('now' => $n))), $mm);
+check('F5 tout démarré : la montée va à la clim la plus prioritaire', find_action($r, 'clim_setpoint', array('id' => 1)) !== null && count($r['actions']) === 1);
+// F6 : la clim 2 vient de monter : la clim 3 attend
+list($l, $mm) = $mk(array(1 => array('a', $old, 600, $old), 2 => array('b', $n - 100, 600, $n - 100), 3 => array('c', 0, 0, $old)), array(1 => 20, 2 => 20, 3 => 18.5), $pr);
+$r = energyManagerClim::decide($l, ctx(array_merge($gOpen, array('now' => $n))), $mm);
+check('F6 la clim 2 monte encore en puissance : la clim 3 attend', find_action($r, 'clim_setpoint', array('id' => 3)) === null);
+
 echo PHP_EOL . ($fail === 0 ? 'Tous les tests passent.' : $fail . ' test(s) en échec.') . PHP_EOL;
 exit($fail === 0 ? 0 : 1);

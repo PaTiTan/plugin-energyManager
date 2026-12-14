@@ -212,10 +212,13 @@ $teslaPleine = array_merge($teslaSolaire, array('power_real' => 6900));
 $r = energyManagerEngine::decide(base(array('grid' => -1400, 'cfg' => array('tesla_priority' => 'tesla'), 'equips' => array($teslaPleine, rad(1)))));
 check('Tesla à fond : le radiateur peut démarrer', find_action($r, 'equip', array('id' => 1, 'cmd' => 'on')) !== null);
 
-// 26. Réserve de nuit : SOC trop bas, le ballon ne prend pas le solaire destiné à la batterie
+// 26. Ballon froid : il démarre sur le solaire quel que soit le SOC (le prêt de la batterie, lui, a des seuils : voir 26f et L1-L4)
 $r = energyManagerEngine::decide(base(array('soc' => 40, 'pv' => 4000, 'grid' => 0, 'batt' => 3000, 'equips' => array(ecs()))));
-check('réserve de nuit : SOC 40 % < 50 %, le ballon n\'est pas prioritaire sur la batterie', find_action($r, 'equip', array('cmd' => 'on')) === null);
-check('réserve de nuit : la décision l\'explique', strpos($r['info']['decision'], 'réserve de nuit') !== false);
+check('SOC 40 % < réserve : le ballon démarre quand même sur le solaire', find_action($r, 'equip', array('id' => 50, 'cmd' => 'on')) !== null);
+$r = energyManagerEngine::decide(base(array('soc' => 15, 'pv' => 4000, 'grid' => 0, 'batt' => 3000, 'equips' => array(ecs()))));
+check('SOC 15 % : le ballon démarre aussi', find_action($r, 'equip', array('id' => 50, 'cmd' => 'on')) !== null);
+$r = energyManagerEngine::decide(base(array('soc' => 40, 'pv' => 1200, 'grid' => 0, 'batt' => 500, 'equips' => array(ecs()))));
+check('solaire insuffisant (500 W de charge) : le ballon ne démarre pas', find_action($r, 'equip', array('cmd' => 'on')) === null);
 
 // 26b. SOC bas mais vraie injection (batterie déjà au maximum de charge) : le ballon l'utilise
 $r = energyManagerEngine::decide(base(array('soc' => 40, 'pv' => 6000, 'grid' => -2500, 'batt' => 3680, 'equips' => array(ecs()))));
@@ -225,19 +228,46 @@ check('SOC bas + injection réelle : le ballon démarre', find_action($r, 'equip
 $r = energyManagerEngine::decide(base(array('soc' => 40, 'pv' => 100, 'batt' => 0, 'hc_afternoon' => true, 'equips' => array(ecs()))));
 check('SOC bas + HC d\'après-midi : chauffe EDF', find_action($r, 'equip', array('id' => 50, 'cmd' => 'on')) !== null);
 
-// 26d. Avec une prévision solaire généreuse, le SOC projeté au soir dépasse la réserve : le ballon passe avant la batterie
+// 26d. Avec une prévision solaire généreuse, le SOC projeté au soir dépasse la réserve (nuit couverte) : l'information le dit
 $r = energyManagerEngine::decide(base(array('soc' => 40, 'minute' => 12 * 60, 'forecast_kwh' => 12, 'pv' => 4000, 'grid' => 0, 'batt' => 3000, 'equips' => array(ecs()))));
-check('prévision 12 kWh : SOC projeté suffisant, ballon prioritaire', find_action($r, 'equip', array('id' => 50, 'cmd' => 'on')) !== null && $r['info']['ecs_may_take'] === 1);
+check('prévision 12 kWh : ballon démarré, nuit couverte', find_action($r, 'equip', array('id' => 50, 'cmd' => 'on')) !== null && $r['info']['ecs_may_take'] === 1);
 
-// 26e. Prévision faible : réserve non garantie
+// 26e. Prévision faible : nuit non couverte, mais le ballon démarre quand même (c'est le prêt de la batterie qui est limité)
 $r = energyManagerEngine::decide(base(array('soc' => 40, 'minute' => 12 * 60, 'forecast_kwh' => 2, 'pv' => 4000, 'grid' => 0, 'batt' => 3000, 'equips' => array(ecs()))));
-check('prévision 2 kWh : ballon pas prioritaire sur la batterie', find_action($r, 'equip', array('cmd' => 'on')) === null && $r['info']['ecs_may_take'] === 0);
+check('prévision 2 kWh : ballon démarré, nuit non couverte', find_action($r, 'equip', array('id' => 50, 'cmd' => 'on')) !== null && $r['info']['ecs_may_take'] === 0);
 
-// 26f. Le ballon alimenté en solaire ne doit pas décharger la batterie sous la réserve
-$r = energyManagerEngine::decide(base(array('soc' => 40, 'pv' => 1500, 'grid' => 0, 'batt' => -800,
+// 26f. Le ballon alimenté en solaire ne décharge la batterie que dans les limites du prêt (SOC mini et puissance maxi calculés)
+$mD = array('draw_since' => 1000000 - 1000);
+$r = energyManagerEngine::decide(base(array('soc' => 40, 'pv' => 1500, 'grid' => 0, 'batt' => -800, 'mem' => $mD,
 	'equips' => array(ecs(array('is_on' => true, 'power_real' => 2300))))));
 $a = find_action($r, 'equip', array('id' => 50, 'cmd' => 'off'));
-check('batterie qui se décharge sous la réserve : ballon coupé', $a !== null && strpos($a['reason'], 'réserve de nuit') !== false);
+check('batterie qui se décharge sous la réserve, sans prévision : ballon coupé', $a !== null && strpos($a['reason'], 'décharge') !== false);
+// L1-L4. Prêt de la batterie au ballon : SOC mini et puissance maxi, automatiques (prévision) et plafonnés à la main
+$sunBig = array_fill(0, 24, 0.0); for ($h = 9; $h <= 18; $h++) { $sunBig[$h] = 4.0; }
+$sunGrey = array_fill(0, 24, 0.0); for ($h = 9; $h <= 16; $h++) { $sunGrey[$h] = 0.3; }
+$onEcs = ecs(array('is_on' => true, 'power_real' => 2300));
+$ld = function ($over, $cfg = array()) use ($sunBig, $mD, $onEcs) {
+	return energyManagerEngine::decide(base(array_merge(array('soc' => 92, 'minute' => 12 * 60, 'pv' => 1500, 'grid' => 0, 'batt' => -800, 'mem' => $mD,
+		'forecast_kwh' => 28, 'forecast_low_kwh' => 28, 'forecast_hourly' => $sunBig, 'cfg' => $cfg, 'equips' => array($onEcs)), $over)));
+};
+check('L1 prévision généreuse, SOC 92 % : la batterie prête au ballon (pas de coupure)', find_action($ld(array()), 'equip', array('id' => 50, 'cmd' => 'off')) === null);
+check('L2 sans prévision : pas de prêt, ballon coupé', find_action($ld(array('forecast_kwh' => null, 'forecast_low_kwh' => null, 'forecast_hourly' => null)), 'equip', array('id' => 50, 'cmd' => 'off')) !== null);
+check('L3 plafond manuel de SOC mini 95 % : SOC 92 %, ballon coupé', find_action($ld(array(), array('ecs_loan_min_soc' => 95)), 'equip', array('id' => 50, 'cmd' => 'off')) !== null);
+check('L3b plafond manuel de SOC mini 60 % : SOC 92 %, pas de coupure', find_action($ld(array(), array('ecs_loan_min_soc' => 60)), 'equip', array('id' => 50, 'cmd' => 'off')) === null);
+check('L4 plafond manuel de 500 W : prêt de 800 W refusé, ballon coupé', find_action($ld(array(), array('ecs_loan_max_w' => 500)), 'equip', array('id' => 50, 'cmd' => 'off')) !== null);
+check('L4b plafond manuel de 500 W : prêt de 400 W accepté', find_action($ld(array('batt' => -400), array('ecs_loan_max_w' => 500)), 'equip', array('id' => 50, 'cmd' => 'off')) === null);
+check('L5 prévision grise + maison gourmande (soleil insuffisant à rembourser) : pas de prêt, ballon coupé', find_action($ld(array('forecast_kwh' => 2.4, 'forecast_low_kwh' => 2.4, 'forecast_hourly' => $sunGrey, 'cons_hourly' => array_fill(0, 24, 1.2))), 'equip', array('id' => 50, 'cmd' => 'off')) !== null);
+// calcul seul
+$cfgL = array_merge(energyManagerEngine::DEFAULTS, array());
+$sL = base(array('soc' => 92, 'minute' => 12 * 60, 'forecast_kwh' => 28, 'forecast_low_kwh' => 28, 'forecast_hourly' => $sunBig, 'batt' => -800));
+$lo = energyManagerEngine::ecsLoan($sL, $cfgL, array($onEcs), 800);
+check('U1 ecsLoan : prévision généreuse, 800 W prêtés : ok', $lo['ok'] && $lo['min_soc'] <= 92 && $lo['max_w'] >= 800);
+$lo = energyManagerEngine::ecsLoan(array_merge($sL, array('forecast_hourly' => null, 'forecast_kwh' => null)), $cfgL, array($onEcs), 800);
+check('U2 ecsLoan : sans prévision, aucun prêt', !$lo['ok'] && $lo['max_w'] == 0 && strpos($lo['why'], 'prévision') !== false);
+$lo = energyManagerEngine::ecsLoan(array_merge($sL, array('soc' => 30, 'forecast_kwh' => 2.4, 'forecast_low_kwh' => 2.4, 'forecast_hourly' => $sunGrey, 'cons_hourly' => array_fill(0, 24, 1.2))), array_merge($cfgL, array('night_reserve' => 50)), array($onEcs), 100);
+check('U3 ecsLoan : prévision grise, SOC 30 % sous la réserve : refusé', !$lo['ok'] && $lo['min_soc'] == 50 && strpos($lo['why'], 'SOC') !== false);
+$lo = energyManagerEngine::ecsLoan(array_merge($sL, array('soc' => 30)), array_merge($cfgL, array('night_reserve' => 50)), array($onEcs), 100);
+check('U4 ecsLoan : prévision généreuse, SOC 30 % : la nuit est couverte, prêt accordé', $lo['ok'] && $lo['min_soc'] < 30);
 
 // 26g. SOC suffisant : la batterie peut compenser (pas de coupure)
 $r = energyManagerEngine::decide(base(array('soc' => 80, 'pv' => 1500, 'grid' => 0, 'batt' => -800,
