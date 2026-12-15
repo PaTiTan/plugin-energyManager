@@ -2,7 +2,8 @@
 
 ## 0.19.7
 
-- **Widget : case Batterie plus lisible.** L'énergie chargée et l'énergie déchargée du jour passent sur la gauche de la case : une flèche rouge ▲ et la charge du jour, puis en dessous une flèche verte ▼ et la décharge du jour (les mots « charge jour » et « décharge jour » sont dans l'infobulle). Un compteur non renseigné n'affiche rien, flèche comprise. Le bas de la case est libre pour une ligne d'état, comme sur les autres cases. Le pourcentage et la puissance de la batterie sont un peu plus petits pour tenir à côté.
+- **Widget : case Batterie plus lisible.** L'énergie chargée et l'énergie déchargée du jour passent sur la gauche de la case : une flèche rouge ▲ et la charge du jour, puis en dessous une flèche verte ▼ et la décharge du jour (les mots « charge jour » et « décharge jour » sont dans l'infobulle). Un compteur non renseigné n'affiche rien, flèche comprise. Le pourcentage et la puissance restent au milieu de la case ; le texte n'est réduit que s'il est très long (100 % et quatre chiffres de puissance).
+- **Widget : le soleil de la case Solaire est jaune**, comme le cadre de la case.
 
 ## 0.19.6
 

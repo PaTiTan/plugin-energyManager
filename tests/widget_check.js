@@ -198,6 +198,9 @@ for (const version of ['dashboard', 'mobile']) {
 			/class="arw chg" id="batka-#uid#" x="(\d+)"/.test(bat) && arrow('a', '▲') && arrow('b', '▼') && /class="arw dis" id="batkb-#uid#"/.test(bat)
 			&& /\.arw\.chg \{ fill:#e5484d \}/.test(html) && /\.arw\.dis \{ fill:#3ecf63 \}/.test(html)
 			&& Number(bat.match(/id="batka-#uid#" x="(\d+)"/)[1]) < 30 && Number(bat.match(/id="bat-#uid#" x="(\d+)"/)[1]) > 80)
+		// case Solaire : le soleil est jaune comme le cadre de la case
+		const pv = (html.match(/<g class="node pv"[\s\S]*?<\/g>/) || [''])[0]
+		check(version + ' W22g solaire : le soleil ☀ est dans une marque jaune', /<tspan class="sun">☀<\/tspan> SOLAIRE/.test(pv) && /\.sun \{ fill:#f5a623[; }]/.test(html))
 		// le bas de la case (sous y = 44) ne porte plus que le texte « auto ↑ » du curseur : la place est libre pour une ligne d'état
 		const ys = Array.from(bat.matchAll(/<text[^>]* y="(\d+)"/g)).map((m) => Number(m[1]))
 		check(version + ' W22f batterie : plus aucun texte entre y = 44 et 54 (place libre en bas de la case)', ys.filter((y) => y >= 44 && y <= 54).length === 0)
@@ -208,6 +211,11 @@ for (const version of ['dashboard', 'mobile']) {
 		&& w['batka-u1'].style.display !== 'none' && w['batkb-u1'].style.display === 'none')
 	w = run(code, Object.assign({}, base, { plan_val: planOk, day_energy_val: '' }), [])
 	check(version + ' W22d énergie du jour absente : rien d\'affiché, pas d\'erreur', w['pvk-u1'].textContent === '' && w['housek-u1'].textContent === '' && w['batk-u1'].textContent === '' && w['batka-u1'].style.display === 'none' && w['batkb-u1'].style.display === 'none')
+	// case batterie : un texte long (100 % et 4 chiffres de puissance) est réduit pour ne pas toucher les valeurs de gauche
+	w = run(code, Object.assign({}, base, { soc_val: '100', batt_val: '-1850' }), [])
+	const longTxt = w['bat-u1'].textContent, longSize = w['bat-u1'].style.fontSize
+	w = run(code, Object.assign({}, base, { soc_val: '62', batt_val: '850' }), [])
+	check(version + ' W22h batterie : texte long réduit (' + longTxt + '), texte court à sa taille normale (' + w['bat-u1'].textContent + ')', longSize === '13px' && (w['bat-u1'].style.fontSize || '') === '')
 	// W23 mode vacances : bouton surligné et période affichée ; rien de tel sans période
 	w = run(code, Object.assign({}, base, { plan_val: planOk, vacation_val: JSON.stringify({ set: 1, active: 1, label: 'du 20/12 07:00 au 01/01', from: '2026-12-20T07:00', to: '2027-01-01T15:00' }) }), [])
 	check(version + ' W23 vacances en cours : bouton actif et période affichée', /\bactive\b/.test(w['bvac-u1'].className) && w['vaclab-u1'].textContent === 'du 20/12 07:00 au 01/01')
