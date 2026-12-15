@@ -840,7 +840,7 @@ class energyManagerEngine {
 				$out['alerts'][] = array('key' => 'ecs_deadline_' . $e['id'], 'level' => 'critical', 'once' => true,
 					'message' => 'Ballon « ' . $e['name'] . ' » : température nominale non atteinte à ' . self::hm($cfg['ecs_deadline'])
 						. ' (eau à ' . ($wt === null ? '?' : round($wt, 1)) . ' °C). '
-						. ($hcRunNow ? 'La chauffe continue jusqu\'au thermostat ou au retour en heures pleines' . ($end !== '' ? ' (' . $end . ')' : '') . '.' : 'Il est mis sur OFF.'));
+						. ($hcRunNow ? 'La chauffe continue jusqu\'au thermostat ou au retour en heures pleines' . ($end !== '' ? ' (' . $end . ')' : '') . '.' : 'Il ne chauffera plus qu\'au soleil aujourd\'hui.'));
 			}
 		}
 
@@ -941,8 +941,8 @@ class energyManagerEngine {
 			$water = isset($e['water_temp']) ? $e['water_temp'] : null;
 			$minT = isset($e['min_temp']) ? $e['min_temp'] : 50;
 			$cold = ($water === null) || ($water < $minT);
-			// une seule chauffe par jour : thermostat déjà atteint, ou température minimale atteinte dans la journée.
-			// Même si l'eau redescend ensuite, on ne rechauffe pas ; le lendemain tout repart.
+			// une seule chauffe par jour : thermostat atteint, ou température minimale atteinte sans chauffe aujourd'hui (eau de la veille).
+			// Une chauffe d'aujourd'hui coupée avant le thermostat (manque de soleil) reprend : au soleil dès l'éclaircie, sinon à l'HC.
 			if (!empty($e['done_today'])) {
 				return $no('ballon déjà chauffé aujourd\'hui (une seule chauffe par jour)');
 			}
@@ -964,7 +964,9 @@ class energyManagerEngine {
 				return $no('retour en heures pleines' . ($hcEnd !== '' ? ' (fin des heures creuses à ' . $hcEnd . ')' : '')
 					. ' : chauffe arrêtée avant le thermostat, eau à ' . ($water === null ? '?' : $water) . ' °C');
 			}
-			if (!empty($e['hot_today'])) {
+			// chauffe d'aujourd'hui interrompue avant le thermostat (manque de soleil, retour en heures pleines) : elle reprendra
+			$resume = !$running && !empty($e['hot_today']) && !empty($e['ran_today']);
+			if (!empty($e['hot_today']) && !$resume) {
 				if ($running) {
 					// chauffe EDF en cours (HC d'après-midi, ou complément validé) : elle reste une chauffe EDF jusqu'au thermostat.
 					// Repassée « solaire », elle levait la garde de l'onduleur (la batterie chauffait le ballon) puis était coupée
@@ -994,17 +996,28 @@ class energyManagerEngine {
 			if (!empty($e['force_edf'])) {
 				return array('want' => true, 'source' => 'edf', 'why' => 'complément EDF validé par l\'utilisateur');
 			}
-			// échéance : température nominale non atteinte à l'heure limite => on arrête (et decide() alerte),
-			// sauf une chauffe en cours pendant l'heure creuse : elle va jusqu'au thermostat ou au retour en heures pleines
+			// échéance : température nominale non atteinte à l'heure limite => decide() alerte ; ensuite plus de chauffe EDF lancée,
+			// le ballon ne chauffe plus qu'au soleil (à n'importe quelle heure de jour). Une chauffe en cours pendant l'heure creuse
+			// va, elle, jusqu'au thermostat ou au retour en heures pleines.
 			if ($cold && isset($s['minute']) && (int) $s['minute'] >= $cfg['ecs_deadline'] && !$hcRun) {
-				return $no('ballon : température nominale non atteinte à ' . self::hm($cfg['ecs_deadline']) . ', passage sur OFF');
+				if ($daytime) {
+					return array('want' => true, 'source' => 'solar', 'why' => 'après l\'heure limite (' . self::hm($cfg['ecs_deadline']) . ') : chauffe au soleil seulement, eau à ' . ($water === null ? '?' : $water) . ' °C');
+				}
+				return $no('ballon : température nominale non atteinte à ' . self::hm($cfg['ecs_deadline']) . ', pas de soleil');
 			}
 			// HC d'après-midi.
 			//  - avec la prévision Solcast : EDF seulement si le soleil prévu d'ici l'échéance ne suffira pas, ou à l'heure limite
 			//    qui permet encore de finir sur EDF ; sinon on attend le soleil (le ballon reste délestable) ;
 			//  - sans prévision : EDF dès que le soleil du moment ne suffit pas.
 			// Une fois lancé sur EDF, on laisse chauffer jusqu'à ce que son thermostat coupe (la consommation retombe à zéro => "terminé").
-			if (!empty($s['hc_afternoon']) && ($cold || $running)) {
+			if (!empty($s['hc_afternoon']) && ($cold || $running || $resume)) {
+				if ($resume && !$cold) {
+					// reprise d'une chauffe interrompue (eau déjà au minimum) : au pire à l'heure creuse, jusqu'au thermostat
+					if ($solarEnough) {
+						return array('want' => true, 'source' => 'solar', 'why' => 'reprise de la chauffe interrompue (thermostat pas atteint), au soleil');
+					}
+					return array('want' => true, 'source' => 'edf', 'why' => 'heure creuse de l\'après-midi : reprise de la chauffe interrompue (thermostat pas atteint), eau à ' . ($water === null ? '?' : $water) . ' °C');
+				}
 				if ($running && isset($s['_ecs_edf'][(string) $e['id']])) {
 					return array('want' => true, 'source' => 'edf', 'why' => 'heure creuse de l\'après-midi : chauffe EDF lancée, on laisse finir jusqu\'au thermostat');
 				}
@@ -1026,7 +1039,7 @@ class energyManagerEngine {
 				}
 			}
 			if ($daytime) {
-				return array('want' => true, 'source' => 'solar', 'why' => 'ballon : puits d\'énergie solaire');
+				return array('want' => true, 'source' => 'solar', 'why' => $resume ? 'reprise de la chauffe interrompue (thermostat pas atteint), au soleil' : 'ballon : puits d\'énergie solaire');
 			}
 			return $no('ballon : pas de soleil ni d\'heure creuse d\'après-midi');
 		}

@@ -318,13 +318,23 @@ $r = energyManagerEngine::decide(base(array('soc' => 80, 'pv' => 1500, 'grid' =>
 	'equips' => array(ecs(array('is_on' => true, 'power_real' => 2300))))));
 check('SOC suffisant : le ballon peut être compensé par la batterie', find_action($r, 'equip', array('id' => 50, 'cmd' => 'off')) === null);
 
-// 27. Échéance du ballon à 16 h : non chaud => OFF + alerte (une seule fois par jour côté plugin)
+// 27. Échéance du ballon à 16 h : non chaud => alerte (une seule fois par jour côté plugin) ; ensuite il ne chauffe plus
+//     qu'au soleil (règle v0.19.5 : hors heure creuse, au soleil à n'importe quelle heure de jour)
 $r = energyManagerEngine::decide(base(array('minute' => 16 * 60 + 5, 'pv' => 3000, 'batt' => 0,
 	'equips' => array(ecs(array('is_on' => true, 'power_real' => 2300, 'water_temp' => 45))))));
-check('échéance 16 h : ballon froid mis sur OFF', find_action($r, 'equip', array('id' => 50, 'cmd' => 'off')) !== null);
+check('échéance 16 h : chauffe au soleil pas coupée', find_action($r, 'equip', array('id' => 50, 'cmd' => 'off')) === null);
 $al = null;
 foreach ($r['alerts'] as $x) { if (strpos($x['key'], 'ecs_deadline') === 0) { $al = $x; } }
-check('échéance 16 h : alerte unique', $al !== null && !empty($al['once']));
+check('échéance 16 h : alerte unique, « plus que sur le soleil »', $al !== null && !empty($al['once']) && strpos($al['message'], 'soleil') !== false && strpos($al['message'], 'mis sur OFF') === false);
+$cut = null;
+$mm = array();
+for ($k = 0; $k < 8; $k++) {
+	$r = energyManagerEngine::decide(base(array('now' => 1000000 + 10 * $k, 'minute' => 16 * 60 + 5, 'pv' => 100, 'grid' => 2000, 'batt' => 0, 'mem' => $mm,
+		'equips' => array(ecs(array('is_on' => true, 'power_real' => 2300, 'water_temp' => 45))))));
+	$mm = $r['mem'];
+	if (($a = find_action($r, 'equip', array('id' => 50, 'cmd' => 'off'))) !== null && $cut === null) { $cut = $a['reason']; }
+}
+check('échéance 16 h sans soleil : coupé par le délestage', $cut !== null);
 
 $r = energyManagerEngine::decide(base(array('minute' => 16 * 60 + 5, 'pv' => 3000, 'batt' => 0,
 	'equips' => array(ecs(array('water_temp' => 56))))));
@@ -507,6 +517,38 @@ list($cut, $r) = $runFor($hcR(11 * 60, array(), array()), 12);
 check('HC7 heures pleines (11 h), chauffe solaire, nuages : délestée (inchangé)', $cut !== null && strpos($cut, 'délestage') !== false);
 $r = energyManagerEngine::decide($hcR(16 * 60 + 5, array(), array('is_on' => false, 'power_real' => 0)));
 check('HC8 après l\'heure limite, ballon arrêté : pas de nouvelle chauffe (inchangé)', find_action($r, 'equip', array('id' => 50, 'cmd' => 'on')) === null);
+
+// 30g. Règle : hors heure creuse, le ballon ne chauffe qu'au soleil, à n'importe quelle heure de jour. Une chauffe coupée par
+//      manque de soleil avant le thermostat reprend à la prochaine éclaircie, sinon à l'heure creuse, même si l'eau a passé son minimum.
+$askOn = function ($minute, $pv, $grid, $hcAft, $ecsOver) {
+	$mem = array('tesla_off_since' => 1000000 - 86400);
+	$on = null;
+	$out = null;
+	for ($k = 0; $k < 12 && $on === null; $k++) {
+		$out = energyManagerEngine::decide(base(array('now' => 1000000 + 10 * $k, 'minute' => $minute, 'pv' => $pv, 'grid' => $grid, 'batt' => 0, 'soc' => 60, 'house' => 600,
+			'inv_limit' => 4000, 'hc_afternoon' => $hcAft, 'hc_afternoon_end' => 980, 'cfg' => array('night_reserve' => 50), 'mem' => $mem,
+			'equips' => array(ecs(array_merge(array('min_temp' => 50, 'water_temp' => 51), $ecsOver))))));
+		$mem = $out['mem'];
+		$on = find_action($out, 'equip', array('id' => 50, 'cmd' => 'on'));
+	}
+	return array($on, $out);
+};
+list($on, $r) = $askOn(720, 4500, -3000, false, array('hot_today' => true, 'ran_today' => true));
+check('RP1 éclaircie 12 h, chauffe interrompue à 51 °C (thermostat pas atteint) : reprend au soleil', $on !== null && strpos($on['reason'], 'reprise') !== false);
+list($on, $r) = $askOn(900, 100, 500, true, array('hot_today' => true, 'ran_today' => true));
+check('RP2 heure creuse sans soleil, chauffe interrompue à 51 °C : reprend sur EDF', $on !== null && strpos($on['reason'], 'reprise') !== false && strpos($on['reason'], 'heure creuse') !== false);
+list($on, $r) = $askOn(720, 4500, -3000, false, array('hot_today' => true, 'ran_today' => false, 'water_temp' => 55));
+check('RP3 eau chaude de la veille, pas de chauffe aujourd\'hui : pas de chauffe (inchangé)', $on === null);
+list($on, $r) = $askOn(900, 100, 500, true, array('hot_today' => true, 'ran_today' => true, 'done_today' => true));
+check('RP4 thermostat atteint aujourd\'hui : plus de chauffe (inchangé)', $on === null);
+list($on, $r) = $askOn(17 * 60, 4500, -3000, false, array('water_temp' => 46));
+check('RP5 17 h (après l\'heure limite), eau 46 °C, soleil : chauffe au soleil', $on !== null);
+list($on, $r) = $askOn(17 * 60, 100, 500, false, array('water_temp' => 46));
+check('RP6 17 h sans soleil : pas de chauffe (pas d\'EDF hors heure creuse)', $on === null);
+list($on, $r) = $askOn(16 * 60 + 5, 100, 500, true, array('water_temp' => 46));
+check('RP7 heure creuse après l\'heure limite, eau froide, ballon arrêté : pas de chauffe EDF lancée (inchangé)', $on === null);
+list($on, $r) = $askOn(17 * 60, 100, 500, false, array('water_temp' => 46, 'hot_today' => true, 'ran_today' => true));
+check('RP8 chauffe interrompue, 17 h sans soleil : pas d\'EDF hors heure creuse', $on === null);
 
 // 30d. Fin d'une garde de l'onduleur retardée (arrêt récent d'une Tesla) : la raison reste celle de la garde
 $gm = array('tesla_off_since' => 1000000 - 5, 'inv_hold' => 'chauffe EDF du ballon : la batterie garde sa charge pour la soirée');

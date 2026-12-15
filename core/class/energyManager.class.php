@@ -2021,6 +2021,8 @@ class energyManager extends eqLogic {
 				$e['done_today'] = ((string) cache::byKey('energyManager::ecs_done::' . $eq->getId())->getValue('') === date('Ymd'));
 				// température minimale atteinte à un moment de la journée (voir ecsThermostatWatch) : une seule chauffe par jour
 				$e['hot_today'] = ((string) cache::byKey('energyManager::ecs_hot::' . $eq->getId())->getValue('') === date('Ymd'));
+				// une chauffe a eu lieu aujourd'hui (vue par ecsDayMaxWatch) : coupée avant le thermostat, elle reprend au soleil ou à l'HC
+				$e['ran_today'] = ((string) cache::byKey('energyManager::ecs_ran::' . $eq->getId())->getValue('') === date('Ymd'));
 				$e['force_edf'] = ((string) cache::byKey('energyManager::ecs_force::' . $eq->getId())->getValue('') === date('Ymd'));
 				$e['zero_threshold'] = $zero;
 				// besoin restant appris sur les chauffes complètes passées (null tant qu'il n'y en a pas 3 : le moteur garde le calcul physique)
@@ -2800,6 +2802,11 @@ class energyManager extends eqLogic {
 			$key = 'energyManager::ecs_tmax::' . $e['id'];
 			$prev = (string) cache::byKey($key)->getValue('');
 			$heating = !empty($e['is_on']) && (float) $e['power_real'] > (float) $e['zero_threshold'];
+			// une chauffe a eu lieu aujourd'hui : coupée avant le thermostat, elle pourra reprendre (voir energyManagerEngine::wants)
+			$ranKey = 'energyManager::ecs_ran::' . $e['id'];
+			if ($heating && (string) cache::byKey($ranKey)->getValue('') !== date('Ymd', $_now)) {
+				cache::set($ranKey, date('Ymd', $_now));
+			}
 			$next = energyManagerEngine::ecsDayMax($prev, $_now, isset($e['water_temp']) ? $e['water_temp'] : null, $heating);
 			if ($next === $prev) {
 				continue;

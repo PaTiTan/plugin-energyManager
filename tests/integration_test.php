@@ -495,5 +495,25 @@ check('V3 cycle (pilotage coupé) : maximum du jour suivi quand même', (int) da
 $src = file_get_contents(__DIR__ . '/../core/class/energyManager.class.php');
 check('V4 commande « Eau : maximum du jour » créée pour le ballon', strpos($src, "createCmd('water_max', 'Eau : maximum du jour', 'info', 'numeric', '°C')") !== false);
 
+/* ---------- 14. Ballon : une chauffe vue aujourd'hui est mémorisée (reprise si coupée avant le thermostat) ---------- */
+$m = setup();
+$x = fullInstall($m);
+$t = strtotime('today 11:00');
+$eqs = energyManager::buildEquips($t, 660, null);
+$b = null;
+foreach ($eqs as $e) { if ($e['type'] === 'ecs') { $b = $e; } }
+check('RT1 pas de chauffe vue : ran_today faux', $b !== null && $b['ran_today'] === false);
+$x['ecs_p']->value = 2100;
+cache::set('energyManager::last_order::' . $x['ecs']->getId(), json_encode(array('cmd' => 'on', 't' => $t)));
+$eqs = energyManager::buildEquips($t, 660, null);
+call('ecsDayMaxWatch', $eqs, $t);
+$x['ecs_p']->value = 0;
+$eqs = energyManager::buildEquips($t + 600, 670, null);
+foreach ($eqs as $e) { if ($e['type'] === 'ecs') { $b = $e; } }
+check('RT2 chauffe vue (2100 W), puis arrêtée : ran_today vrai', $b['ran_today'] === true);
+$eqs = energyManager::buildEquips($t + 86400, 660, null);
+call('ecsDayMaxWatch', $eqs, $t + 86400);
+check('RT3 lendemain sans chauffe : la marque reste celle de la veille (fausse le lendemain)', (string) cache::byKey('energyManager::ecs_ran::' . $x['ecs']->getId())->getValue('') === date('Ymd', $t));
+
 echo PHP_EOL . ($fail === 0 ? 'Tous les tests passent.' : $fail . ' test(s) en échec.') . PHP_EOL;
 exit($fail === 0 ? 0 : 1);
