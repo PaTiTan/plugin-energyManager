@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.19.5
+
+- **Ballon : une chauffe coupée par manque de soleil reprend jusqu'au thermostat.** Jusqu'ici, dès que l'eau avait atteint son minimum (50 °C), une chauffe coupée par un nuage ne reprenait plus de la journée, ni à l'éclaircie ni à l'heure creuse. Désormais elle reprend à la prochaine éclaircie, sinon sur EDF à l'heure creuse de l'après-midi, jusqu'au thermostat. Seule une coupure du thermostat termine la journée ; l'eau encore chaude de la veille ne déclenche toujours rien.
+- **Ballon : la chauffe au soleil reste permise après l'heure limite.** À 16 h, un ballon pas assez chaud n'était plus chauffé du tout, même en plein soleil (en été jusqu'à 21 h). L'heure limite envoie toujours l'alerte et empêche de lancer une chauffe EDF, mais le soleil peut encore chauffer le ballon. Alerte : « Il ne chauffera plus qu'au soleil aujourd'hui. »
+- **Réglages des équipements vérifiés** : consigne, dépassement, priorité (1 à 4), température minimale du ballon, seuil de consommation nulle et délai « thermostat atteint » illisibles ou négatifs prennent leur valeur par défaut, jamais 0 (un délai lu à 0 faisait conclure « thermostat atteint » dès le premier relevé à zéro).
+
 ## 0.19.4
 
 - **Ballon : une chauffe en cours pendant l'heure creuse de l'après-midi n'est plus jamais coupée avant le thermostat.** Deux cas restaient : l'**heure limite** (16 h par défaut) coupait une chauffe encore froide alors que l'heure creuse durait jusqu'à 16 h 20 ; une chauffe **commencée au soleil** qui atteignait son minimum restait délestable pendant l'heure creuse. Désormais, pendant l'heure creuse, toute chauffe en cours va jusqu'au thermostat (batterie gardée, onduleur à 0 W sauf prêt possible). L'alerte d'heure limite le dit (« la chauffe continue jusqu'au thermostat ou au retour en heures pleines »).
