@@ -14,6 +14,7 @@
 		.emw-#uid# .cl { cursor:pointer } .emw-#uid# .cl rect { fill:#0f1a24; stroke:#2a3f50; stroke-width:.8; rx:0 } .emw-#uid# .cl text { font-size:8.5px; fill:#8fb0c4 }
 		.emw-#uid# .cl .sm { display:none; fill:#e8f3fa; stroke:none } .emw-#uid# .cl.sel .sm { display:block } .emw-#uid# .cl.fill rect:not(.sm) { fill:rgba(62,207,99,.30) } .emw-#uid# .cl.eff rect:not(.sm) { fill:rgba(62,207,99,.80) }
 		.emw-#uid# .cl.sel text { fill:#fff; font-weight:700 } .emw-#uid# .cl.eff text, .emw-#uid# .cl.sel.eff text { fill:#0b1620 }
+		.emw-#uid# .chgsl { fill:transparent; stroke:none; cursor:ns-resize; touch-action:none }
 		.emw-#uid# .node text.chga { font-size:9px; fill:#f5a623; text-anchor:end } .emw-#uid# .node .bkv, .emw-#uid# .node text.arw { font-size:9px; text-anchor:start } .emw-#uid# .node text.arw { font-size:10px } .emw-#uid# .node .arw.chg { fill:#e5484d } .emw-#uid# .node .arw.dis { fill:#3ecf63 } .emw-#uid# .node .sun { fill:#f5a623; font-size:14px }
 		.emw-#uid# .house .rail { fill:#4ec9b0 } .emw-#uid# .house text.val { fill:#4ec9b0 }
 		.emw-#uid# .wire { fill:none; stroke:#243747; stroke-width:5; stroke-linejoin:round }
@@ -138,7 +139,7 @@
 				<rect class="trk" x="12" y="50" width="112" height="5" rx="2.5"/><rect class="bar" id="batbar-#uid#" x="12" y="50" width="0" height="5" rx="2.5"/>
 				<path class="tk rsv" id="batrsv-#uid#" d="M0 46 V59"/><path class="tk cib" id="batcib-#uid#" d="M0 46 V59"/><circle class="soirm" id="batsoir-#uid#" cx="0" cy="52.5" r="3.6"/>
 				<text class="gl rsv" id="batlr-#uid#" x="12" y="68"></text><text class="gl cib" id="batlc-#uid#" x="66" y="68"></text><text class="gl soir" id="batls-#uid#" x="114" y="68"></text>
-				<text class="chga" id="chga-#uid#" x="194" y="67"></text><g clip-path="url(#chgclip-#uid#)"><g class="cl" id="chg-high-#uid#"><rect x="164" y="5" width="30" height="17"/><rect class="sm" x="164" y="5" width="3" height="17"/><text x="181" y="16.5">fond</text></g><g class="cl" id="chg-medium-#uid#"><rect x="164" y="22" width="30" height="17"/><rect class="sm" x="164" y="22" width="3" height="17"/><text x="181" y="33.5">moy.</text></g><g class="cl" id="chg-low-#uid#"><rect x="164" y="39" width="30" height="17"/><rect class="sm" x="164" y="39" width="3" height="17"/><text x="181" y="50.5">faible</text></g></g><foreignObject id="batfo-#uid#" x="5" y="75" width="190" height="40" style="display:none"><div id="batpv-#uid#" xmlns="http://www.w3.org/1999/xhtml"></div></foreignObject></g>
+				<text class="chga" id="chga-#uid#" x="194" y="67"></text><g clip-path="url(#chgclip-#uid#)"><g class="cl" id="chg-high-#uid#"><rect x="164" y="5" width="30" height="17"/><rect class="sm" x="164" y="5" width="3" height="17"/><text x="181" y="16.5">fond</text></g><g class="cl" id="chg-medium-#uid#"><rect x="164" y="22" width="30" height="17"/><rect class="sm" x="164" y="22" width="3" height="17"/><text x="181" y="33.5">moy.</text></g><g class="cl" id="chg-low-#uid#"><rect x="164" y="39" width="30" height="17"/><rect class="sm" x="164" y="39" width="3" height="17"/><text x="181" y="50.5">faible</text></g></g><rect class="chgsl" id="chgsl-#uid#" x="164" y="5" width="30" height="51" rx="6"/><foreignObject id="batfo-#uid#" x="5" y="75" width="190" height="40" style="display:none"><div id="batpv-#uid#" xmlns="http://www.w3.org/1999/xhtml"></div></foreignObject></g>
 			<g class="node lim" transform="translate(400,175)"><rect class="bg" width="150" height="72"/><text class="ll" x="10" y="13">solaire</text><text class="lm" id="limm-#uid#" x="140" y="13"></text><rect class="lt" x="10" y="16" width="130" height="10" rx="5"/><rect class="lf lf0" id="limb-#uid#" x="10" y="16" width="0" height="10" rx="5"/><text class="lv" id="lim-#uid#" x="75" y="24">--</text><text class="ll" x="10" y="35">charge</text><text class="lm" id="limm2-#uid#" x="140" y="35"></text><rect class="lt" x="10" y="38" width="130" height="10" rx="5"/><rect class="lf lf1" id="limb2-#uid#" x="10" y="38" width="0" height="10" rx="5"/><text class="lv" id="lim2-#uid#" x="75" y="46">--</text><text class="ll" x="10" y="57">décharge</text><text class="lm" id="limm3-#uid#" x="140" y="57"></text><rect class="lt" x="10" y="60" width="130" height="10" rx="5"/><rect class="lf lf2" id="limb3-#uid#" x="10" y="60" width="0" height="10" rx="5"/><text class="lv" id="lim3-#uid#" x="75" y="68">--</text></g>
 		</svg>
 		<!-- journée et messages : par-dessus le schéma, un seul à la fois -->
@@ -573,8 +574,9 @@
 				if (html !== lastHtml) { document.getElementById('cons-' + uid).innerHTML = html; lastHtml = html }
 				fit()
 			}
+			var chDrag = null // glissement du curseur de charge en cours : { saved: choix d'avant }
 			function bind(cmdId, key) {
-				hook(cmdId, function (o) { V[key] = val(o); schedule() })
+				hook(cmdId, function (o) { if (key === 'chl' && chDrag) { return } V[key] = val(o); schedule() }) // choix du curseur : ignoré pendant un glissement
 			}
 			bind('#pv_id#', 'pv'); bind('#grid_id#', 'grid'); bind('#batt_id#', 'batt'); bind('#soc_id#', 'soc')
 			bind('#house_id#', 'house'); bind('#injection_id#', 'inj'); bind('#hoy_limit_id#', 'hoy'); bind('#inv_limit_id#', 'inv'); bind('#charge_limit_id#', 'chg')
@@ -619,7 +621,28 @@
 				el('vacp').style.display = 'none'
 			}
 			el('vacoff').onclick = function () { jeedom.cmd.execute({ id: '#vacation_set_id#', value: { message: 'off' } }); el('vacp').style.display = 'none' }
-			act('chg-low', '#charge_low_id#'); act('chg-medium', '#charge_medium_id#'); act('chg-high', '#charge_high_id#')
+			// curseur de charge : un clic sur une zone ou un glissement (le repère suit le doigt, l'ordre ne part qu'au relâchement)
+			var chCmd = { high: '#charge_high_id#', medium: '#charge_medium_id#', low: '#charge_low_id#' }
+			var chAt = function (e) {
+				var r = el('chgsl').getBoundingClientRect(), i = Math.floor((num(e.clientY) - num(r.top)) / (num(r.height) || 1) * 3)
+				return ['high', 'medium', 'low'][Math.max(0, Math.min(2, i))]
+			}
+			var chgsl = el('chgsl')
+			chgsl.onpointerdown = function (e) {
+				if (e.button) { return } // clic droit ou autre bouton : sans effet
+				if (this.setPointerCapture && e.pointerId !== undefined) { try { this.setPointerCapture(e.pointerId) } catch (x) {} }
+				chDrag = { saved: V.chl }
+				V.chl = chAt(e); render()
+				if (e.preventDefault) { e.preventDefault() }
+			}
+			chgsl.onpointermove = function (e) { if (chDrag) { var l = chAt(e); if (l !== V.chl) { V.chl = l; render() } } }
+			chgsl.onpointerup = function (e) {
+				if (!chDrag) { return }
+				var l = chAt(e)
+				chDrag = null; V.chl = l; render()
+				jeedom.cmd.execute({ id: chCmd[l] })
+			}
+			chgsl.onpointercancel = function () { if (chDrag) { V.chl = chDrag.saved; chDrag = null; render() } }
 			el('rauto').onclick = function () { jeedom.cmd.execute({ id: (String(V.rauto) !== '0') ? '#reserve_auto_off_id#' : '#reserve_auto_on_id#' }) }
 			el('thr').oninput = function () { V.thr = this.value; el('thrv').textContent = Math.round(num(this.value)) + ' %' }
 			el('rsv').oninput = function () { V.rsv = this.value; el('rsvv').textContent = Math.round(num(this.value)) + ' %' }

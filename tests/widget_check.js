@@ -38,9 +38,11 @@ function run (code, vals, consumers, pre) {
 		return /_id$/.test(k) ? '0' : ''
 	})
 	const document = { getElementById: el, activeElement: null }
-	const jeedom = { cmd: { update: {}, addUpdateFunction () {}, execute (o) { calls.push(o) } } }
+	const updates = {}
+	const jeedom = { cmd: { update: updates, addUpdateFunction (id, fn) { updates[id] = fn }, execute (o) { calls.push(o) } } }
 	new Function('document', 'jeedom', 'setTimeout', src)(document, jeedom, (fn) => fn())
 	Object.defineProperty(els, '__calls', { value: calls, enumerable: false })
+	Object.defineProperty(els, '__update', { value: jeedom.cmd.update, enumerable: false })
 	return els
 }
 
@@ -272,7 +274,40 @@ for (const version of ['dashboard', 'mobile']) {
 		const hh = fs.readFileSync(path.join(__dirname, '..', 'core', 'template', version, 'energyManager.html'), 'utf8')
 		const pos = (id) => Number((hh.match(new RegExp('id="chg-' + id + '-#uid#"><rect x="164" y="([\\d.]+)"')) || [0, -1])[1])
 		check(version + ' D5b curseur vertical : fond en haut, moy. au milieu, faible en bas, d un seul tenant', pos('high') < pos('medium') && pos('medium') < pos('low') && pos('medium') - pos('high') === 17 && pos('low') - pos('medium') === 17)
-		check(version + ' D5c curseur vertical : les trois zones restent cliquables (mêmes identifiants et mêmes commandes)', ['low', 'medium', 'high'].every((k) => hh.indexOf("act('chg-" + k + "', '#charge_" + k + "_id#')") !== -1))
+		check(version + ' D5c curseur vertical : une zone de saisie couvre les trois crans, sans ancien clic par cran', /<rect class="chgsl" id="chgsl-#uid#" x="164" y="5" width="30" height="51"/.test(hh) && /\.chgsl \{[^}]*touch-action:none/.test(hh)
+			&& ['low', 'medium', 'high'].every((k) => hh.indexOf("act('chg-" + k + "'") === -1))
+	}
+	// ---- curseur de charge : un clic sur une zone ou un glissement ; l'ordre ne part qu'au relâchement
+	{
+		const mk = (over) => run(code, Object.assign({}, base, { charge_high_id: '11', charge_medium_id: '12', charge_low_id: '13', charge_level_id: '21', charge_level_val: 'high', charge_level_eff_val: 'high' }, over || {}), [],
+			{ 'chgsl-u1': { getBoundingClientRect: () => ({ top: 100, height: 60 }), setPointerCapture () {}, style: {} } })
+		const sel = (c) => ['high', 'medium', 'low'].filter((k) => / sel/.test(cls(c['chg-' + k + '-u1'])))
+		let c = mk(), hit = c['chgsl-u1']
+		hit.onpointerdown({ clientY: 150, pointerId: 1 }); hit.onpointerup({ clientY: 150 })
+		check(version + ' C1 clic sur la zone du bas : un ordre « faible » (commande 13)', c.__calls.length === 1 && c.__calls[0].id === '13' && sel(c).join() === 'low')
+		c = mk(); hit = c['chgsl-u1']
+		hit.onpointerdown({ clientY: 110, pointerId: 1 }); hit.onpointermove({ clientY: 130 })
+		check(version + ' C2 glissement : le repère suit le doigt, rien n\'est encore envoyé', sel(c).join() === 'medium' && c.__calls.length === 0)
+		hit.onpointermove({ clientY: 155 }); hit.onpointerup({ clientY: 155 })
+		check(version + ' C3 relâché en bas : un seul ordre « faible », même après plusieurs crans traversés', c.__calls.length === 1 && c.__calls[0].id === '13' && sel(c).join() === 'low')
+		c = mk(); hit = c['chgsl-u1']
+		hit.onpointerdown({ clientY: 150, pointerId: 1 }); hit.onpointercancel()
+		check(version + ' C4 glissement annulé : le choix d\'avant revient, aucun ordre', sel(c).join() === 'high' && c.__calls.length === 0)
+		c = mk(); hit = c['chgsl-u1']
+		hit.onpointerdown({ clientY: -40, pointerId: 1 }); hit.onpointermove({ clientY: 999 }); const lowSel = sel(c).join(); hit.onpointerup({ clientY: 999 })
+		check(version + ' C5 doigt hors du curseur : borné au cran du haut ou du bas', lowSel === 'low' && c.__calls.length === 1 && c.__calls[0].id === '13')
+		c = mk(); hit = c['chgsl-u1']
+		hit.onpointerdown({ clientY: 150, pointerId: 1 }); c.__update['21']({ value: 'high' })
+		check(version + ' C6 valeur du plugin reçue pendant le glissement : ignorée, le curseur ne saute pas', sel(c).join() === 'low')
+		hit.onpointerup({ clientY: 150 })
+		c.__update['21']({ value: 'low' })
+		check(version + ' C7 après le relâchement, les valeurs du plugin sont de nouveau suivies', sel(c).join() === 'low' && c.__calls.length === 1)
+		c = mk(); hit = c['chgsl-u1']
+		hit.onpointerdown({ button: 2, clientY: 150, pointerId: 1 }); hit.onpointerup({ clientY: 150 })
+		check(version + ' C8 clic droit : sans effet', c.__calls.length === 0 && sel(c).join() === 'high')
+		c = mk(); hit = c['chgsl-u1']
+		hit.onpointerup({ clientY: 150 })
+		check(version + ' C9 relâchement sans appui préalable : sans effet', c.__calls.length === 0)
 	}
 	// W23 mode vacances : bouton surligné et période affichée ; rien de tel sans période
 	w = run(code, Object.assign({}, base, { plan_val: planOk, vacation_val: JSON.stringify({ set: 1, active: 1, label: 'du 20/12 07:00 au 01/01', from: '2026-12-20T07:00', to: '2027-01-01T15:00' }) }), [])
