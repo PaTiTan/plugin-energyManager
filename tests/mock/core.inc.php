@@ -9,6 +9,14 @@ function __($_s, $_f = '') {
 	return $_s;
 }
 
+/** Gabarit du widget réduit à la liste des consommateurs : les tests lisent le JSON passé au widget. */
+function getTemplate($_folder, $_version, $_file, $_plugin = '') {
+	return '#consumers#';
+}
+function template_replace($_replace, $_template) {
+	return str_replace(array_keys($_replace), array_values($_replace), $_template);
+}
+
 class FakeCacheItem {
 	private $v;
 	public function __construct($v) {
@@ -378,5 +386,14 @@ class eqLogic {
 		$this->cmds[$_logicalId]->event($_value);
 	}
 	public function refreshWidget() {
+	}
+	public function preToHtml($_version = 'dashboard') {
+		return array('#id#' => $this->id, '#uid#' => 'u1');
+	}
+	public function postToHtml($_version, $_html) {
+		return $_html;
+	}
+	public function toHtml($_version = 'dashboard') {
+		return '';
 	}
 }

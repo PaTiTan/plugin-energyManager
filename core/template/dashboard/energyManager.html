@@ -226,6 +226,11 @@
 				}
 				return h
 			}
+			// case ballon : température de l'eau lue par sa sonde (« eau ? » si inconnue, pas un faux 0,0 °C) et minimum du jour
+			function ecsLine(c) {
+				var e = c.ecs
+				return '<div class="clm">eau ' + (deg(e.water) !== '' ? deg(e.water) : '?') + (e.min !== null && e.min !== undefined && e.min !== '' ? ' · mini ' + Math.round(num(e.min)) + ' °C' : '') + '</div>'
+			}
 			function previewBox(c, real) {
 				var t = String(c.preview || '')
 				if ((real && c.piloted) || t === '') { return '' }
@@ -488,7 +493,7 @@
 					var on = isClim ? (String(c.clim.mode || '') !== '' && c.clim.mode !== 'Arrêt') : (c.status === 'ON')
 					html += '<div class="tile ' + (on ? 'on' : '') + (c.piloted ? '' : ' unpiloted') + '">'
 						+ '<span class="led ' + (c.piloted ? 'g' : 'r') + '" data-i="' + i + '" title="Piloté par energyManager : cliquer pour changer"></span>'
-						+ esc(c.name) + (isClim ? climBox(c, i) : '<b>' + Math.round(c.power) + ' W</b>' + esc(c.status)) + previewBox(c, real) + '</div>'
+						+ esc(c.name) + (isClim ? climBox(c, i) : '<b>' + Math.round(c.power) + ' W</b>' + esc(c.status) + (c.ecs ? ecsLine(c) : '')) + previewBox(c, real) + '</div>'
 				})
 				if (html !== lastHtml) { document.getElementById('cons-' + uid).innerHTML = html; lastHtml = html }
 				fit()
@@ -508,6 +513,9 @@
 				hook(c.piloted_id, function (o) { consumers[i].piloted = (String(val(o)) !== '0') ? 1 : 0; schedule() })
 				hook(c.status_id, function (o) { consumers[i].status = val(o); schedule() })
 				hook(c.preview_id, function (o) { consumers[i].preview = String(val(o)); schedule() })
+				if (c.ecs) {
+					hook(c.ecs.water_id, function (o) { consumers[i].ecs.water = val(o); schedule() })
+				}
 				if (c.clim) {
 					hook(c.clim.mode_id, function (o) { consumers[i].clim.mode = String(val(o)); schedule() })
 					hook(c.clim.setpoint_id, function (o) { consumers[i].clim.setpoint = val(o); schedule() })

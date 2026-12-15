@@ -44,7 +44,7 @@ Le widget du gestionnaire reprend le principe du powerFlow : solaire, réseau, M
 - **Curseur de seuil (priorité Batterie)** : avec la priorité Batterie, la batterie se charge à pleine puissance jusqu'à ce SOC, puis la Tesla passe d'abord. Le seuil est aussi envoyé à teslasmartcharge (`set_seuil_batterie_maison`).
 - **Réserve de nuit** : une jauge règle le SOC à laisser au soir. Le bouton **Auto** la fait calculer par le plugin d'après la consommation de nuit mesurée (percentile 75 des 14 dernières nuits, 6 kWh tant que 3 nuits n'ont pas été mesurées) ; le bouton bascule entre automatique et manuel, et la jauge n'est utilisable qu'en manuel. Le texte sous les boutons indique l'origine de la valeur.
 
-Un **interrupteur rouge/vert** en haut active ou coupe tout le pilotage, et chaque consommateur a son propre voyant (vert = piloté par le plugin, rouge = ignoré).
+Un **interrupteur rouge/vert** en haut active ou coupe tout le pilotage, et chaque consommateur a son propre voyant (vert = piloté par le plugin, rouge = ignoré). La case du ballon affiche la température de l'eau lue par sa sonde et le minimum du jour (« eau 44,2 °C · mini 50 °C » ; « eau ? » si la sonde ne répond pas), mise à jour en direct.
 
 ## Curseur de charge de la batterie
 

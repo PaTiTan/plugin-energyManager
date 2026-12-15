@@ -3683,6 +3683,18 @@ class energyManager extends eqLogic {
 				// commande INFO seulement (execCmd() sur une action l'exécuterait)
 				'preview_id' => is_object($pv) ? $pv->getId() : 0, 'preview' => (is_object($pv) && $pv->getType() === 'info') ? (string) $pv->execCmd() : '',
 			);
+			if ($eq->getConfiguration('eqType') === 'ecs') {
+				// sonde de l'eau (commande info d'un autre plugin) : valeur et id pour la mise à jour en direct
+				$wc = self::resolveCmd($eq->getConfiguration('cmd_water_temp'));
+				$wc = (is_object($wc) && $wc->getType() === 'info') ? $wc : null;
+				try {
+					$wv = ($wc !== null) ? $info($wc) : null;
+				} catch (Throwable $e) {
+					$wv = null; // sonde en panne : « eau ? », le widget s'affiche quand même
+				}
+				$entry['ecs'] = array('water' => is_numeric($wv) ? round((float) $wv, 1) : null, 'water_id' => $cid($wc),
+					'min' => is_numeric($eq->getConfiguration('min_temp', 50)) ? (float) $eq->getConfiguration('min_temp', 50) : 50);
+			}
 			if ($eq->getConfiguration('eqType') === 'clim') {
 				$global = self::climIsGlobal($eq);
 				$mo = $eq->getCmd(null, 'mode_info');

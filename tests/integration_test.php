@@ -430,5 +430,28 @@ $m['batt']->event(0);
 $r = energyManager::runCycle(false);
 check('O7 simulation : « [SIMULATION] Ordre non envoyé : … »', count($r['actions']) > 0 && count(infos('[SIMULATION] Ordre non envoyé : ')) >= 1 && count(infos('] Ordre : ')) === 0);
 
+/* ---------- 12. Widget : température de l'eau du ballon ---------- */
+$m = setup();
+$x = fullInstall($m);
+$x['ecs']->setConfiguration('min_temp', 50);
+$cons = json_decode($m['main']->toHtml('dashboard'), true);
+$b = null;
+foreach ((array) $cons as $c) {
+	if ($c['type'] === 'ecs') {
+		$b = $c;
+	}
+}
+$probe = cmd::$map[cmd::human('Ballon eau')];
+check('W1 widget : eau du ballon transmise (valeur, id de la sonde, minimum)', is_array($b) && isset($b['ecs']) && $b['ecs']['water'] == 42 && $b['ecs']['water_id'] == $probe->getId() && $b['ecs']['min'] == 50);
+$probe->throws = true;
+$cons = json_decode($m['main']->toHtml('dashboard'), true);
+$b = null;
+foreach ((array) $cons as $c) {
+	if ($c['type'] === 'ecs') {
+		$b = $c;
+	}
+}
+check('W1 widget : sonde en panne, le widget s\'affiche (eau inconnue)', is_array($b) && $b['ecs']['water'] === null);
+
 echo PHP_EOL . ($fail === 0 ? 'Tous les tests passent.' : $fail . ' test(s) en échec.') . PHP_EOL;
 exit($fail === 0 ? 0 : 1);

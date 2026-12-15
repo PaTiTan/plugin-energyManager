@@ -242,6 +242,17 @@ for (const v of ['dashboard', 'mobile']) {
 	const html3 = run(scriptOf(v), { season_val: 'heat' }, [climC])['cons-u1'].innerHTML
 	check(v + ' : pièce inconnue affichée « ? »', html3.includes('Arrêt 18,0 °C · pièce ?') && !html3.includes('pièce 0,0'))
 }
+// case ballon : température de l'eau (et minimum du jour), mise à jour en direct par la sonde
+const ecsT = { eq: 9, name: 'Ballon', type: 'ecs', piloted: 1, power: 0, status: 'OFF', preview: '', ecs: { water: 44.2, water_id: 77, min: 50 } }
+for (const v of ['dashboard', 'mobile']) {
+	const h = run(scriptOf(v), {}, [ecsT])['cons-u1'].innerHTML
+	check(v + ' : ballon, eau et minimum affichés', h.includes('eau 44,2 °C · mini 50 °C'))
+	const h2 = run(scriptOf(v), {}, [Object.assign({}, ecsT, { ecs: { water: null, water_id: 0, min: 50 } })])['cons-u1'].innerHTML
+	check(v + ' : ballon, sonde inconnue : « eau ? », pas de faux 0,0 °C', h2.includes('eau ? · mini 50 °C') && !h2.includes('0,0 °C'))
+	const h3 = run(scriptOf(v), {}, [tile({})])['cons-u1'].innerHTML
+	check(v + ' : radiateur : pas de ligne « eau »', !h3.includes('eau '))
+	check(v + ' : sonde du ballon suivie en direct', /c\.ecs\.water_id/.test(scriptOf(v)))
+}
 check('aperçu : MONTERAIT et BAISSERAIT colorés', /'MONTERAIT'\s*:\s*'on'/.test(scriptOf('dashboard')) && /'BAISSERAIT'\s*:\s*'off'/.test(scriptOf('dashboard')))
 
 console.log(fail === 0 ? '\nwidget OK' : '\n' + fail + ' test(s) en échec.')
