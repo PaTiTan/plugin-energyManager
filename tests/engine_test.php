@@ -437,6 +437,36 @@ $r = energyManagerEngine::decide(base(array('minute' => 9 * 60, 'pv' => 4000, 'g
 	'equips' => array(ecs(array('min_temp' => 53, 'water_temp' => 45))))));
 check('jour suivant (rien atteint) : le ballon chauffe', find_action($r, 'equip', array('id' => 50, 'cmd' => 'on')) !== null);
 
+// 30c. Chauffe EDF de l'après-midi lancée, température minimale atteinte pendant la chauffe : elle reste une chauffe EDF
+//      jusqu'au thermostat (ni garde de l'onduleur levée, ni coupure faute de soleil ou de batterie). Cas réel : SOC 45 %,
+//      réserve 80 %, mode instantané, eau à 50 °C pour un minimum de 50 °C.
+$hc = array('minute' => 14 * 60 + 36, 'pv' => 490, 'soc' => 45, 'house' => 600, 'hc_afternoon' => true, 'hc_afternoon_end' => 16 * 60, 'instant' => 1,
+	'cfg' => array('night_reserve' => 80));
+$hcMem = array('tesla_off_since' => 1000000 - 86400, 'ecs_edf' => array('50' => 1000000 - 960), 'inv_hold' => 'chauffe EDF du ballon : la batterie garde sa charge pour la soirée');
+$hotEcs = ecs(array('hot_today' => true, 'min_temp' => 50, 'water_temp' => 50.1, 'is_on' => true, 'power_real' => 2300));
+$r = energyManagerEngine::decide(base(array_merge($hc, array('grid' => 2900, 'batt' => 0, 'inv_limit' => 0, 'mem' => $hcMem, 'equips' => array($hotEcs)))));
+check('EDF 1 minimum atteint pendant la chauffe EDF : la garde de l\'onduleur reste (pas de remise au maximum)', find_action($r, 'inv_limit') === null);
+check('EDF 2 minimum atteint pendant la chauffe EDF : le ballon n\'est pas coupé', find_action($r, 'equip', array('id' => 50, 'cmd' => 'off')) === null);
+check('EDF 3 minimum atteint pendant la chauffe EDF : toujours mémorisée comme chauffe EDF', isset($r['mem']['ecs_edf']['50']));
+check('EDF 4 avis : chauffe EDF jusqu\'au thermostat', strpos($r['info']['equips'][50]['text'], 'EDF') !== false && strpos($r['info']['equips'][50]['text'], 'thermostat') !== false);
+// soutirage prolongé : pas de délestage de la chauffe EDF (cycles suivants, mémoire du moteur reprise)
+$m2 = $r['mem'];
+$cut = false;
+for ($k = 1; $k <= 12; $k++) {
+	$r = energyManagerEngine::decide(base(array_merge($hc, array('now' => 1000000 + 10 * $k, 'grid' => 2900, 'batt' => 0, 'inv_limit' => 0, 'mem' => $m2, 'equips' => array($hotEcs)))));
+	$m2 = $r['mem'];
+	$cut = $cut || find_action($r, 'equip', array('id' => 50, 'cmd' => 'off')) !== null || find_action($r, 'inv_limit') !== null;
+}
+check('EDF 5 deux minutes de soutirage : ni délestage du ballon, ni onduleur relâché', !$cut);
+// complément EDF validé par l'utilisateur (force_edf) : même règle
+$r = energyManagerEngine::decide(base(array_merge($hc, array('hc_afternoon' => false, 'grid' => 2900, 'batt' => 0, 'inv_limit' => 0, 'mem' => array('tesla_off_since' => 1000000 - 86400),
+	'equips' => array(array_merge($hotEcs, array('force_edf' => true)))))));
+check('EDF 6 complément EDF validé, minimum atteint : ni coupure ni onduleur relâché', find_action($r, 'equip', array('id' => 50, 'cmd' => 'off')) === null && find_action($r, 'inv_limit') === null);
+// chauffe solaire qui atteint le minimum : inchangé (elle peut être délestée si le soleil s'en va)
+$r = energyManagerEngine::decide(base(array('minute' => 12 * 60, 'pv' => 4000, 'grid' => 0, 'batt' => 3000,
+	'equips' => array(ecs(array('hot_today' => true, 'min_temp' => 53, 'water_temp' => 53.5, 'is_on' => true, 'power_real' => 2300))))));
+check('EDF 7 chauffe solaire au minimum : avis « on le laisse finir », source solaire', strpos($r['info']['equips'][50]['text'], 'EDF') === false);
+
 // 31. Tesla branchée : passage automatique en Solaire, une seule fois par branchement
 $teslaStandby = array('id' => 95, 'type' => 'tesla', 'name' => 'Tesla', 'mode' => 'auto', 'active' => false, 'power_real' => 0, 'power_theo' => 7200,
 	'priority' => 1, 'tesla_mode' => 'Stand-By', 'plugged' => true, 'plug_handled' => false);

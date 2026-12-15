@@ -942,6 +942,13 @@ class energyManagerEngine {
 			}
 			if (!empty($e['hot_today'])) {
 				if (!empty($e['is_on'])) {
+					// chauffe EDF en cours (HC d'après-midi lancée, ou complément validé) : elle reste une chauffe EDF jusqu'au thermostat.
+					// Repassée « solaire », elle levait la garde de l'onduleur (la batterie chauffait le ballon) puis était coupée
+					// faute de soleil ou de batterie, avant le thermostat.
+					$edfRun = !empty($e['force_edf']) || (!empty($s['hc_afternoon']) && isset($s['_ecs_edf'][(string) $e['id']]));
+					if ($edfRun) {
+						return array('want' => true, 'source' => 'edf', 'why' => 'chauffe EDF : ' . $minT . ' °C atteints, on la laisse finir jusqu\'au thermostat');
+					}
 					return array('want' => true, 'source' => 'solar', 'why' => 'ballon : température atteinte, on le laisse finir jusqu\'à son thermostat');
 				}
 				return $no('ballon : ' . $minT . ' °C atteints aujourd\'hui, une seule chauffe par jour');
