@@ -221,6 +221,27 @@ function em_val_row($key, $label, $default, $help = '', $unit = '') {
 		<?php em_val_row('quiet_to', '{{... jusqu\'à}}', '7', '', 'h'); ?>
 		<?php em_val_row('ecs_skip_min', '{{Question « sauter la chauffe EDF du ballon » : eau au moins à}}', '45', '{{Avant l\'heure creuse de l\'après-midi, si l\'eau est entre cette température et le minimum du ballon et que demain le soleil suffira à le chauffer, le plugin demande s\'il peut sauter la chauffe EDF. Sans réponse, il chauffe comme d\'habitude.}}', '°C'); ?>
 		<?php em_val_row('learn_count', '{{Réponses identiques avant de proposer une règle}}', '3', '{{Après ce nombre de OUI (ou de NON) de suite à la même question, le plugin propose d\'en faire une règle : la proposition s\'applique alors sans demander (ou n\'est plus posée).}}', ''); ?>
+		<?php em_val_row('tesla_tip_kwh', '{{Conseil « bon jour pour charger la Tesla »}}', '8', '{{Après le bilan du soir, si un équipement Tesla existe et que le plan prévoit demain au moins cette énergie solaire perdue, le plugin conseille de charger la voiture et dit à quelles heures.}}', 'kWh'); ?>
+		<div class="form-group">
+			<label class="col-md-4 control-label">{{Règles apprises}}
+				<sup><i class="fas fa-question-circle tooltips" title="{{Une règle naît quand tu acceptes de la créer après plusieurs réponses identiques. « Oublier » la retire : le plugin repose la question la prochaine fois (pris en compte au cycle suivant).}}"></i></sup>
+			</label>
+			<div class="col-md-8" id="emRules">
+				<?php
+				$emRules = class_exists('energyManager') ? energyManagerDialog::rulesList(energyManagerDialog::load(cache::byKey('energyManager::dialog')->getValue(''))) : array();
+				if (count($emRules) === 0) {
+					echo '<p class="form-control-static" style="opacity:0.7">{{Aucune règle apprise pour l\'instant.}}</p>';
+				}
+				foreach ($emRules as $emR) {
+					echo '<div class="emRule" style="display:flex;gap:8px;align-items:center;margin-bottom:6px">'
+						. '<span><b>' . htmlspecialchars(ucfirst($emR['label']), ENT_QUOTES, 'UTF-8') . '</b> : '
+						. ($emR['rule'] === 'apply' ? '{{je le fais sans demander}}' : '{{je ne le propose plus}}')
+						. ($emR['since'] > 0 ? ' ({{depuis le}} ' . date('d/m/Y', $emR['since']) . ')' : '') . '</span>'
+						. '<a class="btn btn-default btn-xs emForget" data-sit="' . htmlspecialchars($emR['sit'], ENT_QUOTES, 'UTF-8') . '"><i class="fas fa-eraser"></i> {{Oublier}}</a></div>';
+				}
+				?>
+			</div>
+		</div>
 
 		<legend><i class="fab fa-discord"></i> {{Alertes Discord}}</legend>
 		<?php em_cmd_row('discord_webhook', '{{Alertes Discord : commande de message ou webhook}}', 'action', '{{Une commande de message Jeedom (plugin Discord, bouton liste) ou une URL https://discord.com/api/webhooks/... Les alertes y sont envoyées avec leur heure.}}'); ?>
@@ -320,4 +341,14 @@ function em_val_row($key, $label, $default, $help = '', $unit = '') {
 		}, 200);
 	});
 })();
+
+// règles apprises : « Oublier » (appliqué par le démon au cycle suivant)
+$('#emRules').off('click', '.emForget').on('click', '.emForget', function () {
+	var $row = $(this).closest('.emRule');
+	$.ajax({ type: 'POST', url: 'plugins/energyManager/core/ajax/energyManager.ajax.php', data: { action: 'forget_rule', sit: $(this).attr('data-sit') }, dataType: 'json',
+		success: function (d) {
+			if (d.state !== 'ok') { $row.append('<span style="color:#d9534f">' + String(d.result || '{{Erreur}}') + '</span>'); return; }
+			$row.html('<span style="opacity:0.7">{{Règle oubliée : je reposerai la question.}}</span>');
+		} });
+});
 </script>

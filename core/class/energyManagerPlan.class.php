@@ -36,7 +36,9 @@ class energyManagerPlan {
 	public static function build(array $in) {
 		$p = array_merge(array('minute' => 0, 'soc' => 50, 'cap_kwh' => 16, 'target' => 100, 'soc_min' => 10, 'reserve' => 50, 'eff' => 0.85,
 			'charge_max' => 3680, 'hc' => array(), 'hc_afternoon' => null, 'today' => array(), 'tomorrow' => array(), 'ecs' => array(),
-			'grey' => false, 'grey_morning' => 360, 'grey_margin' => 5, 'evening' => 1140), $in);
+			'grey' => false, 'grey_morning' => 360, 'grey_margin' => 5, 'evening' => 1140, 'hold_hours' => array()), $in);
+		// heures où la batterie est gardée (garde des heures creuses de la nuit, v0.19) : index jour × 24 + heure
+		$holdSet = array_flip(array_map('intval', is_array($p['hold_hours']) ? $p['hold_hours'] : array()));
 		$p['ec'] = sqrt(max(0.5, min(1.0, (float) $p['eff'])));
 		$p['cap_kwh'] = max(1.0, (float) $p['cap_kwh']);
 		$minute = max(0, min(1439, (int) $p['minute']));
@@ -79,7 +81,7 @@ class energyManagerPlan {
 					$st['hold'] = false;
 				}
 				$before = $st['soc'];
-				self::step($p, $st, $needs, $day, $h, $frac, $st['hold']);
+				self::step($p, $st, $needs, $day, $h, $frac, $st['hold'] || isset($holdSet[$d * 24 + $h]));
 				$day['soc'][$h + 1] = round($st['soc'], 1);
 				if ($day['full_at'] === null && $before < (float) $p['target'] - 0.01 && $st['soc'] >= (float) $p['target'] - 0.01) {
 					$day['full_at'] = $h + 1;

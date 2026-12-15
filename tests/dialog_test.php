@@ -275,13 +275,13 @@ check('N2b deux créneaux bout à bout autour de minuit : d\'un seul tenant', $w
 check('N3 seulement l\'après-midi, ou aucun créneau : rien', $D::nightHcWindow(array(array(840, 960, 'HC')), $hm(20)) === null && $D::nightHcWindow(array(), $hm(20)) === null);
 $w = $D::nightHcWindow(array(array(1320, 360, 'HC')), $hm(23, 10));
 check('N4 déjà dans la fenêtre : début = maintenant', $w !== null && $w['from'] === $hm(23, 10) && $w['to'] === $hm(6, 0, 1));
-$nq = array('lost_tomorrow' => 0.2, 'edf_hp_tomorrow' => 3.0, 'soc_from' => 70, 'soc_to' => 45, 'cap_kwh' => 16, 'grey' => false, 'from' => $hm(1, 0, 1), 'to' => $hm(7, 0, 1));
+$nq = array('lost_tomorrow' => 0.2, 'hp' => 6.6, 'hp_hold' => 3.4, 'held' => 3.2, 'grey' => false, 'from' => $hm(1, 0, 1), 'to' => $hm(7, 0, 1));
 $q = $D::nightHoldQuestion($nq);
-check('N5 question : batterie vidée la nuit, achats HP demain, pas de soleil perdu', $q !== null && abs($q['gain'] - 3.0) < 0.01
-	&& strpos($q['text'], '4 kWh') !== false && strpos($q['text'], 'de 01:00 à 07:00') !== false && strpos($q['text'], 'Je garde la batterie') !== false);
-check('N6 pas de question : soleil perdu demain, batterie stable, rien en HP, période grise', $D::nightHoldQuestion(array_merge($nq, array('lost_tomorrow' => 2.0))) === null
-	&& $D::nightHoldQuestion(array_merge($nq, array('soc_to' => 68))) === null && $D::nightHoldQuestion(array_merge($nq, array('edf_hp_tomorrow' => 0.2))) === null
-	&& $D::nightHoldQuestion(array_merge($nq, array('grey' => true))) === null && $D::nightHoldQuestion(array_merge($nq, array('soc_from' => null))) === null);
+check('N5 question : la garde fait baisser les achats en heures pleines', $q !== null && abs($q['gain'] - 3.2) < 0.01
+	&& strpos($q['text'], '3,2 kWh gardés') !== false && strpos($q['text'], 'de 01:00 à 07:00') !== false && strpos($q['text'], 'Je garde la batterie cette nuit ?') !== false);
+check('N6 pas de question : soleil perdu demain, gain trop faible (période grise demain), période grise aujourd\'hui, plan absent',
+	$D::nightHoldQuestion(array_merge($nq, array('lost_tomorrow' => 2.0))) === null && $D::nightHoldQuestion(array_merge($nq, array('hp_hold' => 6.4))) === null
+	&& $D::nightHoldQuestion(array_merge($nq, array('grey' => true))) === null && $D::nightHoldQuestion(array_merge($nq, array('hp' => null))) === null);
 $plan = array('days' => array(array('soc' => array_merge(array_fill(0, 20, null), array(80, 78, 76, 74, 72))), array('soc' => array_fill(0, 25, 50.0))));
 $plan['days'][1]['soc'][1] = 70.0;
 check('N7 SOC du plan à une heure donnée (aujourd\'hui, demain)', $D::planSocAt($plan, $d0, $hm(21)) === 78.0 && $D::planSocAt($plan, $d0, $hm(1, 0, 1)) === 70.0
@@ -339,6 +339,19 @@ check('R3 oublier : règle retirée, compteurs à zéro, question de règle en a
 	&& $st['learn']['night_hold']['yes'] === 0 && $D::unread($D::markRead($st, $hm(14)), $hm(14, 1)) === 0);
 $kd = $D::add($D::emptyStore(), $hm(18), 'conseil', 'tesla', 'x');
 check('R4 type de message « conseil »', $kd['msgs'][0]['k'] === 'conseil');
+
+$st = $D::emptyStore();
+$st = $D::add($st, $hm(10), 'question', 'absence', 'Absent ?', 0, array('until' => $hm(22), 'def' => 'd', 'sit' => 'absence'));
+$st['absence'] = array('q' => $st['seq']);
+check('AQ1 question d\'absence en attente : pas de nouvelle question', $D::absenceCheck($st, $habit, $hm(0, 0, 3)) === null);
+$yes = $D::absenceFromAnswers($D::answer($st, $st['seq'], 'OUI', $hm(11))['store'], $hm(11, 1));
+check('AQ2 OUI : mode absence', isset($yes['absence']['since']) && $yes['absence']['since'] === $hm(11, 1));
+$no = $D::absenceFromAnswers($D::answer($st, $st['seq'], 'NON', $hm(11))['store'], $hm(11, 1));
+check('AQ3 NON : plus de question pendant 7 jours', $no['absence'] === array() && $no['absence_no'] === $hm(11, 1) + 7 * 86400);
+$exp = $D::absenceFromAnswers($st, $hm(22, 1));
+check('AQ4 sans réponse : pas d\'absence, nouvelle question pas avant 12 h', $exp['absence'] === array() && $exp['absence_no'] === $hm(22, 1) + 12 * 3600);
+$wait = $D::absenceFromAnswers($st, $hm(12));
+check('AQ5 encore en attente : rien ne change', $wait['absence'] === array('q' => $st['seq']));
 
 echo PHP_EOL . ($fail === 0 ? 'Tous les tests passent.' : $fail . ' test(s) en échec.') . PHP_EOL;
 exit($fail === 0 ? 0 : 1);

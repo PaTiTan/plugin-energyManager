@@ -315,6 +315,7 @@ class energyManager extends eqLogic {
 			// mode vacances : début (équipements au rouge), fin (retour au vert), état publié pour le widget
 			$vacActive = self::vacationStep($now);
 
+			$dlgStore = energyManagerDialog::load(cache::byKey('energyManager::dialog')->getValue(''));
 			$state = array(
 				'now' => $now, 'minute' => $minute,
 				'grid' => self::measure('cmd_grid', $stale, $staleAge),
@@ -329,9 +330,11 @@ class energyManager extends eqLogic {
 				'cfg' => self::engineConfig(),
 				'equips' => array(),
 				'mem' => self::cacheJson('energyManager::mem'),
-				// réponse OUI du jour (ou règle apprise) à « sauter la chauffe EDF du ballon cet après-midi »
 				'vacation' => $vacActive,
-				'ecs_skip_edf' => energyManagerDialog::skipEdfToday(energyManagerDialog::load(cache::byKey('energyManager::dialog')->getValue('')), $now),
+				// réponse OUI du jour (ou règle apprise) à « sauter la chauffe EDF du ballon cet après-midi »
+				'ecs_skip_edf' => energyManagerDialog::skipEdfToday($dlgStore, $now),
+				// garde de la batterie pendant les heures creuses de la nuit (réponse OUI ou règle apprise, v0.19)
+				'night_hold' => energyManagerDialog::nightHoldActive($dlgStore, $now),
 			);
 			// seuls les équipements "pilotés" (voyant vert) sont confiés au moteur ; les autres restent juste mesurés
 			$state['all_equips'] = self::buildEquips($now, $minute, $hcAfternoonEnd);
@@ -361,6 +364,11 @@ class energyManager extends eqLogic {
 			if ($habitsGrid !== null) {
 				// consommation habituelle du jour (hors équipements) : prévisions du soir du moteur
 				$state['cons_hourly'] = energyManagerHabits::day($habitsGrid, (int) date('N', $now) - 1, self::cfgNum('talon', 400) / 1000);
+			}
+			// absence (v0.19) : la consommation prévue est celle des dernières 24 h, pas l'habitude
+			$absCons = energyManagerDialog::absenceCons($dlgStore, $now);
+			if ($absCons !== null) {
+				$state['cons_hourly'] = $absCons;
 			}
 			self::guard('Production de référence', function () use ($state, $now) {
 				self::learnSolar($state, $now); // coefficient K du ciel clair, pour l'heure du soir
@@ -1223,7 +1231,8 @@ class energyManager extends eqLogic {
 		}
 		log::add('energyManager', 'info', 'Habitudes : maison ' . self::describeHourly($hourlyHouse, $weeks) . ' (' . $house->getHumanName() . ') ; à retirer : '
 			. (count($detail) ? implode(' ; ', $detail) : 'aucun équipement'));
-		$g = energyManagerHabits::grid(energyManagerHabits::subtract($hourlyHouse, $others), $weeks, $todayStart);
+		// jours d'absence et de vacances écartés (v0.19)
+		$g = energyManagerHabits::grid(energyManagerHabits::subtract($hourlyHouse, $others), $weeks, $todayStart, self::absenceDays());
 		if ($g['grid'] === null) {
 			$save(null, $today . '|' . $g['days'] . '|none');
 			log::add('energyManager', 'info', 'Habitudes : seulement ' . $g['days'] . ' jour(s) complet(s) dans l\'historique, il en faut 7 (le talon reste utilisé).');
@@ -1232,6 +1241,29 @@ class energyManager extends eqLogic {
 		$state = ($partial || !$g['complete']) ? 'partial' : 'complete';
 		$save(energyManagerHabits::toText($g['grid']), $today . '|' . $g['days'] . '|' . $state);
 		log::add('energyManager', 'info', 'Habitudes apprises sur ' . $g['days'] . ' jours (' . ($state === 'complete' ? 'complètes' : 'partielles') . ').');
+	}
+
+	/** Jours d'absence et de vacances notés (« Ymd ») : écartés de l'apprentissage des habitudes. */
+	private static function absenceDays() {
+		return array_values(array_filter(array_map('trim', explode(';', (string) self::cfg('absence_days', ''))), function ($d) {
+			return preg_match('/^\d{8}$/', $d) === 1;
+		}));
+	}
+
+	/** Note le jour comme jour d'absence (70 jours gardés), une seule écriture par jour. */
+	private static function noteAbsenceDay($_now) {
+		$today = date('Ymd', $_now);
+		$keep = array();
+		foreach (self::absenceDays() as $d) {
+			if ($d !== $today && $d >= date('Ymd', $_now - 70 * 86400)) {
+				$keep[] = $d;
+			}
+		}
+		$keep[] = $today;
+		config::save('absence_days', implode(';', $keep), 'energyManager');
+		if (is_array(self::$_cfgMemo)) {
+			self::$_cfgMemo['absence_days'] = implode(';', $keep);
+		}
 	}
 
 	/** Résumé d'une série horaire pour le journal d'apprentissage : total, heures mesurées, énergie d'hier. */
@@ -1329,7 +1361,8 @@ class energyManager extends eqLogic {
 		if (!is_object($main)) {
 			return;
 		}
-		$fp = md5(json_encode(array($_state['forecast_hourly'], isset($_state['forecast_tomorrow']) ? $_state['forecast_tomorrow'] : null, self::cfg('habits_meta', ''), self::cacheJson('energyManager::solcast_why'))));
+		$fp = md5(json_encode(array($_state['forecast_hourly'], isset($_state['forecast_tomorrow']) ? $_state['forecast_tomorrow'] : null, self::cfg('habits_meta', ''), self::cacheJson('energyManager::solcast_why'),
+			isset($_state['cons_hourly']) ? $_state['cons_hourly'] : null)));
 		$forced = (int) cache::byKey('energyManager::plan_renew')->getValue(0) > (int) cache::byKey('energyManager::plan_at')->getValue(0);
 		if (!$forced && $_now - (int) cache::byKey('energyManager::plan_at')->getValue(0) < 900 && (string) cache::byKey('energyManager::plan_fp')->getValue('') === $fp) {
 			return;
@@ -1365,15 +1398,37 @@ class energyManager extends eqLogic {
 		}
 		$mem = isset($_result['mem']) && is_array($_result['mem']) ? $_result['mem'] : array();
 		$reserve = (float) $cfg['night_reserve'];
-		$plan = energyManagerPlan::build(array(
+		$absCons = energyManagerDialog::absenceCons(energyManagerDialog::load(cache::byKey('energyManager::dialog')->getValue('')), $_now);
+		$planIn = array(
 			'minute' => $minute, 'soc' => is_numeric($_state['soc']) ? (float) $_state['soc'] : 50, 'cap_kwh' => (float) $cfg['batt_kwh'],
 			'target' => (float) $cfg['batt_target'], 'soc_min' => (float) $cfg['soc_min'], 'reserve' => $reserve, 'eff' => (float) $cfg['batt_eff'],
 			'charge_max' => (float) $cfg['charge_max'], 'hc' => $hc, 'hc_afternoon' => $aft,
-			'today' => array('sun' => $sunToday, 'cons' => energyManagerHabits::day($grid, $wd, $talonK)),
-			'tomorrow' => array('sun' => $sunTomorrow, 'cons' => energyManagerHabits::day($grid, ($wd + 1) % 7, $talonK)),
+			'today' => array('sun' => $sunToday, 'cons' => ($absCons !== null) ? $absCons : energyManagerHabits::day($grid, $wd, $talonK)),
+			'tomorrow' => array('sun' => $sunTomorrow, 'cons' => ($absCons !== null) ? $absCons : energyManagerHabits::day($grid, ($wd + 1) % 7, $talonK)),
 			'ecs' => $ecs, 'grey' => isset($mem['grey']) && (int) $mem['grey'] === 1,
 			'grey_morning' => 360, 'grey_margin' => 5, 'evening' => (int) $cfg['evening'],
-		));
+		);
+		$plan = energyManagerPlan::build($planIn);
+		// garde des heures creuses de la nuit (v0.19) : le plan est simulé une seconde fois, batterie gardée pendant la prochaine
+		// fenêtre d'heures creuses de la nuit ; la question n'est posée que si les achats en heures pleines baissent vraiment
+		$night = null;
+		$todayStart = strtotime('today', $_now);
+		$win = energyManagerDialog::nightHcWindow(energyManagerEngine::parseSlots(self::cfg('hc_slots', '')), $_now);
+		if ($win !== null && $win['to'] <= $todayStart + 2 * 86400) {
+			$hold = array();
+			for ($t = $win['from'] - ($win['from'] % 3600); $t < $win['to']; $t += 3600) {
+				$idx = (int) floor(($t - $todayStart) / 86400) * 24 + (int) date('G', $t);
+				if ($idx >= 0 && $idx < 48) {
+					$hold[] = $idx;
+				}
+			}
+			$planH = energyManagerPlan::build(array_merge($planIn, array('hold_hours' => $hold)));
+			$socTo = energyManagerDialog::planSocAt($plan, $todayStart, $win['to']);
+			$socToH = energyManagerDialog::planSocAt($planH, $todayStart, $win['to']);
+			$night = array('from' => $win['from'], 'to' => $win['to'],
+				'hp' => round($plan['days'][0]['edf_hp'] + $plan['days'][1]['edf_hp'], 1), 'hp_hold' => round($planH['days'][0]['edf_hp'] + $planH['days'][1]['edf_hp'], 1),
+				'held' => ($socTo !== null && $socToH !== null) ? round(($socToH - $socTo) / 100 * (float) $cfg['batt_kwh'], 1) : 0.0);
+		}
 		// affichage : prévision normale (le plan, lui, suit le scénario prudent « plus de nuages »)
 		$sunTodayN = self::sunHourly(array('hourly' => $_state['forecast_hourly'], 'kwh' => null, 'low_kwh' => null), 1.0);
 		$sunTomorrowN = self::sunHourly(isset($_state['forecast_tomorrow']) && is_array($_state['forecast_tomorrow'])
@@ -1398,7 +1453,7 @@ class energyManager extends eqLogic {
 			}
 		}
 		$json = array('v' => 1, 'at' => date('H:i', $_now), 'now_h' => round($minute / 60, 2), 'reserve' => round($reserve), 'hc' => $hc,
-			'days' => $plan['days'], 'soc_now' => $plan['soc_now'], 'real' => $real, 'line1' => $sm['line1'], 'line2' => $sm['line2']);
+			'days' => $plan['days'], 'soc_now' => $plan['soc_now'], 'real' => $real, 'line1' => $sm['line1'], 'line2' => $sm['line2'], 'night' => $night);
 		$main->checkAndUpdateCmd('plan', json_encode($json, JSON_UNESCAPED_UNICODE));
 		$main->checkAndUpdateCmd('habits_text', self::habitsText());
 		cache::set('energyManager::plan_at', $_now);
@@ -1412,6 +1467,9 @@ class energyManager extends eqLogic {
 		$in = self::cacheJson('energyManager::dialog_in');
 		if ($_kind === 'read') {
 			$in['read'] = (int) $_value;
+		} elseif ($_kind === 'forget') {
+			$in['forget'] = (isset($in['forget']) && is_array($in['forget'])) ? $in['forget'] : array();
+			$in['forget'][] = (string) $_value;
 		} else {
 			$in['answers'] = (isset($in['answers']) && is_array($in['answers'])) ? $in['answers'] : array();
 			$in['answers'][] = $_value;
@@ -1489,7 +1547,18 @@ class energyManager extends eqLogic {
 					$st = energyManagerDialog::learnFromAnswer($st, (int) $a[0], max(2, (int) self::cfg('learn_count', 3)), $_now);
 				}
 			}
+			foreach ((isset($in['forget']) && is_array($in['forget'])) ? $in['forget'] : array() as $sit) {
+				$st = energyManagerDialog::forgetRule($st, (string) $sit, $_now);
+				log::add('energyManager', 'info', 'Règle apprise oubliée : ' . $sit . '.');
+			}
 		}
+		// réponses aux questions de la garde de nuit et de l'absence
+		$st = energyManagerDialog::nightFromAnswers($st);
+		$st = energyManagerDialog::absenceFromAnswers($st, $_now);
+		$convenu = function ($sit) use (&$st) {
+			$d = energyManagerDialog::ruleSince($st, $sit);
+			return 'Comme convenu' . ($d !== '' ? ' le ' . $d : '');
+		};
 		$cfg = array_merge(energyManagerEngine::DEFAULTS, $_state['cfg']);
 		$minute = (int) $_state['minute'];
 		$pc = $main->getCmd(null, 'plan');
@@ -1521,6 +1590,47 @@ class energyManager extends eqLogic {
 			$st = energyManagerDialog::add($st, $_now, 'bilan', 'bilan', energyManagerDialog::bilanText(self::dayMeasures($_now, $minute), (string) $plan['days'][1]['text']));
 			$st = energyManagerDialog::setDone($st, 'bilan', $_now);
 		}
+		$vacation = !empty($_state['vacation']);
+		// question : garder la batterie pendant les heures creuses de la nuit (après le bilan, une fois par jour)
+		if ($plan !== null && $_active && !$vacation && energyManagerDialog::doneToday($st, 'bilan', $_now) && !energyManagerDialog::doneToday($st, 'q_night', $_now)) {
+			$st = energyManagerDialog::setDone($st, 'q_night', $_now);
+			$nightRule = energyManagerDialog::ruleFor($st, 'night_hold');
+			$win = (isset($plan['night']['from'], $plan['night']['to'])) ? $plan['night'] : null;
+			if ($nightRule !== 'mute' && $win !== null && $win['from'] - $_now >= 900) {
+				$nq = energyManagerDialog::nightHoldQuestion(array('lost_tomorrow' => isset($plan['days'][1]['lost']) ? (float) $plan['days'][1]['lost'] : 0.0,
+					'hp' => isset($win['hp']) ? $win['hp'] : null, 'hp_hold' => isset($win['hp_hold']) ? $win['hp_hold'] : null, 'held' => isset($win['held']) ? $win['held'] : 0.0,
+					'grey' => isset($mem['grey']) && (int) $mem['grey'] === 1, 'from' => (int) $win['from'], 'to' => (int) $win['to']));
+				if ($nq !== null && $nightRule === 'apply') {
+					$st['night'] = array('id' => 0, 'from' => $win['from'], 'to' => $win['to'], 'ok' => 1);
+					$st = energyManagerDialog::add($st, $_now, 'expl', 'q_night', $convenu('night_hold') . ' : je garde la batterie pendant les heures creuses de cette nuit (de '
+						. date('H:i', $win['from']) . ' à ' . date('H:i', $win['to']) . ') ; environ ' . energyManagerDialog::kwh($nq['gain']) . ' kWh achetés en heures creuses au lieu de pleines.');
+				} elseif ($nq !== null) {
+					$st = energyManagerDialog::add($st, $_now, 'question', 'q_night', $nq['text'], 0,
+						array('until' => $win['from'], 'def' => 'la batterie se décharge comme d\'habitude', 'sit' => 'night_hold'));
+					$st['night'] = array('id' => $st['seq'], 'from' => $win['from'], 'to' => $win['to'], 'ok' => 0);
+				}
+			}
+		}
+		// conseil Tesla : demain beaucoup de soleil en trop (après le bilan, une fois par jour)
+		if ($plan !== null && !$vacation && energyManagerDialog::doneToday($st, 'bilan', $_now) && !energyManagerDialog::doneToday($st, 'tip', $_now)) {
+			$st = energyManagerDialog::setDone($st, 'tip', $_now);
+			foreach ($_state['all_equips'] as $e) {
+				if ($e['type'] === 'tesla') {
+					$tip = energyManagerDialog::teslaTip(isset($plan['days'][1]['sun']) && is_array($plan['days'][1]['sun']) ? $plan['days'][1]['sun'] : array(),
+						isset($plan['days'][1]['cons']) && is_array($plan['days'][1]['cons']) ? $plan['days'][1]['cons'] : array(),
+						isset($plan['days'][1]['lost']) ? (float) $plan['days'][1]['lost'] : 0.0, self::cfgNum('tesla_tip_kwh', 8), (string) $e['name']);
+					if ($tip !== null) {
+						$st = energyManagerDialog::add($st, $_now, 'conseil', 'tesla', $tip);
+					}
+					break;
+				}
+			}
+		}
+		// jours d'absence et de vacances : écartés de l'apprentissage des habitudes
+		if ((isset($st['absence']['since']) || $vacation) && !energyManagerDialog::doneToday($st, 'absday', $_now)) {
+			$st = energyManagerDialog::setDone($st, 'absday', $_now);
+			self::noteAbsenceDay($_now);
+		}
 
 		// question : sauter la chauffe EDF du ballon cet après-midi (une fois par jour, dans les 3 h avant l'heure creuse)
 		$hcI = self::hcInfo($minute);
@@ -1536,7 +1646,7 @@ class energyManager extends eqLogic {
 					'tomorrow_kwh' => isset($plan['days'][1]['lost']) ? (float) $plan['days'][1]['lost'] : 0.0));
 				if ($text !== null) {
 					if ($skipRule === 'apply') {
-						$st = energyManagerDialog::add($st, $_now, 'expl', 'q_skip_edf', 'Comme convenu : pas de chauffe EDF du ballon cet après-midi, demain le soleil le chauffera.');
+						$st = energyManagerDialog::add($st, $_now, 'expl', 'q_skip_edf', $convenu('skip_edf') . ' : pas de chauffe EDF du ballon cet après-midi, demain le soleil le chauffera.');
 					} else {
 						$st = energyManagerDialog::add($st, $_now, 'question', 'q_skip_edf', $text, 0,
 							array('until' => $_now + ((int) $hcI['afternoon_start'] - $minute) * 60, 'def' => 'chauffe EDF comme d\'habitude', 'sit' => 'skip_edf'));
@@ -1605,6 +1715,48 @@ class energyManager extends eqLogic {
 			$today = isset($r['day'], $r['h']) && $r['day'] === date('Ymd', $_now) && is_array($r['h']);
 			$hour = intdiv($minute, 60);
 			$grid = energyManagerHabits::fromText((string) self::cfg('habits_grid', ''));
+			// consommation des heures complètes (pour l'absence) : 50 h gardées dans le magasin
+			if ($today) {
+				$complete = array();
+				foreach ($r['h'] as $k => $c) {
+					if ((int) $k < $hour) {
+						$complete[(int) $k] = (is_array($c) && isset($c[2]) && (int) $c[2] >= 2880) ? (float) $c[1] / (int) $c[2] / 1000 : null;
+					}
+				}
+				$st = energyManagerDialog::hoursUpdate($st, $complete, strtotime('today', $_now), $_now);
+			}
+			if ($grid !== null && empty($_state['vacation'])) {
+				$h0 = $_now - ($_now % 3600);
+				$byDay = array();
+				$habitByTs = array();
+				for ($t = $h0 - 48 * 3600; $t < $h0; $t += 3600) {
+					$wdT = (int) date('N', $t) - 1;
+					if (!isset($byDay[$wdT])) {
+						$byDay[$wdT] = energyManagerHabits::day($grid, $wdT, (float) $cfg['talon'] / 1000);
+					}
+					$habitByTs[$t] = $byDay[$wdT][(int) date('G', $t)];
+				}
+				if (energyManagerDialog::returnCheck($st, $habitByTs, $_now)) {
+					$st['absence'] = array();
+					$st = energyManagerDialog::add($st, $_now, 'expl', 'absence', 'Retour détecté : la maison consomme de nouveau comme d’habitude, je reprends tes habitudes.');
+				} else {
+					$ab = energyManagerDialog::absenceCheck($st, $habitByTs, $_now);
+					$absRule = energyManagerDialog::ruleFor($st, 'absence');
+					if ($ab !== null && $absRule === 'apply') {
+						$st['absence'] = array('since' => $_now);
+						$st = energyManagerDialog::add($st, $_now, 'expl', 'absence', $convenu('absence') . ' : la maison consomme bien moins que d’habitude (' . energyManagerDialog::kwh($ab['actual'])
+							. ' kWh en 48 h au lieu de ' . energyManagerDialog::kwh($ab['habit']) . '), je passe en mode absence.');
+					} elseif ($ab !== null && $absRule !== 'mute') {
+						$st = energyManagerDialog::add($st, $_now, 'question', 'absence', 'La maison consomme bien moins que d’habitude depuis 48 h (' . energyManagerDialog::kwh($ab['actual'])
+							. ' kWh au lieu de ' . energyManagerDialog::kwh($ab['habit']) . '). Tu es absent ? Si oui, je prévois avec la consommation des dernières 24 h et ces jours ne comptent pas dans tes habitudes.',
+							0, array('until' => $_now + 12 * 3600, 'def' => 'je garde tes habitudes', 'sit' => 'absence'));
+						$st['absence'] = array('q' => $st['seq']);
+						if (!$_simulation) {
+							$st = energyManagerDialog::discordQueue($st, 'absence', 'absence probable', $_now);
+						}
+					}
+				}
+			}
 			if ($today && $grid !== null) {
 				$real = array();
 				foreach ($r['h'] as $k => $c) {

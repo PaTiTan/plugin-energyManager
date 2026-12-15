@@ -318,26 +318,25 @@ class energyManagerDialog {
 	}
 
 	/**
-	 * Question « garder la batterie pendant les heures creuses de la nuit », ou null :
-	 * demain sans soleil en trop, batterie qui se viderait la nuit, achats en heures pleines demain, pas de période grise.
-	 * @param array $_in lost_tomorrow, edf_hp_tomorrow (kWh), soc_from, soc_to (SOC du plan aux bornes), cap_kwh, grey, from, to
-	 * @return array|null text, gain (kWh achetés en heures creuses au lieu de pleines), held (kWh gardés)
+	 * Question « garder la batterie pendant les heures creuses de la nuit », ou null. Le plan est simulé deux fois (sans et avec
+	 * la garde) : la question n'est posée que si la garde fait vraiment baisser les achats en heures pleines (≥ 0,5 kWh),
+	 * que demain le soleil ne remplira pas la batterie (pas d'énergie perdue) et qu'il n'y a pas déjà de période grise.
+	 * @param array $_in lost_tomorrow, hp, hp_hold (kWh achetés en heures pleines d'ici demain soir, sans et avec la garde),
+	 *                   held (kWh gardés à la fin des heures creuses), grey, from, to
+	 * @return array|null text, gain (kWh achetés en heures creuses au lieu de pleines)
 	 */
 	public static function nightHoldQuestion(array $_in) {
-		if (!empty($_in['grey']) || !is_numeric($_in['soc_from']) || !is_numeric($_in['soc_to']) || (float) $_in['lost_tomorrow'] >= 0.5) {
+		if (!empty($_in['grey']) || !is_numeric($_in['hp']) || !is_numeric($_in['hp_hold']) || (float) $_in['lost_tomorrow'] >= 0.5) {
 			return null;
 		}
-		$held = max(0.0, ((float) $_in['soc_from'] - (float) $_in['soc_to']) / 100 * (float) $_in['cap_kwh']);
-		$hp = max(0.0, (float) $_in['edf_hp_tomorrow']);
-		if ($held < 0.5 || $hp < 0.5) {
+		$gain = (float) $_in['hp'] - (float) $_in['hp_hold'];
+		if ($gain < 0.5) {
 			return null;
 		}
-		$gain = min($held, $hp);
-		$text = 'Demain, le soleil ne remplira pas la batterie. Cette nuit, elle se viderait de ' . self::kwh($held) . ' kWh pendant les heures creuses (de '
-			. date('H:i', (int) $_in['from']) . ' à ' . date('H:i', (int) $_in['to']) . '), puis la maison achèterait ' . self::kwh($hp)
-			. ' kWh en heures pleines. Je garde la batterie pendant les heures creuses ? La maison prendrait EDF au tarif creux : environ '
-			. self::kwh($gain) . ' kWh achetés en heures creuses au lieu de pleines.';
-		return array('text' => $text, 'gain' => $gain, 'held' => $held);
+		$text = 'Demain, le soleil ne remplira pas la batterie. Si je la garde pendant les heures creuses de cette nuit (de ' . date('H:i', (int) $_in['from'])
+			. ' à ' . date('H:i', (int) $_in['to']) . '), la maison prendra EDF au tarif creux et la batterie (' . self::kwh(max(0.0, (float) $_in['held']))
+			. ' kWh gardés) servira ensuite en heures pleines : environ ' . self::kwh($gain) . ' kWh achetés en heures creuses au lieu de pleines. Je garde la batterie cette nuit ?';
+		return array('text' => $text, 'gain' => $gain);
 	}
 
 	/** Réponse OUI à la question de garde en cours : la garde est décidée. */
@@ -419,7 +418,7 @@ class energyManagerDialog {
 	 * @return array|null actual, habit (kWh sur les heures mesurées)
 	 */
 	public static function absenceCheck(array $_st, array $_habitByTs, $_now) {
-		if (isset($_st['absence']['since']) || (int) $_st['absence_no'] > $_now) {
+		if (isset($_st['absence']['since']) || isset($_st['absence']['q']) || (int) $_st['absence_no'] > $_now) {
 			return null;
 		}
 		$known = self::knownHours($_st, (int) $_now - 48 * 3600, (int) $_now);
@@ -439,6 +438,30 @@ class energyManagerDialog {
 			return null;
 		}
 		return array('actual' => $actual, 'habit' => $habit);
+	}
+
+	/** Réponse à la question d'absence : OUI → mode absence ; NON → plus de question pendant 7 jours ; expirée → pas avant 12 h. */
+	public static function absenceFromAnswers(array $_st, $_now) {
+		if (!isset($_st['absence']['q'])) {
+			return $_st;
+		}
+		foreach ($_st['msgs'] as $m) {
+			if ((int) $m['id'] !== (int) $_st['absence']['q'] || !isset($m['q'])) {
+				continue;
+			}
+			if ($m['q']['a'] === 'OUI') {
+				$_st['absence'] = array('since' => (int) $_now);
+			} elseif ($m['q']['a'] === 'NON') {
+				$_st['absence'] = array();
+				$_st['absence_no'] = (int) $_now + 7 * 86400;
+			} elseif ($_now > (int) $m['q']['until']) {
+				$_st['absence'] = array();
+				$_st['absence_no'] = (int) $_now + 12 * 3600;
+			}
+			return $_st;
+		}
+		$_st['absence'] = array(); // question disparue (conservation) : on repart de zéro
+		return $_st;
 	}
 
 	/** Retour détecté : absent, et les 2 dernières heures complètes dépassent 80 % de l'habitude. */

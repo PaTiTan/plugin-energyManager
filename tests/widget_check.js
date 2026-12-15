@@ -209,6 +209,8 @@ for (const version of ['dashboard', 'mobile']) {
 	root.style.height = ''
 	w = run(code, Object.assign({}, base, { plan_val: planOk }), [], pre())
 	check(version + ' W15b cadre libre : hauteur naturelle', w['sch-u1'].style.height === '' && !/\bfit\b/.test(w['sch-u1'].className))
+	w = run(code, Object.assign({}, base, { plan_val: planOk, dialog_val: dlg([{ id: 9, t: t0 - 60, k: 'conseil', x: 'Demain, grand soleil', r: 0 }]) }), [])
+	check(version + ' W17 message « conseil »', w['dlist-u1'].innerHTML.indexOf('CONSEIL') !== -1)
 	let crash = false
 	try { w = run(code, Object.assign({}, base, { plan_val: planOk, dialog_val: '{cassé' }), []) } catch (e) { crash = true }
 	check(version + ' W16 dialogue illisible : pas d\'erreur, pastille masquée, liste vide', !crash && w['msgn-u1'].style.display === 'none' && w['dlist-u1'].innerHTML.indexOf('class="dm') === -1)

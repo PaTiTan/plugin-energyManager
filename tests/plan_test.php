@@ -59,5 +59,14 @@ check('P10b demain : soleil normal dans la ligne 2', strpos($s['line2'], 'Demain
 $s = energyManagerPlan::summary(energyManagerPlan::build($in(array())), array('weekday_today' => 4, 'weekday_tomorrow' => 5, 'habits' => 'complete'));
 check('P10c sans soleil normal : texte inchangé', strpos($s['today'], '20 kWh de soleil prévus, la maison') !== false);
 
+// v0.19 : garde de la batterie pendant des heures données (garde des heures creuses de la nuit)
+$hcN = array(array(60, 420));
+$base19 = $in(array('minute' => 20 * 60, 'soc' => 80, 'hc' => $hcN, 'tomorrow' => array('sun' => null, 'cons' => $cons))); // sans prévision : pas de période grise qui masquerait l'effet
+$p0 = energyManagerPlan::build($base19);
+$p1 = energyManagerPlan::build(array_merge($base19, array('hold_hours' => array(25, 26, 27, 28, 29, 30))));
+check('P11 garde de 1 h à 7 h demain : la batterie ne se vide pas pendant ces heures', $p1['days'][1]['soc'][1] == $p1['days'][1]['soc'][7]
+	&& $p0['days'][1]['soc'][7] < $p0['days'][1]['soc'][1]);
+check('P11b moins d\'achats en heures pleines, plus en heures creuses', $p1['days'][1]['edf_hp'] < $p0['days'][1]['edf_hp'] && $p1['days'][1]['edf_hc'] > $p0['days'][1]['edf_hc']);
+
 echo PHP_EOL . ($fail === 0 ? 'Tous les tests passent.' : $fail . ' test(s) en échec.') . PHP_EOL;
 exit($fail === 0 ? 0 : 1);
