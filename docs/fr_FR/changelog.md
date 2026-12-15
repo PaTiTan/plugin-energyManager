@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.19.2
+
+- **Correctif : une chauffe EDF du ballon s'arrêtait à la température minimale, avant le thermostat.** Pendant une chauffe EDF (heure creuse de l'après-midi, ou complément validé), atteindre la température minimale du ballon faisait passer la chauffe pour une chauffe solaire. Le plugin levait alors la garde de la batterie (onduleur remis au maximum, la batterie alimentait le ballon), puis coupait le ballon environ une minute plus tard, faute de soleil ou parce que le SOC était sous la réserve. La chauffe EDF va maintenant jusqu'au thermostat, onduleur toujours à 0 W. Une chauffe solaire qui atteint le minimum ne change pas : elle continue jusqu'au thermostat tant qu'il y a du soleil.
+- **Journal des ordres.** Chaque ordre envoyé est écrit au niveau **Info** avec sa raison : « Ordre : Ballon → OFF : … », « Ordre : Limite onduleur Victron → 0 W : … ». Sont concernés : les équipements, les limites Victron et Hoymiles, la Tesla (mode, priorité, seuil), les clims, le passage au rouge (voyant ou mode vacances) et les retours à l'état sûr. Avant, les ordres du mode réel n'étaient visibles qu'en Debug. Le même ordre renvoyé dans les 5 minutes n'est répété qu'en Debug. Un ordre impossible n'est pas écrit comme envoyé. En simulation : « [SIMULATION] Ordre non envoyé : … ».
+- **Widget : la case du ballon affiche la température de l'eau** et le minimum du jour (« eau 44,2 °C · mini 50 °C »), mise à jour en direct ; « eau ? » si la sonde ne répond pas.
+
 ## 0.19.1
 
 Revue complète du code : sécurité, fiabilité et retour à l'état sûr. Aucun changement de réglage à faire.
