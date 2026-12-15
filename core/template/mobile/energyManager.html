@@ -9,10 +9,10 @@
 		.emw-#uid# .node .lim { font-size:11px; text-anchor:start }
 		.emw-#uid# .pv rect { stroke:#f5a623 } .emw-#uid# .pv text.val { fill:#f5a623 }
 		.emw-#uid# .grid rect { stroke:#4a90d9 } .emw-#uid# .grid text.val { fill:#4a90d9 }
-		.emw-#uid# .bat rect { stroke:#3ecf63 } .emw-#uid# .bat text.val { fill:#3ecf63 }
+		.emw-#uid# .bat rect { stroke:#3ecf63 } .emw-#uid# .bat text.val { fill:#3ecf63; font-size:13px }
 		.emw-#uid# .cl { cursor:pointer } .emw-#uid# .cl rect { fill:#14202b; stroke:#3b556b; stroke-width:1; rx:3 } .emw-#uid# .cl text { font-size:9px; fill:#8fb0c4 }
 		.emw-#uid# .cl.sel rect { stroke:#e8f3fa; stroke-width:2 } .emw-#uid# .cl.eff rect { fill:#3ecf63 } .emw-#uid# .cl.eff text { fill:#0b1620 }
-		.emw-#uid# .node text.chga { font-size:9px; fill:#f5a623; text-anchor:end }
+		.emw-#uid# .node text.chga { font-size:9px; fill:#f5a623; text-anchor:end } .emw-#uid# .node .bkv, .emw-#uid# .node text.arw { font-size:9px; text-anchor:start } .emw-#uid# .node text.arw { font-size:10px } .emw-#uid# .node .arw.chg { fill:#e5484d } .emw-#uid# .node .arw.dis { fill:#3ecf63 }
 		.emw-#uid# .house rect { stroke:#4ec9b0 } .emw-#uid# .house text.val { fill:#4ec9b0 }
 		.emw-#uid# .wire { fill:none; stroke:#3b556b; stroke-width:3 }
 		.emw-#uid# .flow { fill:none; stroke-width:4; stroke-dasharray:6 10; opacity:0; }
@@ -115,7 +115,7 @@
 			<g class="node grid" transform="translate(10,95)"><rect width="110" height="60"/><text class="lbl" id="gridl-#uid#" x="55" y="18">⚡ RÉSEAU EDF</text><text class="val" id="grid-#uid#" x="55" y="38">-- W</text><text class="kwh" id="gridk-#uid#" x="55" y="53"></text><title>Énergie achetée au réseau aujourd'hui</title></g>
 			<g class="node" transform="translate(210,105)"><rect width="140" height="40"/><text class="lbl" x="70" y="16">MULTIPLUS II</text><text id="inj-#uid#" x="70" y="33" style="font-size:12px">injection 0 W</text></g>
 			<g class="node house" transform="translate(440,95)"><rect width="110" height="60"/><text class="lbl" x="55" y="18">🏠 MAISON</text><text class="val" id="house-#uid#" x="55" y="38">-- W</text><text class="kwh" id="housek-#uid#" x="55" y="53"></text><title>Consommation de la maison aujourd'hui</title></g>
-			<g class="node bat" transform="translate(10,175)"><rect width="200" height="60"/><title id="chgt-#uid#"></title><text class="lbl" x="80" y="18">🔋 BATTERIE</text><text class="val" id="bat-#uid#" x="80" y="36">-- % · -- W</text><text class="kwh" id="batk-#uid#" x="80" y="47"></text><text class="kwh" id="batk2-#uid#" x="80" y="57"></text><text class="chga" id="chga-#uid#" x="160" y="56"></text><g class="cl" id="chg-high-#uid#"><rect x="164" y="5" width="30" height="15"/><text x="179" y="16">fond</text></g><g class="cl" id="chg-medium-#uid#"><rect x="164" y="23" width="30" height="15"/><text x="179" y="34">moy.</text></g><g class="cl" id="chg-low-#uid#"><rect x="164" y="41" width="30" height="15"/><text x="179" y="52">faible</text></g></g>
+			<g class="node bat" transform="translate(10,175)"><rect width="200" height="60"/><title id="chgt-#uid#"></title><text class="lbl" x="114" y="18">🔋 BATTERIE</text><text class="val" id="bat-#uid#" x="114" y="36">-- % · -- W</text><g><title>Énergie chargée dans la batterie aujourd'hui</title><text class="arw chg" id="batka-#uid#" x="9" y="28">▲</text><text class="kwh bkv" id="batk-#uid#" x="20" y="28"></text></g><g><title>Énergie déchargée de la batterie aujourd'hui</title><text class="arw dis" id="batkb-#uid#" x="9" y="41">▼</text><text class="kwh bkv" id="batk2-#uid#" x="20" y="41"></text></g><text class="chga" id="chga-#uid#" x="160" y="56"></text><g class="cl" id="chg-high-#uid#"><rect x="164" y="5" width="30" height="15"/><text x="179" y="16">fond</text></g><g class="cl" id="chg-medium-#uid#"><rect x="164" y="23" width="30" height="15"/><text x="179" y="34">moy.</text></g><g class="cl" id="chg-low-#uid#"><rect x="164" y="41" width="30" height="15"/><text x="179" y="52">faible</text></g></g>
 			<g class="node" transform="translate(400,175)"><rect width="150" height="60"/><text class="lbl" x="75" y="14">LIMITES</text><text class="lim" id="lim-#uid#" x="20" y="29">– Solaire --</text><text class="lim" id="lim2-#uid#" x="20" y="41">– Charge --</text><text class="lim" id="lim3-#uid#" x="20" y="53">– Décharge --</text></g>
 		</svg>
 		<!-- journée et messages : par-dessus le schéma, un seul à la fois -->
@@ -463,8 +463,8 @@
 				el('pvk').textContent = has('pv') ? 'prod. jour : ' + kwh(den.pv) : ''
 				el('gridk').textContent = has('imp') ? 'achat jour : ' + kwh(den.imp) : ''
 				el('housek').textContent = has('house') ? 'conso jour : ' + kwh(den.house) : ''
-				el('batk').textContent = has('bin') ? 'charge jour : ' + kwh(den.bin) : ''
-				el('batk2').textContent = has('bout') ? 'décharge jour : ' + kwh(den.bout) : ''
+				el('batk').textContent = has('bin') ? kwh(den.bin) : ''; el('batka').style.display = has('bin') ? '' : 'none'
+				el('batk2').textContent = has('bout') ? kwh(den.bout) : ''; el('batkb').style.display = has('bout') ? '' : 'none'
 				el('dec').textContent = V.dec
 				// curseur de charge : cran choisi (sel) et cran appliqué (eff) ; le plugin ne descend jamais sous le choix
 				var lv = { low: 0, medium: 1, high: 2 }

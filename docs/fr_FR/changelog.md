@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.19.7
+
+- **Widget : case Batterie plus lisible.** L'énergie chargée et l'énergie déchargée du jour passent sur la gauche de la case : une flèche rouge ▲ et la charge du jour, puis en dessous une flèche verte ▼ et la décharge du jour (les mots « charge jour » et « décharge jour » sont dans l'infobulle). Un compteur non renseigné n'affiche rien, flèche comprise. Le bas de la case est libre pour une ligne d'état, comme sur les autres cases. Le pourcentage et la puissance de la batterie sont un peu plus petits pour tenir à côté.
+
 ## 0.19.6
 
 - **Mode simulation : en cas de doute, c'est la simulation.** Seule la valeur « 0 » exacte (case « Mode simulation » décochée) fait passer le plugin en mode réel. Une valeur illisible ou inattendue dans le réglage était auparavant prise pour le mode réel ; elle est maintenant prise pour la simulation, donc sans aucun ordre envoyé. Aucun réglage à modifier : une case décochée enregistre bien « 0 ».

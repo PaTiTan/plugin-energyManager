@@ -186,12 +186,28 @@ for (const version of ['dashboard', 'mobile']) {
 	// énergie du jour sur le schéma et encadré Limites en trois lignes
 	w = run(code, Object.assign({}, base, { plan_val: planOk, day_energy_val: JSON.stringify({ pv: 4.844, imp: 5.917, house: 9.99, bin: 1.59, bout: 0.82 }), hoy_limit_val: '7600', charge_limit_val: '999', inv_limit_val: '4000' }), [])
 	check(version + ' W22 énergie du jour : mêmes mots que le powerflow (prod., achat, conso, charge, décharge)', w['pvk-u1'].textContent === 'prod. jour : 4,84 kWh' && w['gridk-u1'].textContent === 'achat jour : 5,92 kWh'
-		&& w['housek-u1'].textContent === 'conso jour : 9,99 kWh' && w['batk-u1'].textContent === 'charge jour : 1,59 kWh' && w['batk2-u1'].textContent === 'décharge jour : 0,82 kWh')
+		&& w['housek-u1'].textContent === 'conso jour : 9,99 kWh')
+	// case batterie : à gauche, flèche rouge + charge du jour, en dessous flèche verte + décharge du jour (le bas de la case reste libre)
+	check(version + ' W22a batterie : charge et décharge du jour, une flèche chacune', w['batk-u1'].textContent === '1,59 kWh' && w['batk2-u1'].textContent === '0,82 kWh'
+		&& w['batka-u1'].style.display !== 'none' && w['batkb-u1'].style.display !== 'none')
+	{
+		const html = fs.readFileSync(path.join(__dirname, '..', 'core', 'template', version, 'energyManager.html'), 'utf8')
+		const bat = (html.match(/<g class="node bat"[\s\S]*?<\/g><g class="cl"/) || [''])[0]
+		const arrow = (cls, glyph) => new RegExp('id="batk' + cls + '-#uid#"[^>]*>' + glyph + '<').test(bat)
+		check(version + ' W22e batterie : ▲ pour la charge (rouge), ▼ pour la décharge (vert), à gauche de la case',
+			/class="arw chg" id="batka-#uid#" x="(\d+)"/.test(bat) && arrow('a', '▲') && arrow('b', '▼') && /class="arw dis" id="batkb-#uid#"/.test(bat)
+			&& /\.arw\.chg \{ fill:#e5484d \}/.test(html) && /\.arw\.dis \{ fill:#3ecf63 \}/.test(html)
+			&& Number(bat.match(/id="batka-#uid#" x="(\d+)"/)[1]) < 30 && Number(bat.match(/id="bat-#uid#" x="(\d+)"/)[1]) > 80)
+		// le bas de la case (sous y = 44) ne porte plus que le texte « auto ↑ » du curseur : la place est libre pour une ligne d'état
+		const ys = Array.from(bat.matchAll(/<text[^>]* y="(\d+)"/g)).map((m) => Number(m[1]))
+		check(version + ' W22f batterie : plus aucun texte entre y = 44 et 54 (place libre en bas de la case)', ys.filter((y) => y >= 44 && y <= 54).length === 0)
+	}
 	check(version + ' W22b limites : trois lignes à tirets Solaire / Charge / Décharge', w['lim-u1'].textContent === '– Solaire 7600 W' && w['lim2-u1'].textContent === '– Charge 999 W' && w['lim3-u1'].textContent === '– Décharge 4000 W')
 	w = run(code, Object.assign({}, base, { plan_val: planOk, day_energy_val: JSON.stringify({ pv: null, imp: 5.917, house: null, bin: 0, bout: null }) }), [])
-	check(version + ' W22c compteur non renseigné : rien d\'affiché pour lui (pas de faux 0)', w['pvk-u1'].textContent === '' && w['housek-u1'].textContent === '' && w['batk2-u1'].textContent === '' && w['gridk-u1'].textContent === 'achat jour : 5,92 kWh' && w['batk-u1'].textContent === 'charge jour : 0,00 kWh')
+	check(version + ' W22c compteur non renseigné : rien d\'affiché pour lui (pas de faux 0)', w['pvk-u1'].textContent === '' && w['housek-u1'].textContent === '' && w['batk2-u1'].textContent === '' && w['gridk-u1'].textContent === 'achat jour : 5,92 kWh' && w['batk-u1'].textContent === '0,00 kWh'
+		&& w['batka-u1'].style.display !== 'none' && w['batkb-u1'].style.display === 'none')
 	w = run(code, Object.assign({}, base, { plan_val: planOk, day_energy_val: '' }), [])
-	check(version + ' W22d énergie du jour absente : rien d\'affiché, pas d\'erreur', w['pvk-u1'].textContent === '' && w['housek-u1'].textContent === '' && w['batk-u1'].textContent === '')
+	check(version + ' W22d énergie du jour absente : rien d\'affiché, pas d\'erreur', w['pvk-u1'].textContent === '' && w['housek-u1'].textContent === '' && w['batk-u1'].textContent === '' && w['batka-u1'].style.display === 'none' && w['batkb-u1'].style.display === 'none')
 	// W23 mode vacances : bouton surligné et période affichée ; rien de tel sans période
 	w = run(code, Object.assign({}, base, { plan_val: planOk, vacation_val: JSON.stringify({ set: 1, active: 1, label: 'du 20/12 07:00 au 01/01', from: '2026-12-20T07:00', to: '2027-01-01T15:00' }) }), [])
 	check(version + ' W23 vacances en cours : bouton actif et période affichée', /\bactive\b/.test(w['bvac-u1'].className) && w['vaclab-u1'].textContent === 'du 20/12 07:00 au 01/01')
