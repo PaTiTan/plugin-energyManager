@@ -22,7 +22,7 @@
 ## Décisions prises ici
 
 - **Fenêtre de la nuit** : heures creuses dont le début n'est pas l'après-midi (12 h-18 h), cherchées à partir de maintenant ; un créneau à cheval sur minuit compte d'un seul tenant.
-- **Question 2** posée juste après le bilan, si : énergie perdue prévue demain < 0,5 kWh, batterie qui se viderait d'au moins 0,5 kWh pendant la fenêtre de nuit (SOC du plan au début et à la fin), achat EDF en heures pleines prévu demain ≥ 0,5 kWh, pas de période grise. Gain annoncé = min(kWh gardés, kWh HP demain).
+- **Question 2** posée juste après le bilan, si : énergie perdue prévue demain < 0,5 kWh, pas de période grise, et la garde fait baisser les achats en heures pleines d'au moins 0,5 kWh. Ce gain vient de **deux simulations du plan** (batterie libre / batterie gardée pendant la fenêtre de nuit, option `hold_hours` du plan) : une période grise prévue demain peut annuler le gain, une simple différence de SOC ne le verrait pas (constaté au test de fumée).
 - **Consommation des dernières 48 h** : heures complètes du relevé du jour (couverture 80 %) recopiées dans le magasin du dialogue ; il en faut au moins 40 sur 48, et au moins 4 kWh d'habitude sur ces heures.
 - **Absence** : la consommation du plan et du moteur devient la moyenne horaire des 24 dernières heures connues ; les jours d'absence et de vacances sont notés en configuration (`absence_days`, texte `Ymd;Ymd`, 70 jours) et écartés de l'apprentissage. Message Discord « absence probable » (imprévu 3), hors simulation. Pas de question d'absence pendant le mode vacances.
 - **Conseil Tesla** : un message de type « conseil » juste après le bilan ; heures = première et dernière heure où le soleil prévu demain dépasse la consommation habituelle de 0,3 kWh.

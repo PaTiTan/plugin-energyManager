@@ -201,7 +201,7 @@ Une conception, quatre versions, un plan d'implémentation par version :
 1. **v0.16 — Soleil direct, prêt de la batterie, période grise et rendement** : § 5.1, 5.2.
 2. **v0.17 — Habitudes, plan et courbes** : § 5.3, 5.4, 5.5, 5.5 bis et l'anticipation 1. Maquette validée (option B, plus les équipements actifs au-dessus de la maison).
 3. **v0.18 — Fenêtre de dialogue et imprévus** : § 5.6, 5.7 (plan du jour, bilan, explications, imprévus 1 et 2). Maquette validée : option B (bouton Messages, volet par-dessus le schéma, journée par-dessus le schéma, tout tient dans le cadre). La commande « Répondre » et les boutons OUI / NON sont livrés ; les questions elles-mêmes arrivent en v0.19.
-4. **v0.19 — Propositions et apprentissage** : § 5.8 (2 à 5), 5.9.
+4. **v0.19 — Propositions et apprentissage** : § 5.8 (2 à 5), 5.9. Livrée : la question 2 est décidée par deux simulations du plan (batterie libre, batterie gardée pendant les heures creuses de la nuit) ; elle n'est posée que si les achats en heures pleines baissent d'au moins 0,5 kWh.
 
 Tests : `tests/habits_test.php`, `tests/plan_test.php`, `tests/dialog_test.php`, compléments à `engine_test.php` (soleil direct), `charge_test.php` (projections) et `widget_check.js`. Documentation utilisateur et changelog à chaque version.
 

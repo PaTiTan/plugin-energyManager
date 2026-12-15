@@ -95,6 +95,7 @@ Livré (voir le changelog) :
 - **v0.16** : soleil direct d'abord, règle du prêt de la batterie, chauffe EDF du ballon onduleur à 0 W, période grise, rendement de la batterie (première version de la « mini IA », spec `2026-12-11-mini-ia-design.md`).
 - **v0.17** : habitudes de consommation, plan jusqu'au lendemain soir, résumé repliable et courbes dans le widget, équipements actifs au-dessus de la maison.
 - **v0.18** : fenêtre de dialogue (plan du jour, bilan, explications, imprévus avec message Discord), widget qui tient dans son cadre.
+- **v0.19** : les cinq anticipations (chauffe EDF sautée, garde des heures creuses de la nuit décidée par deux simulations du plan, conseil Tesla, absence) et l'apprentissage des réponses (règles, liste et « Oublier » dans la configuration).
 
 À venir :
 
