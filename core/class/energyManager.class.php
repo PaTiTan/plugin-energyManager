@@ -127,7 +127,7 @@ class energyManager extends eqLogic {
 
 	/** Retour d'une limite ramené en W (null s'il est hors de la plage possible). */
 	private static function fbWatts($_name, $_value, $_max) {
-		return energyManagerEngine::limitFbWatts($_value, self::limitUnit($_name), (float) self::cfg('charge_volt', 52.6), $_max);
+		return energyManagerEngine::limitFbWatts($_value, self::limitUnit($_name), self::cfgNum('charge_volt', 52.6), $_max);
 	}
 
 	/** Heure lisible (HH:MM:SS) d'un timestamp, pour les journaux. */
@@ -153,6 +153,13 @@ class energyManager extends eqLogic {
 		$cd = (string) $cmd->getCollectDate();
 		$fmt = function ($d) { return ($d === '' || strtotime($d) === false) ? 'inconnue' : date('d/m H:i:s', strtotime($d)); };
 		return $cmd->getHumanName() . ($cmd->getType() === 'info' ? ' = ' . (is_scalar($v) ? $v : json_encode($v)) . ' (valeur du ' . $fmt($vd) . ', relevée le ' . $fmt($cd) . ')' : '');
+	}
+
+	/** Texte reçu d'une commande (scénario, widget) pour le journal : une seule ligne, sans caractère de contrôle, 80 caractères au plus. */
+	public static function logText($_v) {
+		// octets de contrôle remplacés octet par octet (sans /u : un texte en UTF-8 invalide ne doit pas tout effacer)
+		$t = trim((string) preg_replace('/[\x00-\x1F\x7F]+/', ' ', is_scalar($_v) ? (string) $_v : (string) json_encode($_v)));
+		return (mb_strlen($t, 'UTF-8') > 80) ? mb_substr($t, 0, 80, 'UTF-8') . '…' : $t;
 	}
 
 	/** Échappe une valeur pour l'insérer dans une chaîne JavaScript entre apostrophes ou guillemets. */
@@ -267,6 +274,9 @@ class energyManager extends eqLogic {
 	public static function daemon() {
 		try {
 			self::runCycle(false);
+			if ((int) cache::byKey('energyManager::cycle_fails')->getValue(0) !== 0) {
+				cache::set('energyManager::cycle_fails', 0);
+			}
 		} catch (Throwable $e) {
 			// Throwable : attrape aussi les erreurs PHP (TypeError...), sinon le démon s'arrête sans rien dire
 			log::add('energyManager', 'error', 'Cycle en erreur : ' . $e->getMessage() . ' (' . basename($e->getFile()) . ':' . $e->getLine() . ')');
@@ -274,6 +284,24 @@ class energyManager extends eqLogic {
 				self::sendAlert('cycle_error', 'critical', 'Cycle du démon en erreur : ' . $e->getMessage(), time());
 			} catch (Throwable $e2) {
 			}
+			self::cycleFailed();
+		}
+	}
+
+	/**
+	 * Cycle en erreur 3 fois de suite : plus personne ne pilote. Les limites réduites par le plugin (onduleur gardé à 0 W,
+	 * Hoymiles, charge) sont remises une fois à leur maximum, comme au passage en simulation ; un cycle réussi réarme.
+	 */
+	private static function cycleFailed() {
+		try {
+			$n = (int) cache::byKey('energyManager::cycle_fails')->getValue(0) + 1;
+			cache::set('energyManager::cycle_fails', $n);
+			if ($n === 3 && (int) self::cfg('simulation', 1) === 0) {
+				log::add('energyManager', 'error', 'Cycle en erreur 3 fois de suite : limites remises à leur valeur maximale (état sûr) en attendant un cycle réussi.');
+				self::restoreLimits('cycle en erreur répétée : limite remise à sa valeur maximale (état sûr)');
+			}
+		} catch (Throwable $e) {
+			log::add('energyManager', 'error', 'Retour à l\'état sûr après erreurs : ' . $e->getMessage());
 		}
 	}
 
@@ -313,7 +341,11 @@ class energyManager extends eqLogic {
 			cache::set('energyManager::sim_prev', $simNow);
 
 			// mode vacances : début (équipements au rouge), fin (retour au vert), état publié pour le widget
-			$vacActive = self::vacationStep($now);
+			// (en erreur : on garde l'état du cycle précédent, le pilotage continue)
+			$vacActive = ((string) cache::byKey('energyManager::vac_active')->getValue('0') === '1');
+			self::guard('Mode vacances', function () use ($now, &$vacActive) {
+				$vacActive = self::vacationStep($now);
+			});
 
 			$dlgStore = energyManagerDialog::load(cache::byKey('energyManager::dialog')->getValue(''));
 			$state = array(
@@ -379,7 +411,11 @@ class energyManager extends eqLogic {
 			self::guard('Énergie du ballon', function () use ($state, $now) {
 				self::ecsEnergyWatch($state['all_equips'], $now); // mesure des chauffes (indépendante du pilotage)
 			});
-			$fc = self::readSolcast();
+			// prévision en erreur : on pilote sans elle (comme sans Solcast) plutôt que de perdre le cycle
+			$fc = array('kwh' => null, 'low_kwh' => null, 'hourly' => null, 'tomorrow' => null);
+			self::guard('Prévision Solcast', function () use (&$fc) {
+				$fc = self::readSolcast();
+			});
 			$state['forecast_kwh'] = $fc['kwh'];
 			$state['forecast_low_kwh'] = $fc['low_kwh'];
 			$state['forecast_hourly'] = $fc['hourly'];
@@ -509,10 +545,6 @@ class energyManager extends eqLogic {
 	}
 
 	/**
-	 * Créneau tarifaire à une minute du jour (0-1439) d'après les plages d'heures creuses configurées.
-	 * @return array slot ('HC'|'HP'), afternoon (bool : en HC d'après-midi), afternoon_end (minute de fin de l'HC d'après-midi ou null)
-	 */
-	/**
 	 * Mode vacances, appelé à chaque cycle : à l'entrée, les équipements autres que le ballon passent au rouge (arrêt propre, comme le bouton) ;
 	 * à la sortie (minuit le jour de la fin, ou annulation), ceux que le plugin avait mis au rouge reviennent au vert.
 	 * @return bool vrai si le mode vacances est actif
@@ -546,11 +578,16 @@ class energyManager extends eqLogic {
 		foreach (eqLogic::byType('energyManager', true) as $eq) {
 			$type = $eq->getConfiguration('eqType', 'simple');
 			if (($type === 'clim' || $type === 'simple' || $type === 'tesla') && (int) $eq->getConfiguration('piloted', 1) === 1) {
-				$ids[] = (int) $eq->getId();
-				$eq->setConfiguration('piloted', 0);
-				$eq->save(true);
-				$eq->checkAndUpdateCmd('piloted_info', 0);
-				self::releaseEquipment($eq);
+				// un équipement en échec est signalé sans bloquer les autres (sinon l'entrée serait retentée, et le cycle perdu, à chaque tour)
+				try {
+					$eq->setConfiguration('piloted', 0);
+					$eq->save(true);
+					$ids[] = (int) $eq->getId();
+					$eq->checkAndUpdateCmd('piloted_info', 0);
+					self::releaseEquipment($eq);
+				} catch (Throwable $e) {
+					log::add('energyManager', 'warning', 'Mode vacances : « ' . $eq->getName() . ' » n\'a pas pu passer au rouge (' . $e->getMessage() . ').');
+				}
 			}
 		}
 		cache::set('energyManager::vac_prev', implode(',', $ids));
@@ -574,7 +611,7 @@ class energyManager extends eqLogic {
 				$eq->checkAndUpdateCmd('piloted_info', 1);
 				self::engageEquipment($eq);
 				$n++;
-			} catch (Exception $e) {
+			} catch (Throwable $e) {
 				log::add('energyManager', 'warning', 'Fin des vacances : « ' . $eq->getName() . ' » reste au rouge (' . $e->getMessage() . ').');
 			}
 		}
@@ -582,6 +619,10 @@ class energyManager extends eqLogic {
 		log::add('energyManager', 'info', 'Fin du mode vacances : ' . $n . ' équipement(s) remis au vert.');
 	}
 
+	/**
+	 * Créneau tarifaire à une minute du jour (0-1439) d'après les plages d'heures creuses configurées.
+	 * @return array slot ('HC'|'HP'), afternoon (bool : en HC d'après-midi), afternoon_end, afternoon_start (minutes de l'HC d'après-midi ou null)
+	 */
 	public static function hcInfo($_minute) {
 		$slots = energyManagerEngine::parseSlots(self::cfg('hc_slots', ''));
 		$out = array('slot' => energyManagerEngine::slotAt($slots, $_minute), 'afternoon' => false, 'afternoon_end' => null, 'afternoon_start' => null);
@@ -692,7 +733,7 @@ class energyManager extends eqLogic {
 	}
 
 	public static function nightNeedKwh() {
-		return energyManagerEngine::nightNeed(self::nightHistory(), (float) self::cfg('night_kwh_default', 6));
+		return energyManagerEngine::nightNeed(self::nightHistory(), self::cfgNum('night_kwh_default', 6));
 	}
 
 	public static function reserveAuto() {
@@ -702,11 +743,11 @@ class energyManager extends eqLogic {
 	/** Réserve de nuit appliquée (%) : calculée d'après les nuits mesurées, ou réglée à la main avec la jauge. */
 	public static function effectiveReserve() {
 		if (!self::reserveAuto()) {
-			return (float) self::cfg('night_reserve', 50);
+			return self::cfgNum('night_reserve', 50);
 		}
 		return energyManagerEngine::reserveFromNeed(self::nightNeedKwh(), array(
-			'soc_min' => (float) self::cfg('soc_min', 10), 'batt_kwh' => (float) self::cfg('batt_kwh', 16),
-			'night_margin' => (float) self::cfg('night_margin', 15),
+			'soc_min' => self::cfgNum('soc_min', 10), 'batt_kwh' => self::cfgNum('batt_kwh', 16),
+			'night_margin' => self::cfgNum('night_margin', 15),
 		));
 	}
 
@@ -750,7 +791,7 @@ class energyManager extends eqLogic {
 		$last = (int) cache::byKey('energyManager::night_ts')->getValue(0);
 		cache::set('energyManager::night_ts', $_now);
 		$dt = ($last > 0) ? min(120, max(0, $_now - $last)) : 0;
-		$minPv = (float) self::cfg('min_pv', 300);
+		$minPv = self::cfgNum('min_pv', 300);
 		$on = ((int) cache::byKey('energyManager::night_on')->getValue(0) === 1);
 		if (!$on) {
 			if ($pv < $minPv && $_minute >= 17 * 60) {
@@ -845,9 +886,13 @@ class energyManager extends eqLogic {
 		);
 		foreach ($todo as $a) {
 			try {
+				// retour ramené en W (la charge peut être lue en A) ; absent, illisible ou hors plage : dernière valeur envoyée
 				$fb = self::readCmd(self::cfg($a['fb']));
-				$cur = ($fb !== null && is_numeric($fb['value'])) ? (float) $fb['value'] : self::lastSent($a['name'], $a['value']);
-				if ($cur < (float) $a['value'] - 5) {
+				$cur = ($fb !== null) ? self::fbWatts($a['name'], $fb['value'], $a['value']) : null;
+				if ($cur === null) {
+					$cur = self::lastSent($a['name'], $a['value']);
+				}
+				if ($cur < (float) $a['value'] - 60) {
 					$a['reason'] = $_reason;
 					log::add('energyManager', 'info', self::describeAction($a));
 					self::applyAction($a, time());
@@ -963,14 +1008,13 @@ class energyManager extends eqLogic {
 		return true;
 	}
 
-	/** Paramètres du moteur : valeurs du plugin + sélecteurs du widget. */
 	/**
 	 * Minute du jour du « soir » : quand un ciel clair ne donne plus que le talon de la maison (hauteur du soleil, coefficient K appris).
 	 * Sans latitude/longitude de Jeedom ou sans K appris : l'ancienne heure saisie (clé evening_hour, 19 h par défaut). Une ligne de journal par jour.
 	 */
 	public static function eveningMinute() {
 		$now = time();
-		$fallback = (int) round((float) self::cfg('evening_hour', 19) * 60);
+		$fallback = (int) round(self::cfgNum('evening_hour', 19) * 60);
 		$st = self::cacheJson('energyManager::solar_k');
 		$r = energyManagerSolar::evening(array(
 			'lat' => self::jeedomCoord('info::latitude'), 'lon' => self::jeedomCoord('info::longitude'),
@@ -1014,39 +1058,42 @@ class energyManager extends eqLogic {
 		cache::set('energyManager::solar_k', json_encode(energyManagerSolar::kUpdate($st, $day, $sample)));
 	}
 
+	/** Paramètres du moteur : valeurs du plugin + sélecteurs du widget. */
 	public static function engineConfig() {
+		// valeurs numériques lues par cfgNum : une saisie illisible (« 4 000 », « abc ») donne le défaut, jamais 0
+		// (un maximum Hoymiles ou onduleur à 0 couperait la production ou ferait croire à des mesures incohérentes)
 		return array(
-			'soc_min' => (float) self::cfg('soc_min', 10),
-			'batt_target' => (int) self::cfg('batt_target', 100),
-			'charge_max' => (float) self::cfg('charge_max', 3680),
-			'inv_max' => (float) self::cfg('inv_max', 4000),
-			'hoy_max' => (float) self::cfg('hoy_max', 7600),
-			'inj_critical' => (float) self::cfg('inj_critical', 500),
-			'inj_legal' => (float) self::cfg('inj_legal', 3000),
-			'hoy_inj_tol' => (float) self::cfg('hoy_inj_tol', 300),
-			'vac_hoy_w' => (float) self::cfg('vac_hoy_w', 500),
-			'imp_off' => (float) self::cfg('imp_off', 150),
-			'min_pv' => (float) self::cfg('min_pv', 300),
+			'soc_min' => self::cfgNum('soc_min', 10),
+			'batt_target' => (int) self::cfgNum('batt_target', 100),
+			'charge_max' => self::cfgNum('charge_max', 3680),
+			'inv_max' => self::cfgNum('inv_max', 4000),
+			'hoy_max' => self::cfgNum('hoy_max', 7600),
+			'inj_critical' => self::cfgNum('inj_critical', 500),
+			'inj_legal' => self::cfgNum('inj_legal', 3000),
+			'hoy_inj_tol' => self::cfgNum('hoy_inj_tol', 300),
+			'vac_hoy_w' => self::cfgNum('vac_hoy_w', 500),
+			'imp_off' => self::cfgNum('imp_off', 150),
+			'min_pv' => self::cfgNum('min_pv', 300),
 			'tesla_priority' => self::cfg('tesla_priority', 'tesla'),
 			'night_reserve' => self::effectiveReserve(),
-			'battery_threshold' => (float) self::cfg('battery_threshold', 80),
-			'ecs_deadline' => (float) self::cfg('ecs_deadline', 16) * 60,
+			'battery_threshold' => self::cfgNum('battery_threshold', 80),
+			'ecs_deadline' => self::cfgNum('ecs_deadline', 16) * 60,
 			'evening' => (float) self::eveningMinute(),
-			'talon' => (float) self::cfg('talon', 400),
-			'batt_kwh' => (float) self::cfg('batt_kwh', 16),
-			'charge_low' => (float) self::cfg('charge_low', 1000),
-			'charge_medium' => (float) self::cfg('charge_medium', 2500),
+			'talon' => self::cfgNum('talon', 400),
+			'batt_kwh' => self::cfgNum('batt_kwh', 16),
+			'charge_low' => self::cfgNum('charge_low', 1000),
+			'charge_medium' => self::cfgNum('charge_medium', 2500),
 			'charge_choice' => (string) self::cfg('charge_choice', 'high'),
 			// climatisations : délais saisis en minutes, le moteur les lit en secondes
-			'clim_margin' => (float) self::cfg('clim_margin', 200),
-			'clim_start_delay' => (float) self::cfg('clim_start_delay', 10) * 60,
-			'clim_stop_delay' => (float) self::cfg('clim_stop_delay', 30) * 60,
-			'clim_step_interval' => (float) self::cfg('clim_step_interval', 4) * 60,
-			'clim_step' => (float) self::cfg('clim_step', 0.5),
-			'clim_up_w' => (float) self::cfg('clim_up_w', 200),
-			'clim_cruise_w' => (float) self::cfg('clim_cruise_w', 100),
-			'clim_cruise_s' => (float) self::cfg('clim_cruise_min', 5) * 60,
-			'clim_rest_import' => (float) self::cfg('clim_rest_import', 1000),
+			'clim_margin' => self::cfgNum('clim_margin', 200),
+			'clim_start_delay' => self::cfgNum('clim_start_delay', 10) * 60,
+			'clim_stop_delay' => self::cfgNum('clim_stop_delay', 30) * 60,
+			'clim_step_interval' => self::cfgNum('clim_step_interval', 4) * 60,
+			'clim_step' => self::cfgNum('clim_step', 0.5),
+			'clim_up_w' => self::cfgNum('clim_up_w', 200),
+			'clim_cruise_w' => self::cfgNum('clim_cruise_w', 100),
+			'clim_cruise_s' => self::cfgNum('clim_cruise_min', 5) * 60,
+			'clim_rest_import' => self::cfgNum('clim_rest_import', 1000),
 			// soleil direct et batterie (v0.16) : % et minutes saisis, le moteur lit une part (0-1) et des secondes
 			'start_ratio' => max(0.7, min(1.0, self::cfgNum('start_ratio', 100) / 100)),
 			'batt_draw_off' => self::cfgNum('batt_draw_off', 300),
@@ -1056,8 +1103,8 @@ class energyManager extends eqLogic {
 			'ecs_loan_max_w' => self::cfgNum('ecs_loan_max_w', 0),
 			'ecs_loan_min_soc' => self::cfgNum('ecs_loan_min_soc', 0),
 			'batt_eff' => self::battEff()['eff'],
-			'inv_zero_ecs_edf' => (int) self::cfg('inv_zero_ecs_edf', 1),
-			'grey_hold' => (int) self::cfg('grey_hold', 1),
+			'inv_zero_ecs_edf' => (int) self::cfgNum('inv_zero_ecs_edf', 1),
+			'grey_hold' => (int) self::cfgNum('grey_hold', 1),
 		);
 	}
 
@@ -1470,9 +1517,11 @@ class energyManager extends eqLogic {
 		} elseif ($_kind === 'forget') {
 			$in['forget'] = (isset($in['forget']) && is_array($in['forget'])) ? $in['forget'] : array();
 			$in['forget'][] = (string) $_value;
+			$in['forget'] = array_slice($in['forget'], -20); // démon arrêté et clics répétés : la file reste petite
 		} else {
 			$in['answers'] = (isset($in['answers']) && is_array($in['answers'])) ? $in['answers'] : array();
 			$in['answers'][] = $_value;
+			$in['answers'] = array_slice($in['answers'], -20);
 		}
 		cache::set('energyManager::dialog_in', json_encode($in));
 	}
@@ -1642,7 +1691,7 @@ class energyManager extends eqLogic {
 					continue;
 				}
 				$text = energyManagerDialog::skipEdfQuestion(array('water' => $e['water_temp'], 'min_temp' => $e['min_temp'],
-					'skip_min' => (float) self::cfg('ecs_skip_min', 45), 'need_kwh' => energyManagerEngine::ecsNeed($e, $cfg),
+					'skip_min' => self::cfgNum('ecs_skip_min', 45), 'need_kwh' => energyManagerEngine::ecsNeed($e, $cfg),
 					'tomorrow_kwh' => isset($plan['days'][1]['lost']) ? (float) $plan['days'][1]['lost'] : 0.0));
 				if ($text !== null) {
 					if ($skipRule === 'apply') {
@@ -2514,9 +2563,9 @@ class energyManager extends eqLogic {
 		$v = 'off';
 		if (count($vals) > 0) {
 			$m = array_sum($vals) / count($vals);
-			if ($m < (float) self::cfg('season_heat_below', 15)) {
+			if ($m < self::cfgNum('season_heat_below', 15)) {
 				$v = 'heat';
-			} elseif ($m > (float) self::cfg('season_cool_above', 24)) {
+			} elseif ($m > self::cfgNum('season_cool_above', 24)) {
 				$v = 'cool';
 			}
 		}
@@ -2926,9 +2975,14 @@ class energyManager extends eqLogic {
 			return false;
 		}
 		$fbKey = array('hoy' => 'cmd_hoy_limit_fb', 'charge' => 'cmd_charge_limit_fb', 'inv' => 'cmd_inv_limit_fb');
+		// dernière barrière : jamais d'ordre hors de [0 ; maximum configuré], quelle que soit la valeur calculée
+		$maxes = array('hoy' => array('hoy_max', 7600), 'charge' => array('charge_max', 3680), 'inv' => array('inv_max', 4000));
+		if (isset($maxes[$_fbName])) {
+			$_value = max(0.0, min(self::cfgNum($maxes[$_fbName][0], $maxes[$_fbName][1]), (float) $_value));
+		}
 		$before = isset($fbKey[$_fbName]) && trim((string) self::cfg($fbKey[$_fbName])) !== '' ? self::cmdTrace(self::cfg($fbKey[$_fbName])) : 'aucun retour configuré';
 		$unit = self::limitUnit($_fbName);
-		$send = energyManagerEngine::chargeCmdValue($_value, $unit, (float) self::cfg('charge_volt', 52.6));
+		$send = energyManagerEngine::chargeCmdValue($_value, $unit, self::cfgNum('charge_volt', 52.6));
 		$cmd->execCmd(array('slider' => $send));
 		log::add('energyManager', 'debug', 'Ordre exécuté à ' . self::hms($_now) . ' : ' . $cmd->getHumanName() . ' ← ' . $_value . ' W'
 			. ($unit === 'A' ? ' (' . $send . ' A)' : '') . ' ; retour avant l\'ordre : ' . $before);
@@ -2975,7 +3029,7 @@ class energyManager extends eqLogic {
 		if ((int) self::cfg('pilot_active', 1) !== 1) {
 			return;
 		}
-		$wanted = (int) round((float) self::cfg('battery_threshold', 80));
+		$wanted = (int) round(self::cfgNum('battery_threshold', 80));
 		foreach (eqLogic::byType('energyManager', true) as $eq) {
 			if ($eq->getConfiguration('eqType') !== 'tesla' || (int) $eq->getConfiguration('piloted', 1) !== 1) {
 				continue;
@@ -3016,7 +3070,7 @@ class energyManager extends eqLogic {
 			}
 			$tol = ($name === 'hoy') ? 100 : 60;
 			$maxes = array('hoy' => array('hoy_max', 7600), 'charge' => array('charge_max', 3680), 'inv' => array('inv_max', 4000));
-			$fbW = self::fbWatts($name, $fb['value'], (float) self::cfg($maxes[$name][0], $maxes[$name][1]));
+			$fbW = self::fbWatts($name, $fb['value'], self::cfgNum($maxes[$name][0], $maxes[$name][1]));
 			$match = $fbW !== null && abs($fbW - (float) $p['value']) <= $tol;
 			// retour relevé avant l'ordre : il ne dit rien de l'ordre. 5 s après l'envoi, on demande une relecture (au plus toutes les 30 s).
 			$staleFb = (time() - $fb['age']) < (int) $p['t'];
@@ -3178,7 +3232,7 @@ class energyManager extends eqLogic {
 			return;
 		}
 		try {
-			$payload = json_encode(array('content' => $text), JSON_INVALID_UTF8_SUBSTITUTE);
+			$payload = energyManagerDialog::webhookPayload($text, preg_replace('/\D/', '', $mention));
 			if ($payload === false) {
 				log::add('energyManager', 'warning', 'Notification Discord impossible : message non encodable en JSON.');
 				return;
@@ -3245,7 +3299,7 @@ class energyManager extends eqLogic {
 			cache::set('energyManager::ecs_plan', $plan);
 		}
 		$main->checkAndUpdateCmd('active_info', (int) self::cfg('pilot_active', 1));
-		$main->checkAndUpdateCmd('threshold_info', (float) self::cfg('battery_threshold', 80));
+		$main->checkAndUpdateCmd('threshold_info', self::cfgNum('battery_threshold', 80));
 		$main->checkAndUpdateCmd('reserve_info', self::effectiveReserve());
 		$main->checkAndUpdateCmd('reserve_text', self::reserveText());
 		$main->checkAndUpdateCmd('reserve_auto_info', self::reserveAuto() ? 1 : 0);
@@ -3337,7 +3391,7 @@ class energyManager extends eqLogic {
 			$mems[$k] = self::cacheJson('energyManager::mem_preview::' . $k);
 		}
 		$teslaTxt = 'teslasmartcharge : priorité ' . ((self::cfg('tesla_priority', 'tesla') === 'tesla') ? 'voiture' : 'maison')
-			. ', seuil ' . round((float) self::cfg('battery_threshold', 80)) . ' %';
+			. ', seuil ' . round(self::cfgNum('battery_threshold', 80)) . ' %';
 		$res = energyManagerPreview::compute($_state, $_realMem, $_active, $_simulation, $mems, $teslaTxt);
 
 		// mémoires des passes (distinctes de energyManager::mem) ; celles des passes disparues sont supprimées
@@ -3693,15 +3747,22 @@ class energyManagerCmd extends cmd {
 					$eq->checkAndUpdateCmd('sim_info', 0);
 					break;
 				case 'threshold_set':
-					$v = isset($_options['slider']) ? (float) $_options['slider'] : (float) energyManager::cfg('battery_threshold', 80);
-					$v = max(0, min(100, round($v)));
+					// valeur non numérique (scénario mal écrit, champ vide) : ignorée, jamais lue comme 0
+					if (!isset($_options['slider']) || !is_numeric($_options['slider'])) {
+						log::add('energyManager', 'warning', 'Seuil Tesla : valeur illisible « ' . energyManager::logText(isset($_options['slider']) ? $_options['slider'] : '') . ' », réglage inchangé.');
+						break;
+					}
+					$v = max(0, min(100, round((float) $_options['slider'])));
 					config::save('battery_threshold', $v, 'energyManager');
 					$eq->checkAndUpdateCmd('threshold_info', $v);
 					if ((int) energyManager::cfg('simulation', 1) !== 1) { energyManager::syncTeslaThreshold(); }
 					break;
 				case 'reserve_set':
-					$v = isset($_options['slider']) ? (float) $_options['slider'] : (float) energyManager::cfg('night_reserve', 50);
-					$v = max(0, min(100, round($v)));
+					if (!isset($_options['slider']) || !is_numeric($_options['slider'])) {
+						log::add('energyManager', 'warning', 'Réserve de nuit : valeur illisible « ' . energyManager::logText(isset($_options['slider']) ? $_options['slider'] : '') . ' », réglage inchangé.');
+						break;
+					}
+					$v = max(0, min(100, round((float) $_options['slider'])));
 					config::save('night_reserve', $v, 'energyManager');
 					config::save('reserve_auto', 0, 'energyManager'); // un réglage à la main passe en manuel
 					$eq->checkAndUpdateCmd('reserve_info', $v);
@@ -3729,7 +3790,7 @@ class energyManagerCmd extends cmd {
 				case 'vacation_set':
 					$vc = energyManagerVacation::command(isset($_options['message']) ? $_options['message'] : '');
 					if ($vc === null) {
-						log::add('energyManager', 'warning', 'Vacances : valeur illisible « ' . (isset($_options['message']) ? $_options['message'] : '') . ' » (attendu : AAAA-MM-JJ HH:MM;AAAA-MM-JJ HH:MM ou off).');
+						log::add('energyManager', 'warning', 'Vacances : valeur illisible « ' . energyManager::logText(isset($_options['message']) ? $_options['message'] : '') . ' » (attendu : AAAA-MM-JJ HH:MM;AAAA-MM-JJ HH:MM ou off).');
 						break;
 					}
 					config::save('vacation', ($vc === 'off') ? '' : $vc, 'energyManager');
@@ -3739,7 +3800,7 @@ class energyManagerCmd extends cmd {
 				case 'dialog_reply':
 					$reply = energyManagerDialog::parseReply(isset($_options['message']) ? $_options['message'] : '');
 					if ($reply === null) {
-						log::add('energyManager', 'warning', 'Réponse illisible : « ' . (isset($_options['message']) ? $_options['message'] : '') . ' » (attendu : numéro;OUI ou numéro;NON).');
+						log::add('energyManager', 'warning', 'Réponse illisible : « ' . energyManager::logText(isset($_options['message']) ? $_options['message'] : '') . ' » (attendu : numéro;OUI ou numéro;NON).');
 						break;
 					}
 					energyManager::dialogInbox('answer', array($reply[0], $reply[1], time()));

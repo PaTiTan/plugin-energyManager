@@ -353,5 +353,17 @@ check('AQ4 sans réponse : pas d\'absence, nouvelle question pas avant 12 h', $e
 $wait = $D::absenceFromAnswers($st, $hm(12));
 check('AQ5 encore en attente : rien ne change', $wait['absence'] === array('q' => $st['seq']));
 
+// Webhook Discord : seule la personne configurée peut être notifiée, message tenu sous la limite de 2000 caractères
+$ok = method_exists($D, 'webhookPayload');
+check('WH0 webhookPayload existe', $ok);
+if ($ok) {
+	$p = json_decode($D::webhookPayload('🚨 <@123456789> **Energy Manager** : « @everyone » ' . str_repeat('é', 2500), '123456789'), true);
+	check('WH1 mentions limitées à l\'utilisateur configuré', $p['allowed_mentions'] === array('parse' => array(), 'users' => array('123456789')));
+	check('WH2 contenu tronqué sous 2000 caractères', mb_strlen($p['content'], 'UTF-8') <= 1900 && mb_substr($p['content'], -1, 1, 'UTF-8') === '…');
+	$p = json_decode($D::webhookPayload('court @here', ''), true);
+	check('WH3 sans utilisateur : aucune mention', $p['allowed_mentions'] === array('parse' => array()) && $p['content'] === 'court @here');
+	check('WH4 UTF-8 invalide : encodable', $D::webhookPayload("abc \xff", '') !== false);
+}
+
 echo PHP_EOL . ($fail === 0 ? 'Tous les tests passent.' : $fail . ' test(s) en échec.') . PHP_EOL;
 exit($fail === 0 ? 0 : 1);

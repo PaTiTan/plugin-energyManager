@@ -780,6 +780,24 @@ class energyManagerDialog {
 		return array('store' => $_st, 'send' => $send);
 	}
 
+	/**
+	 * Corps JSON d'un webhook Discord : contenu tenu à 1900 caractères (limite Discord : 2000) et mentions limitées à l'utilisateur
+	 * configuré (un nom d'équipement ou un texte contenant « @everyone » ne notifie personne d'autre).
+	 * @param string $_mentionId identifiant Discord de l'utilisateur ('' : aucune mention)
+	 * @return string|false
+	 */
+	public static function webhookPayload($_text, $_mentionId) {
+		$t = mb_convert_encoding((string) $_text, 'UTF-8', 'UTF-8');
+		if (mb_strlen($t, 'UTF-8') > 1900) {
+			$t = mb_substr($t, 0, 1899, 'UTF-8') . '…';
+		}
+		$allowed = array('parse' => array());
+		if (preg_match('/^\d{5,}$/', (string) $_mentionId)) {
+			$allowed['users'] = array((string) $_mentionId);
+		}
+		return json_encode(array('content' => $t, 'allowed_mentions' => $allowed), JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+	}
+
 	/* ---------- Une fois par jour ---------- */
 
 	public static function doneToday(array $_st, $_key, $_now) {

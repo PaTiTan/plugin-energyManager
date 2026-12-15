@@ -25,7 +25,6 @@ try {
 
 	ajax::init();
 
-	/* Équipement clim : commandes retrouvées sur l'équipement jMQTT choisi (rôle => libellé, trouvée, nom de la commande). */
 	if (init('action') == 'forget_rule') {
 		// règle apprise à oublier : passe par la file du dialogue, appliquée par le démon au cycle suivant
 		$sit = (string) init('sit');
@@ -36,6 +35,7 @@ try {
 		ajax::success();
 	}
 
+	/* Équipement clim : commandes retrouvées sur l'équipement jMQTT choisi (rôle => libellé, trouvée, nom de la commande). */
 	if (init('action') == 'clim_detect') {
 		$det = energyManager::climCommandsById((int) init('eqlogic'));
 		$out = array();
