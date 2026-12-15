@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.19.1
+
+Revue complète du code : sécurité, fiabilité et retour à l'état sûr. Aucun changement de réglage à faire.
+
+- **Mesures périmées ou incohérentes : l'onduleur revient à son maximum.** Quand le plugin cesse de piloter faute de mesures fiables, la garde de la batterie à 0 W (Tesla, chauffe EDF du ballon, période grise, garde de la nuit) est levée, comme le prévoyait la conception. La limite Hoymiles et la charge ne bougent pas (sans mesure du réseau, relever le Hoymiles pourrait faire injecter).
+- **Cycle en erreur 3 fois de suite : retour à l'état sûr.** Les limites réduites par le plugin (onduleur, Hoymiles, charge) sont remises une fois à leur maximum, comme au passage en simulation ; un cycle réussi réarme la sécurité. Jamais en simulation.
+- **Une panne ne bloque plus tout le cycle** : prévision Solcast illisible, sonde extérieure, prise ou marge de la Tesla, équipement qui ne s'enregistre pas à l'entrée en vacances. L'erreur est journalisée et le pilotage continue sans cette donnée.
+- **Une commande action choisie par erreur à la place d'une sonde n'est plus exécutée.** Les sondes extérieures et les compteurs du jour ne lisent que des commandes info.
+- **Réglages illisibles** (« 4 000 », lettres) : la valeur par défaut est utilisée, jamais 0. Un maximum Hoymiles lu à 0 faisait croire à des mesures incohérentes.
+- **Ordres bornés** : une limite n'est jamais envoyée hors de [0 ; maximum configuré].
+- **Correctif : passage en simulation avec une charge réglée en ampères.** La remise des limites comparait le retour en A à un maximum en W et renvoyait l'ordre inutilement.
+- **Discord** : seule la personne configurée peut être mentionnée par un webhook (un nom d'équipement contenant « @everyone » ne notifie plus personne), message tronqué sous la limite de Discord.
+- **Commandes du widget et des scénarios** : seuil Tesla et réserve de nuit non numériques ignorés (ils étaient lus comme 0) ; texte saisi journalisé sur une ligne.
+- **Plages d'heures creuses** : une heure impossible (« 25:99 ») est ignorée au lieu de mettre toute la journée en heures creuses.
+- **Avis** : « surplus 3300 W ≥ 2000 W, stabilisation après le dernier démarrage » au lieu de « 3300 W < 2000 W (stabilisation) ».
+- **Tests** : nouvelle imitation de Jeedom (`tests/mock/core.inc.php`) et `tests/integration_test.php`, qui fait tourner des cycles complets (radiateur, ballon, Tesla, clim jMQTT, Solcast) en réel et en simulation, et vérifie chaque correctif.
+
 ## 0.19.0
 
 Quatrième étape de la « mini IA » : les cinq anticipations sont là, et le plugin apprend de tes réponses.
