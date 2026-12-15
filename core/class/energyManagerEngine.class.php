@@ -110,6 +110,21 @@ class energyManagerEngine {
 	 *   season ('heat'|'cool'|'off', saison des clims), clim_group_modes (groupe => modes lus de tous ses splits)
 	 * @return array actions, alerts, info, mem
 	 */
+	/**
+	 * Retour de sécurité (donnée périmée, absente ou incohérente) : l'onduleur gardé à 0 W (Tesla, chauffe EDF, période grise,
+	 * garde de nuit) est remis à son maximum, la garde n'ayant de sens qu'avec des mesures fraîches (spec mini IA § 5.1-6).
+	 * Les autres limites ne bougent pas : sans mesure du réseau, relever le Hoymiles pourrait faire injecter.
+	 */
+	private static function safeInverter(array $out, array $s, array $cfg) {
+		$cur = (isset($s['inv_limit']) && is_numeric($s['inv_limit'])) ? (float) $s['inv_limit'] : (float) $cfg['inv_max'];
+		if ($cur < (float) $cfg['inv_max'] - 5) {
+			$out['actions'][] = array('type' => 'inv_limit', 'value' => round((float) $cfg['inv_max']),
+				'reason' => 'état sûr (' . $out['info']['decision'] . ') : onduleur remis à sa valeur maximale');
+		}
+		$out['mem']['inv_hold'] = '';
+		return $out;
+	}
+
 	public static function decide(array $s) {
 		// question « sauter la chauffe EDF du ballon cet après-midi » répondue OUI (ou règle apprise) : l'heure creuse de l'après-midi ne sert pas aujourd'hui
 		if (!empty($s['ecs_skip_edf'])) {
@@ -154,7 +169,7 @@ class energyManagerEngine {
 			$out['info']['decision'] = 'Sécurité : données obsolètes, aucun pilotage';
 			$out['info']['equips'] = self::avisNone($s, $out['info']['decision']);
 			$out['info']['flows'] = array();
-			return $out;
+			return self::safeInverter($out, $s, $cfg);
 		}
 		foreach (array('grid', 'pv', 'soc') as $k) {
 			if (!isset($s[$k]) || !is_numeric($s[$k])) {
@@ -163,7 +178,7 @@ class energyManagerEngine {
 				$out['info']['decision'] = 'Sécurité : donnée absente (' . $k . ')';
 				$out['info']['equips'] = self::avisNone($s, $out['info']['decision']);
 				$out['info']['flows'] = array();
-				return $out;
+				return self::safeInverter($out, $s, $cfg);
 			}
 		}
 		if ($s['soc'] < 0 || $s['soc'] > 100 || $s['pv'] < -50 || $s['pv'] > $cfg['hoy_max'] * 1.3) {
@@ -172,7 +187,7 @@ class energyManagerEngine {
 			$out['info']['decision'] = 'Sécurité : données incohérentes';
 			$out['info']['equips'] = self::avisNone($s, $out['info']['decision']);
 			$out['info']['flows'] = array();
-			return $out;
+			return self::safeInverter($out, $s, $cfg);
 		}
 
 		$grid = (float) $s['grid'];

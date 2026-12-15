@@ -63,6 +63,15 @@ $r = energyManagerEngine::decide(base(array('stale' => array('grid'))));
 check('donnée périmée : aucune action', count($r['actions']) === 0);
 check('donnée périmée : alerte', $r['alerts'][0]['key'] === 'stale');
 
+// 1b. Données périmées ou incohérentes avec l'onduleur gardé à 0 W : état sûr, onduleur remis au maximum (spec mini IA § 5.1-6)
+$r = energyManagerEngine::decide(base(array('stale' => array('grid'), 'inv_limit' => 0, 'mem' => array('inv_hold' => 'période grise : …'))));
+$a = find_action($r, 'inv_limit');
+check('S1 donnée périmée, onduleur à 0 W : remis au maximum', $a !== null && $a['value'] == 4000 && strpos($a['reason'], 'état sûr') !== false && $r['mem']['inv_hold'] === '');
+$r = energyManagerEngine::decide(base(array('soc' => 140, 'inv_limit' => 0)));
+check('S2 donnée incohérente, onduleur à 0 W : remis au maximum', ($a = find_action($r, 'inv_limit')) !== null && $a['value'] == 4000);
+$r = energyManagerEngine::decide(base(array('stale' => array('grid'), 'inv_limit' => 4000, 'hoy_limit' => 500)));
+check('S3 donnée périmée, onduleur déjà au maximum : aucune action (Hoymiles inchangé, injection inconnue)', count($r['actions']) === 0);
+
 // 2. SOC incohérent
 $r = energyManagerEngine::decide(base(array('soc' => 140)));
 check('SOC incohérent : aucune action', count($r['actions']) === 0 && $r['alerts'][0]['key'] === 'incoherent');
