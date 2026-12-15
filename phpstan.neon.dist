@@ -1,0 +1,62 @@
+# Analyse statique (développement seulement, aucune dépendance dans le dépôt) :
+#   php phpstan.phar analyse --memory-limit=1G
+# Jeedom n'est pas installé en développement : tests/mock/core.inc.php
+# fournit les classes du cœur (eqLogic, cmd, cache, config, log...) imitées.
+parameters:
+    level: 6
+    paths:
+        - core
+        - plugin_info
+        - desktop/php
+    bootstrapFiles:
+        - tests/mock/core.inc.php
+    ignoreErrors:
+        # --- Niveau 6 : le code n'annote pas ses tableaux ni ses paramètres en PHPDoc (style du projet, 850 cas) ;
+        #     ces quatre identifiants sont les seuls relevés au niveau 6, les autres contrôles restent actifs. ---
+        - identifier: missingType.parameter
+        - identifier: missingType.return
+        - identifier: missingType.iterableValue
+        - identifier: missingType.property
+        # --- Faux positifs : symboles du cœur Jeedom que l'imitation des tests ne définit pas ---
+        - '#^Function (include_file|isConnect|init|displayException|sendVarToJS) not found\.$#'
+        - '#unknown class (ajax|cron|plugin|jeeObject)\.$#'
+        - '#^Instantiated class cron not found\.$#'
+        # --- Faux positifs : array_filter($t, 'strlen') garde les chaînes non vides ;
+        #     strlen() renvoie un entier, PHP l'accepte comme booléen (PHPStan veut un bool strict). ---
+        -
+            message: '#^Parameter \#2 \$callback of function array_filter expects#'
+            identifier: argument.type
+            paths:
+                - core/class/energyManager.class.php
+                - core/class/energyManagerDialog.class.php
+        # --- Redondances défensives voulues, sans effet : isset($x) && $x !== null (isset exclut déjà null),
+        #     is_numeric() sur une valeur déjà numérique, branche « eau inconnue » d'un message. Le nombre
+        #     exact par fichier est fixé : une nouvelle occurrence est de nouveau signalée. ---
+        -
+            identifier: notIdentical.alwaysTrue
+            path: core/class/energyManager.class.php
+            count: 4
+        -
+            identifier: notIdentical.alwaysTrue
+            path: core/class/energyManagerClim.class.php
+            count: 3
+        -
+            identifier: function.alreadyNarrowedType
+            path: core/class/energyManagerClim.class.php
+            count: 1
+        -
+            identifier: notIdentical.alwaysTrue
+            path: core/class/energyManagerDialog.class.php
+            count: 1
+        -
+            identifier: identical.alwaysFalse
+            path: core/class/energyManagerDialog.class.php
+            count: 1
+        -
+            identifier: notIdentical.alwaysTrue
+            path: core/class/energyManagerEngine.class.php
+            count: 3
+        -
+            identifier: identical.alwaysFalse
+            path: core/class/energyManagerEngine.class.php
+            count: 2
