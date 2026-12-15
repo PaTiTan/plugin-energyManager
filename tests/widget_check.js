@@ -83,13 +83,19 @@ for (const version of ['dashboard', 'mobile']) {
 	check(version + ' P2 interrupteur rouge : encadré dans la case Batterie, charge et décharge seulement', d['batfo-u1'].style.display !== 'none'
 		&& d['batpv-u1'].innerHTML.indexOf('Si piloté') !== -1 && d['batpv-u1'].innerHTML.indexOf('RÉGLERAIT') !== -1 && d['batpv-u1'].innerHTML.indexOf('charge → 1500 W (SOC bas)') !== -1
 		&& d['batpv-u1'].innerHTML.indexOf('Hoymiles') === -1 && d['batpv-u1'].innerHTML.indexOf('teslasmartcharge') === -1)
-	check(version + ' P2b la case Batterie s\'agrandit, le schéma aussi', d['batr-u1'].attrs.height === 118 && d['batclipr-u1'].attrs.height === 118 && d['batfill-u1'].attrs.height === 118 && d['schema-u1'].attrs.viewBox === '0 0 560 308')
+	check(version + ' P2b la case Batterie s\'agrandit, le schéma aussi', d['batr-u1'].attrs.height === 118 && d['batclipr-u1'].attrs.height === 118 && d['batfill-u1'].attrs.height === 118)
 	d = box({ sim_info_val: '1', preview_limits_val: 'Hoymiles inchangé · charge inchangée · onduleur inchangé' })
 	check(version + ' P3 simulation, rien à changer : « INCHANGÉES » (vert)', d['batfo-u1'].style.display !== 'none' && d['batpv-u1'].innerHTML.indexOf('INCHANGÉES') !== -1 && d['batpv-u1'].innerHTML.indexOf('v-keep') !== -1)
 	d = box({ active_info_val: '0', preview_limits_val: 'Sécurité : mesures périmées, aucune décision' })
 	check(version + ' P4 texte libre (sécurité) : affiché en entier', d['batpv-u1'].innerHTML.indexOf('Sécurité : mesures périmées, aucune décision') !== -1 && d['batpv-u1'].innerHTML.indexOf('ATTENDRAIT') !== -1)
 	d = box({ preview_limits_val: lim })
-	check(version + ' P5 le pilotage agit : encadré masqué, cases à leur taille d\'origine', d['batfo-u1'].style.display === 'none' && d['batpv-u1'].innerHTML === '' && d['batr-u1'].attrs.height === 72 && d['batclipr-u1'].attrs.height === 72 && d['schema-u1'].attrs.viewBox === '0 0 560 262')
+	check(version + ' P5 le pilotage agit : encadré masqué, cases à leur taille d\'origine', d['batfo-u1'].style.display === 'none' && d['batpv-u1'].innerHTML === '' && d['batr-u1'].attrs.height === 72 && d['batclipr-u1'].attrs.height === 72)
+	// le dessin garde la même hauteur avec ou sans l'encadré : sinon tout le widget change d'échelle quand il apparaît ou disparaît
+	{
+		const vb = (html0.match(/<svg class="schema"[^>]*viewBox="([^"]+)"/) || [])[1]
+		const on = box({ active_info_val: '0', preview_limits_val: lim }), off = box({ preview_limits_val: lim })
+		check(version + ' P8 hauteur du dessin constante : viewBox fixe et jamais modifié par le script', vb === '0 0 560 308' && code.indexOf("el('schema')") === -1 && on['schema-u1'] === undefined && off['schema-u1'] === undefined)
+	}
 	d = box({ active_info_val: '0', preview_limits_val: '' })
 	check(version + ' P6 aucun aperçu des limites : encadré masqué', d['batfo-u1'].style.display === 'none' && d['batr-u1'].attrs.height === 72)
 	d = box({ active_info_val: '0', preview_limits_val: 'charge → 1500 W (a < b & "c")' })

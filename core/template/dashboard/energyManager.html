@@ -111,7 +111,7 @@
 		<div class="master"><span class="led r" id="led-#uid#" title="Pilotage par energyManager : cliquer pour activer / désactiver"></span> <span id="ledtxt-#uid#"></span>
 			<a class="btn btn-xs btn-default emsg" id="msg-#uid#" title="Messages du plugin"><i class="far fa-comment"></i> Messages<span class="msgn" id="msgn-#uid#" style="display:none"></span></a></div>
 		<div class="sch" id="sch-#uid#">
-		<svg class="schema" id="schema-#uid#" viewBox="0 0 560 262" xmlns="http://www.w3.org/2000/svg">
+		<svg class="schema" id="schema-#uid#" viewBox="0 0 560 308" xmlns="http://www.w3.org/2000/svg">
 			<defs><clipPath id="batclip-#uid#"><rect id="batclipr-#uid#" width="200" height="72" rx="10"/></clipPath><clipPath id="chgclip-#uid#"><rect x="164" y="5" width="30" height="51" rx="6"/></clipPath></defs>
 			<!-- fils : l'épaisseur suit la puissance (voir setFlow) -->
 			<path class="wire" id="wpv-#uid#" d="M120 45 H280 V114"/>
@@ -544,12 +544,11 @@
 				el('led').className = 'led ' + (activeOn ? 'g' : 'r')
 				el('ledtxt').textContent = activeOn ? 'Pilotage actif' : 'Pilotage désactivé : rien n\'est commandé'
 				var real = (String(V.act) !== '0') && (String(V.sim) !== '1')
-				// encadré « Si piloté » de la case Batterie : seulement quand le plugin ne commande pas ; les cases Batterie et Limites et le schéma grandissent avec lui
+				// encadré « Si piloté » de la case Batterie : seulement quand le plugin ne commande pas ; la case Batterie grandit avec lui, le dessin garde sa hauteur (sinon tout change d'échelle)
 				var showL = !real && String(V.plim) !== ''
 				el('batfo').style.display = showL ? '' : 'none'
 				el('batpv').innerHTML = showL ? limitsBox(V.plim) : ''
 				el('batr').setAttribute('height', showL ? 118 : 72); el('batclipr').setAttribute('height', showL ? 118 : 72); el('batfill').setAttribute('height', showL ? 118 : 72)
-				el('schema').setAttribute('viewBox', '0 0 560 ' + (showL ? 308 : 262))
 				// jauge de la batterie : niveau, réserve de nuit, cible, et niveau prévu au soir (plan)
 				var soc = Math.max(0, Math.min(100, num(V.soc))), pj = parseJ(V.plan), eve = (pj && pj.days && pj.days[0]) ? pj.days[0].evening_soc : null
 				var okp = function (p) { return p !== null && p !== undefined && p !== '' && !isNaN(parseFloat(p)) }
