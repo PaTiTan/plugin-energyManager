@@ -650,6 +650,8 @@ check('avis : attendrait', $v($r, 1)['verdict'] === 'wait' && strpos($v($r, 1)['
 // 40c. stabilisation
 $r = energyManagerEngine::decide(base(array('grid' => -1450, 'equips' => array(rad(1)), 'mem' => array('last_start' => 1000000 - 10))));
 check('avis : stabilisation', $v($r, 1)['verdict'] === 'wait' && strpos($v($r, 1)['text'], 'stabilisation') !== false);
+// 40c'. surplus suffisant pendant la stabilisation : le texte ne dit pas « 1450 W < 1000 W »
+check('avis : stabilisation avec surplus suffisant, comparaison juste', $v($r, 1)['verdict'] === 'wait' && strpos($v($r, 1)['text'], ' < ') === false && strpos($v($r, 1)['text'], '≥') !== false);
 // 40d. un démarrage par cycle : le second attend le prochain cycle
 $r = energyManagerEngine::decide(base(array('grid' => -3000, 'equips' => array(rad(1), rad(2)))));
 check('avis : second démarrage au prochain cycle', $v($r, 1)['verdict'] === 'on' && $v($r, 2)['verdict'] === 'wait' && strpos($v($r, 2)['text'], 'prochain cycle') !== false);
@@ -957,6 +959,9 @@ $nuit = energyManagerEngine::parseSlots('22:00-06:00');
 check('plage à cheval sur minuit : 23h = HC', energyManagerEngine::slotAt($nuit, 23 * 60) === 'HC');
 check('plage à cheval sur minuit : 7h = HP', energyManagerEngine::slotAt($nuit, 7 * 60) === 'HP');
 check('plages : texte invalide = aucune plage', count(energyManagerEngine::parseSlots('n\'importe quoi')) === 0);
+// heure impossible (saisie à la main) : plage ignorée, sinon « 25:99-26:00 » ferait toute la journée en heures creuses
+$bad = energyManagerEngine::parseSlots('25:99-26:00;14:00-16:00;10:60-11:00');
+check('plages : heure impossible ignorée', count($bad) === 1 && $bad[0][0] === 840 && energyManagerEngine::slotAt($bad, 600) === 'HP');
 check('plages : valeur déjà décodée par Jeedom = aucune plage, sans erreur', count(energyManagerEngine::parseSlots(array(array('s' => '01:00')))) === 0);
 check('plages : format 22h00 accepté', count(energyManagerEngine::parseSlots('22h00-06h00')) === 1);
 

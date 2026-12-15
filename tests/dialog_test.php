@@ -353,6 +353,17 @@ check('AQ4 sans réponse : pas d\'absence, nouvelle question pas avant 12 h', $e
 $wait = $D::absenceFromAnswers($st, $hm(12));
 check('AQ5 encore en attente : rien ne change', $wait['absence'] === array('q' => $st['seq']));
 
+// Magasin abîmé (cache corrompu) : entrées illisibles écartées, sans avertissement PHP
+$warn = 0;
+set_error_handler(function () use (&$warn) { $warn++; return true; });
+$bad = $D::load('{"msgs":[{"id":1,"t":1,"k":"expl","x":["a"],"r":0}],"discord":{"queue":[1,{"s":"a"},{"s":"b","topic":"c","t":5}]}}');
+$D::view($bad, 100);
+$D::discordQueue($bad, 'z', 'y', 100);
+$D::discordFlush($bad, 100, array());
+restore_error_handler();
+check('LD1 magasin abîmé : aucun avertissement', $warn === 0);
+check('LD2 magasin abîmé : entrées illisibles écartées', count($bad['msgs']) === 0 && count($bad['discord']['queue']) === 1);
+
 // Webhook Discord : seule la personne configurée peut être notifiée, message tenu sous la limite de 2000 caractères
 $ok = method_exists($D, 'webhookPayload');
 check('WH0 webhookPayload existe', $ok);

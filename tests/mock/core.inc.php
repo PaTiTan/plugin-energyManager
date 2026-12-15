@@ -164,6 +164,15 @@ class cmd {
 	public static function byId($_id) {
 		return isset(self::$byIds[$_id]) ? self::$byIds[$_id] : null;
 	}
+	public static function byEqLogicId($_id) {
+		$out = array();
+		foreach (self::$byIds as $c) {
+			if (is_object($c->eq) && (int) $c->eq->getId() === (int) $_id) {
+				$out[] = $c;
+			}
+		}
+		return $out;
+	}
 	public function execCmd($_options = null) {
 		if ($this->throws) {
 			throw new Exception('commande en panne');
@@ -307,6 +316,9 @@ class eqLogic {
 	public function getHumanName() {
 		return '[Test][' . $this->name . ']';
 	}
+	public function getEqType_name() {
+		return $this->eqType_name;
+	}
 	public function getIsEnable() {
 		return $this->isEnable;
 	}
@@ -338,14 +350,22 @@ class eqLogic {
 	public function getCmd($_type = null, $_logicalId = null) {
 		if ($_logicalId === null) {
 			$out = array();
-			foreach ($this->cmds as $c) {
-				if ($_type === null || $c->getType() === $_type) {
+			foreach (array_merge(array_values($this->cmds), cmd::byEqLogicId($this->id)) as $c) {
+				if (($_type === null || $c->getType() === $_type) && !in_array($c, $out, true)) {
 					$out[] = $c;
 				}
 			}
 			return $out;
 		}
-		return isset($this->cmds[$_logicalId]) ? $this->cmds[$_logicalId] : null;
+		if (isset($this->cmds[$_logicalId])) {
+			return $this->cmds[$_logicalId];
+		}
+		foreach (cmd::byEqLogicId($this->id) as $c) {
+			if ($c->getLogicalId() === $_logicalId && ($_type === null || $c->getType() === $_type)) {
+				return $c;
+			}
+		}
+		return null;
 	}
 	public function checkAndUpdateCmd($_logicalId, $_value) {
 		if (!isset($this->cmds[$_logicalId])) {

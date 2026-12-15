@@ -1545,7 +1545,8 @@ class energyManager extends eqLogic {
 		if (!is_object($c) || $c->getType() !== 'info') {
 			return null;
 		}
-		$v = energyManagerHabits::toKwh($c->execCmd(), (string) $c->getUnite());
+		$r = self::readCmdObj($c);
+		$v = ($r === null) ? null : energyManagerHabits::toKwh($r['value'], (string) $c->getUnite());
 		return ($v === null) ? null : round($v, 3);
 	}
 
@@ -2519,7 +2520,8 @@ class energyManager extends eqLogic {
 		if (!is_object($cmd)) {
 			return null;
 		}
-		$v = mb_strtolower(trim((string) $cmd->execCmd()));
+		$r = self::readCmdObj($cmd); // commande en panne : état inconnu, sans arrêter le cycle
+		$v = ($r !== null && is_scalar($r['value'])) ? mb_strtolower(trim((string) $r['value'])) : '';
 		if ($v === '') {
 			return null;
 		}
@@ -2528,9 +2530,8 @@ class energyManager extends eqLogic {
 
 	/** Marge de teslasmartcharge (W, -300 à +300) : négative = soutirage EDF toléré. 0 si inconnue. */
 	public static function teslaMargin($_eq) {
-		$cmd = self::teslaInfoCmd($_eq, 'cmd_margin', 'marge_actuelle');
-		$v = is_object($cmd) ? $cmd->execCmd() : null;
-		return is_numeric($v) ? (float) $v : 0.0;
+		$r = self::readCmdObj(self::teslaInfoCmd($_eq, 'cmd_margin', 'marge_actuelle'));
+		return ($r !== null && is_numeric($r['value'])) ? (float) $r['value'] : 0.0;
 	}
 
 	/** Saison de chauffe/refroidissement selon les 2 sondes extérieures (moyenne 24 h). */
@@ -2542,7 +2543,8 @@ class energyManager extends eqLogic {
 		$vals = array();
 		foreach (array('cmd_temp_ext_front', 'cmd_temp_ext_back') as $k) {
 			$cmd = self::resolveCmd(self::cfg($k));
-			if ($cmd === null) {
+			// commande info seulement : une commande action choisie par erreur serait exécutée à chaque lecture
+			if ($cmd === null || $cmd->getType() !== 'info') {
 				continue;
 			}
 			$avg = null;
@@ -2553,8 +2555,9 @@ class energyManager extends eqLogic {
 				}
 			} catch (Throwable $e) {
 			}
-			if ($avg === null && is_numeric($cmd->execCmd())) {
-				$avg = (float) $cmd->execCmd();
+			if ($avg === null) {
+				$r = self::readCmdObj($cmd); // sonde en panne : ignorée, sans arrêter le cycle
+				$avg = ($r !== null && is_numeric($r['value'])) ? (float) $r['value'] : null;
 			}
 			if ($avg !== null) {
 				$vals[] = $avg;

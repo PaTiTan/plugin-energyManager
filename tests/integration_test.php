@@ -207,5 +207,162 @@ $in = json_decode(cache::$d['energyManager::dialog_in'], true);
 check('I8 file du dialogue : 20 réponses au plus (les plus récentes)', count($in['answers']) === 20 && $in['answers'][19][0] === 29);
 check('I8 file du dialogue : 20 oublis au plus', count($in['forget']) === 20);
 
+/* ---------- 9. Installation complète : radiateur, ballon, Tesla, clim jMQTT, Solcast, historique ---------- */
+/** Ajoute à $m une installation de chaque type d'équipement ; renvoie les commandes utiles. */
+function fullInstall(array &$m) {
+	$act = function ($n) {
+		return cmd::make($n, null, 'action');
+	};
+	$x = array();
+	// radiateur
+	$x['rad_p'] = cmd::make('Radiateur puissance', 0);
+	$x['rad_on'] = $act('Radiateur on');
+	$x['rad_off'] = $act('Radiateur off');
+	cmd::make('Radiateur température', 18.5);
+	$x['rad'] = eqLogic::add(new energyManager(), 'Radiateur', array('eqType' => 'simple', 'mode' => 'auto', 'piloted' => 1, 'priority' => 2, 'power_theo' => 1000,
+		'cmd_power' => cmd::human('Radiateur puissance'), 'cmd_on' => cmd::human('Radiateur on'), 'cmd_off' => cmd::human('Radiateur off'),
+		'cmd_temp' => cmd::human('Radiateur température'), 'target' => 20));
+	// ballon
+	$x['ecs_p'] = cmd::make('Ballon puissance', 0);
+	$x['ecs_on'] = $act('Ballon on');
+	$x['ecs_off'] = $act('Ballon off');
+	cmd::make('Ballon eau', 42);
+	$x['ecs'] = eqLogic::add(new energyManager(), 'Ballon', array('eqType' => 'ecs', 'mode' => 'auto', 'piloted' => 1, 'power_theo' => 2000,
+		'cmd_power' => cmd::human('Ballon puissance'), 'cmd_on' => cmd::human('Ballon on'), 'cmd_off' => cmd::human('Ballon off'),
+		'cmd_water_temp' => cmd::human('Ballon eau'), 'min_temp' => 50));
+	// Tesla (teslasmartcharge)
+	cmd::make('Tesla puissance', 0);
+	cmd::make('Tesla mode', 'Stand-By');
+	$x['tesla_set'] = $act('Tesla set_mode');
+	$x['tesla_plug'] = cmd::make('Tesla prise', 'engagé');
+	cmd::make('Tesla marge', -100);
+	$x['tesla'] = eqLogic::add(new energyManager(), 'Voiture', array('eqType' => 'tesla', 'piloted' => 1, 'tesla_power_max' => 7200,
+		'tesla_cmd_power' => cmd::human('Tesla puissance'), 'cmd_mode_info' => cmd::human('Tesla mode'), 'cmd_set_mode' => cmd::human('Tesla set_mode'),
+		'cmd_plugged' => cmd::human('Tesla prise'), 'cmd_margin' => cmd::human('Tesla marge')));
+	// clim : split jMQTT (topics ESPHome)
+	$jm = eqLogic::add(new eqLogic(), 'Split', array(), 'jMQTT');
+	$j = function ($n, $type, $suffix, $req, $val, $sub = 'other') use ($jm) {
+		$c = cmd::make('Split ' . $n, $val, $type);
+		$c->setEqLogic($jm);
+		$c->setConfiguration('topic', 'esp/clim' . $suffix);
+		$c->setConfiguration('request', $req);
+		$c->setSubType($sub);
+		return $c;
+	};
+	$x['clim_heat'] = $j('chaud', 'action', '/mode/command', 'heat', null);
+	$j('froid', 'action', '/mode/command', 'cool', null);
+	$x['clim_off'] = $j('arrêt', 'action', '/mode/command', 'off', null);
+	$x['clim_sp'] = $j('consigne', 'action', '/target_temperature/command', '', null, 'slider');
+	$x['clim_mode'] = $j('mode lu', 'info', '/mode/state', '', 'off');
+	$j('consigne lue', 'info', '/target_temperature/state', '', 20);
+	$j('pièce', 'info', '/room_temp_jeedom/state', '', 19);
+	$j('état', 'info', '/status', '', 'online');
+	$j('puissance', 'info', '/input_power/state', '', 0);
+	$x['clim'] = eqLogic::add(new energyManager(), 'Clim', array('eqType' => 'clim', 'piloted' => 1, 'clim_eqlogic' => $jm->getId()));
+	// Solcast (Wh) : récupérée maintenant, 10 kWh aujourd'hui et demain
+	$sc = eqLogic::add(new eqLogic(), 'Solcast', array(), 'solcast');
+	$s = function ($n, $v) use ($sc) {
+		$c = cmd::make('Solcast ' . $n, $v);
+		$c->setName($n);
+		$c->setEqLogic($sc);
+		return $c;
+	};
+	foreach (array(0, 1) as $d) {
+		$s('Prévision J+' . $d, 10000);
+		$s('Prévision J+' . $d . ' avec plus de nuages', 7000);
+		for ($h = 8; $h < 18; $h++) {
+			$s('Jour ' . $d . ' entre ' . $h . 'h et ' . ($h + 1) . 'h', 1000);
+		}
+	}
+	$s('Erreur de récupération des données', 0);
+	config::$d['solcast_eqlogic'] = $sc->getId();
+	// historique de la maison (habitudes) et sondes extérieures (saison)
+	$m['house']->setIsHistorized(1);
+	$t0 = strtotime('today') - 40 * 86400;
+	for ($d = 0; $d < 40; $d++) {
+		history::$series[$m['house']->getId()][] = array($t0 + $d * 86400, 600);
+		history::$series[$m['house']->getId()][] = array($t0 + $d * 86400 + 18 * 3600, 1500);
+		history::$series[$m['house']->getId()][] = array($t0 + $d * 86400 + 22 * 3600, 600);
+	}
+	cmd::make('Extérieur', 8);
+	config::$d['cmd_temp_ext_front'] = cmd::human('Extérieur');
+	return $x;
+}
+foreach (array(0, 1) as $sim) {
+	$m = setup(array('simulation' => $sim));
+	$x = fullInstall($m);
+	$lab = $sim ? 'simulation' : 'réel';
+	// 1) soleil et injection ; 2) Tesla qui charge, clim allumée ; 3) nuage : soutirage ; 4) mesures périmées
+	$steps = array(
+		array('pv' => 5000, 'grid' => -2500, 'soc' => 95, 'batt' => 0),
+		array('pv' => 6000, 'grid' => -300, 'soc' => 96, 'batt' => 0, 'tesla' => 'Solaire', 'tesla_p' => 3000, 'clim' => 'heat'),
+		array('pv' => 400, 'grid' => 1800, 'soc' => 60, 'batt' => -1500, 'tesla' => 'Solaire', 'tesla_p' => 3000, 'clim' => 'heat'),
+		array('pv' => 400, 'grid' => 300, 'soc' => 60, 'batt' => 0, 'stale' => true),
+	);
+	$ok = true;
+	foreach ($steps as $i => $st) {
+		$m['pv']->event($st['pv']);
+		$m['grid']->event($st['grid']);
+		$m['soc']->event($st['soc']);
+		$m['batt']->event($st['batt']);
+		if (!empty($st['stale'])) {
+			$m['grid']->collect = date('Y-m-d H:i:s', time() - 3600);
+		}
+		cmd::$map[cmd::human('Tesla mode')]->value = isset($st['tesla']) ? $st['tesla'] : 'Stand-By';
+		cmd::$map[cmd::human('Tesla puissance')]->value = isset($st['tesla_p']) ? $st['tesla_p'] : 0;
+		$x['clim_mode']->value = isset($st['clim']) ? $st['clim'] : 'off';
+		try {
+			$r = energyManager::runCycle(false);
+		} catch (Throwable $e) {
+			$ok = false;
+			echo '       étape ', $i, ' : ', $e->getMessage(), ' (', basename($e->getFile()), ':', $e->getLine(), ')', PHP_EOL;
+			continue;
+		}
+		if (!isset($r['info']['decision'])) {
+			$ok = false;
+		}
+	}
+	check('I9 installation complète (' . $lab . ') : 4 cycles sans exception', $ok);
+	// seule erreur attendue : l'alerte de l'étape 4 (mesure périmée)
+	$errs = array_values(array_filter(errors(), function ($l) { return strpos($l, 'Donnée obsolète') === false; }));
+	check('I9 installation complète (' . $lab . ') : aucune autre erreur au journal', count($errs) === 0);
+	foreach ($errs as $l) {
+		echo '       ', $l, PHP_EOL;
+	}
+	$plan = json_decode((string) $m['main']->getCmd(null, 'plan')->execCmd(), true);
+	check('I9 installation complète (' . $lab . ') : plan publié sur 2 jours', is_array($plan) && count($plan['days']) === 2);
+	$sent = count($x['rad_on']->calls) + count($x['ecs_on']->calls) + count($x['tesla_set']->calls) + count($x['clim_heat']->calls) + count($x['clim_sp']->calls)
+		+ count($m['hoy']->calls) + count($m['inv']->calls) + count($m['charge']->calls);
+	check('I9 installation complète (' . $lab . ') : ' . ($sim ? 'aucun ordre envoyé' : 'des ordres envoyés'), $sim ? $sent === 0 : $sent > 0);
+}
+
+/* ---------- 10. Commande Tesla en panne : le cycle continue ---------- */
+$m = setup();
+$x = fullInstall($m);
+$x['tesla_plug']->throws = true;
+cmd::$map[cmd::human('Tesla marge')]->throws = true;
+$r = null;
+try {
+	$r = energyManager::runCycle(false);
+} catch (Throwable $e) {
+	echo '       ', $e->getMessage(), PHP_EOL;
+}
+check('I10 prise Tesla illisible : décision rendue', is_array($r) && isset($r['info']['decision']));
+// sonde extérieure en panne (saison) : le cycle continue, et une commande ACTION choisie par erreur n'est jamais exécutée
+$m = setup();
+$x = fullInstall($m);
+cmd::$map[cmd::human('Extérieur')]->throws = true;
+$wrong = cmd::make('Bouton choisi par erreur', null, 'action');
+config::$d['cmd_temp_ext_back'] = cmd::human('Bouton choisi par erreur');
+cache::$d = array();
+$r = null;
+try {
+	$r = energyManager::runCycle(false);
+} catch (Throwable $e) {
+	echo '       ', $e->getMessage(), PHP_EOL;
+}
+check('I10 sonde extérieure en panne : décision rendue', is_array($r) && isset($r['info']['decision']));
+check('I10 commande action à la place d\'une sonde : jamais exécutée', count($wrong->calls) === 0);
+
 echo PHP_EOL . ($fail === 0 ? 'Tous les tests passent.' : $fail . ' test(s) en échec.') . PHP_EOL;
 exit($fail === 0 ? 0 : 1);

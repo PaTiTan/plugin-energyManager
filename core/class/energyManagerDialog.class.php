@@ -60,11 +60,15 @@ class energyManagerDialog {
 		}
 		$msgs = array();
 		foreach ($out['msgs'] as $m) {
-			if (is_array($m) && isset($m['id'], $m['t'], $m['k'], $m['x'])) {
+			if (is_array($m) && isset($m['id'], $m['t'], $m['k'], $m['x']) && is_scalar($m['x'])) {
 				$msgs[] = $m;
 			}
 		}
 		$out['msgs'] = $msgs;
+		// file Discord : entrées complètes seulement (cache abîmé)
+		$out['discord']['queue'] = array_values(array_filter($out['discord']['queue'], function ($q) {
+			return is_array($q) && isset($q['s'], $q['topic'], $q['t']);
+		}));
 		return $out;
 	}
 

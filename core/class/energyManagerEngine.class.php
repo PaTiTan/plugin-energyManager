@@ -602,7 +602,9 @@ class energyManagerEngine {
 				$startedPower += (float) $e['power_theo'];
 			} else {
 				$wantsPending = true;
-				$txt = 'surplus ' . round($avail) . ' W < ' . round($need) . ' W' . ($settled ? '' : ' (stabilisation)');
+				$txt = ($avail >= $need)
+					? 'surplus ' . round($avail) . ' W ≥ ' . round($need) . ' W, stabilisation après le dernier démarrage'
+					: 'surplus ' . round($avail) . ' W < ' . round($need) . ' W' . ($settled ? '' : ' (stabilisation)');
 				$waiting[] = $e['name'] . ' attend : ' . $txt;
 				$avis[$e['id']] = array('verdict' => 'wait', 'text' => $txt);
 			}
@@ -1694,6 +1696,9 @@ class energyManagerEngine {
 		}
 		if (preg_match_all('/(\d{1,2})\s*[:h]\s*(\d{2})\s*-\s*(\d{1,2})\s*[:h]\s*(\d{2})/', $text, $mm, PREG_SET_ORDER)) {
 			foreach ($mm as $m) {
+				if ((int) $m[1] > 23 || (int) $m[2] > 59 || (int) $m[3] > 24 || (int) $m[4] > 59 || ((int) $m[3] === 24 && (int) $m[4] > 0)) {
+					continue; // heure impossible : plage ignorée (24:00 accepté comme fin de journée)
+				}
 				$a = $m[1] * 60 + $m[2];
 				$b = $m[3] * 60 + $m[4];
 				if ($a != $b) {
