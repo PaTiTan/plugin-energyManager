@@ -761,6 +761,10 @@ class energyManagerEngine {
 				: (isset($s['forecast_hourly']) && is_array($s['forecast_hourly']) ? round(self::projectEvening($s, $cfg, $equips, (float) $cfg['charge_max'])) : round($projected))) . ' % < réserve ' . round($cfg['night_reserve']) . ' %), elle se charge sans se décharger'
 			: '';
 
+		// Garde des heures creuses de la nuit (question acceptée ou règle apprise, v0.19) : la maison prend EDF au tarif creux,
+		// la batterie garde sa charge pour les heures pleines du lendemain
+		$nightWhy = !empty($s['night_hold']) ? 'garde des heures creuses de la nuit : la maison prend EDF au tarif creux, la batterie garde sa charge pour les heures pleines' : '';
+
 		$wantInv = (float) $cfg['inv_max'];
 		$reasonInv = 'la Tesla ne charge plus : onduleur remis à sa valeur maximale';
 		$invWhy = '';
@@ -768,9 +772,9 @@ class energyManagerEngine {
 			$wantInv = 0.0;
 			$reasonInv = 'Tesla en charge : la batterie ne doit pas décharger (onduleur à 0 W)';
 			$invWhy = $reasonInv;
-		} elseif ($ecsEdfWhy !== '' || $greyWhy !== '') {
+		} elseif ($ecsEdfWhy !== '' || $greyWhy !== '' || $nightWhy !== '') {
 			$wantInv = 0.0;
-			$reasonInv = ($ecsEdfWhy !== '') ? $ecsEdfWhy : $greyWhy;
+			$reasonInv = ($ecsEdfWhy !== '') ? $ecsEdfWhy : (($greyWhy !== '') ? $greyWhy : $nightWhy);
 			$invWhy = $reasonInv;
 		} elseif (($now - $mem['tesla_off_since']) < $cfg['inv_release_delay']) {
 			$wantInv = $invCurrent; // arrêt trop récent : on attend

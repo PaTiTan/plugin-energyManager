@@ -882,6 +882,18 @@ $r = energyManagerEngine::decide(base(array('soc' => 56, 'inv_limit' => 0, 'cfg'
 check('G4b changement il y a moins d\'une heure : attend', find_action($r, 'inv_limit') === null && $r['mem']['grey'] === 1);
 $r = energyManagerEngine::decide(base(array('soc' => 30, 'inv_limit' => 4000, 'cfg' => array('night_reserve' => 50), 'mem' => array('grey' => 0, 'grey_eval' => 1000000 - 100))));
 check('G5 évaluée il y a moins de 15 min : pas encore', find_action($r, 'inv_limit') === null);
+// v0.19 : garde de la batterie pendant les heures creuses de la nuit (réponse OUI ou règle apprise)
+$nm = array('tesla_off_since' => 1000000 - 600, 'grey' => 0, 'grey_eval' => 1000000 - 100);
+$r = energyManagerEngine::decide(base(array('minute' => 120, 'pv' => 0, 'soc' => 70, 'inv_limit' => 4000, 'night_hold' => true, 'mem' => $nm)));
+$a = find_action($r, 'inv_limit');
+check('NH1 garde de la nuit : onduleur à 0 W', $a !== null && $a['value'] == 0 && strpos($a['reason'], 'garde des heures creuses de la nuit') === 0
+	&& strpos($r['info']['inv_why'], 'garde des heures creuses de la nuit') === 0);
+$r = energyManagerEngine::decide(base(array('minute' => 120, 'pv' => 0, 'soc' => 70, 'inv_limit' => 4000, 'night_hold' => true, 'mem' => array_merge($nm, array('grey' => 1, 'grey_proj' => 40)))));
+check('NH2 période grise et garde de la nuit : la période grise est la raison affichée', strpos(find_action($r, 'inv_limit')['reason'], 'période grise') === 0);
+$r = energyManagerEngine::decide(base(array('minute' => 420, 'pv' => 0, 'soc' => 60, 'inv_limit' => 0, 'night_hold' => false,
+	'mem' => array_merge($nm, array('inv_hold' => 'garde des heures creuses de la nuit : …')))));
+$a = find_action($r, 'inv_limit');
+check('NH3 fin des heures creuses : onduleur remis au maximum', $a !== null && $a['value'] == 4000 && strpos($a['reason'], 'fin de la garde de la batterie (garde des heures creuses de la nuit)') !== false);
 $teslaCh = array('id' => 90, 'type' => 'tesla', 'name' => 'Tesla', 'mode' => 'auto', 'active' => true, 'power_real' => 2000, 'power_theo' => 7000, 'priority' => 1);
 $r = energyManagerEngine::decide(base(array('soc' => 30, 'inv_limit' => 4000, 'cfg' => array('night_reserve' => 50), 'equips' => array($teslaCh))));
 $a = find_action($r, 'inv_limit');
