@@ -3388,6 +3388,8 @@ class energyManager extends eqLogic {
 				$main->checkAndUpdateCmd($logical, $_state[$k]);
 			}
 		}
+		// maximums réglés des trois limites : le widget en fait les barres de l'encadré Limites (illisible = valeur par défaut, jamais 0)
+		$main->checkAndUpdateCmd('limits_max', json_encode(array('hoy' => self::cfgNum('hoy_max', 7600), 'charge' => self::cfgNum('charge_max', 3680), 'inv' => self::cfgNum('inv_max', 4000))));
 		$main->checkAndUpdateCmd('hoy_limit', $_state['hoy_limit']);
 		$main->checkAndUpdateCmd('inv_limit', $_state['inv_limit']);
 		$main->checkAndUpdateCmd('charge_limit', $_state['charge_limit']);
@@ -3599,7 +3601,7 @@ class energyManager extends eqLogic {
 			foreach (array(
 				array('decision', 'Décision'), array('slot', 'Créneau tarifaire'), array('season', 'Saison'),
 				array('tesla_priority_info', 'Priorité Tesla/Batterie'), array('batt_target_info', 'Cible batterie'),
-				array('sim_info', 'Simulation'), array('instant_info', 'Mode instantané'), array('reserve_text', 'Réserve de nuit (origine)'), array('ecs_plan', 'Plan du ballon'), array('day_energy', 'Énergie du jour'), array('vacation', 'Vacances'),
+				array('sim_info', 'Simulation'), array('instant_info', 'Mode instantané'), array('reserve_text', 'Réserve de nuit (origine)'), array('ecs_plan', 'Plan du ballon'), array('day_energy', 'Énergie du jour'), array('vacation', 'Vacances'), array('limits_max', 'Limites maximales'),
 				array('preview_limits', 'Aperçu des limites'),
 				array('charge_level', 'Charge batterie (choix)'), array('charge_level_eff', 'Charge batterie (appliquée)'), array('charge_level_why', 'Charge batterie (raison)'),
 				array('batt_eff_text', 'Rendement batterie (origine)'),
@@ -3721,7 +3723,7 @@ class energyManager extends eqLogic {
 			'tesla_priority_info', 'batt_target_info', 'slot', 'season', 'prio_tesla', 'prio_battery', 'target_95', 'target_100',
 			'sim_on', 'sim_off', 'instant_info', 'mode_forecast', 'mode_instant', 'active_info', 'active_on', 'active_off', 'reserve_info', 'reserve_set', 'reserve_auto_info', 'reserve_text', 'reserve_auto_on', 'reserve_auto_off', 'threshold_info', 'threshold_set', 'preview_limits',
 			'charge_level', 'charge_level_eff', 'charge_level_why', 'charge_low', 'charge_medium', 'charge_high', 'plan', 'flows',
-			'dialog', 'dialog_reply', 'dialog_read', 'dialog_plan', 'day_energy', 'vacation', 'vacation_set') as $l) {
+			'dialog', 'dialog_reply', 'dialog_read', 'dialog_plan', 'day_energy', 'vacation', 'vacation_set', 'limits_max') as $l) {
 			$c = $this->getCmd(null, $l);
 			$replace['#' . $l . '_id#'] = is_object($c) ? $c->getId() : 0;
 			// seules les commandes INFO sont lues : execCmd() sur une commande ACTION l'EXÉCUTE (priorité, simulation, pilotage...)

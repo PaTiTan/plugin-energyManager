@@ -2,19 +2,31 @@
 	<style>
 		.emw-#uid# { background:#14202b; color:#cfe3ee; border-radius:8px; padding:8px; font-family:inherit; min-width:340px }
 		.emw-#uid# svg { width:100%; height:auto; display:block }
-		.emw-#uid# .node rect { fill:#1b2a38; stroke:#3b556b; stroke-width:2; rx:8 }
+		.emw-#uid# svg.schema { font-family:"Segoe UI Variable Text","Segoe UI",system-ui,-apple-system,Roboto,sans-serif }
+		.emw-#uid# .node .bg { fill:#152331; stroke:#2a3f50; stroke-width:1.5; rx:10 } .emw-#uid# .node .rail { stroke:none }
 		.emw-#uid# .node text { fill:#e8f3fa; font-size:15px; text-anchor:middle }
-		.emw-#uid# .node .lbl { fill:#8fb0c4; font-size:11px }
-		.emw-#uid# .node .kwh { fill:#8fb0c4; font-size:9px }
+		.emw-#uid# .node .lbl { fill:#a9c4d6; font-size:11px; font-weight:500 } .emw-#uid# .node .val { font-size:21px; font-weight:700; font-variant-numeric:tabular-nums }
+		.emw-#uid# .node .kwh { fill:#9db9ca; font-size:10px; font-variant-numeric:tabular-nums }
 		.emw-#uid# .node .lim { font-size:11px; text-anchor:start }
-		.emw-#uid# .pv rect { stroke:#f5a623 } .emw-#uid# .pv text.val { fill:#f5a623 }
-		.emw-#uid# .grid rect { stroke:#4a90d9 } .emw-#uid# .grid text.val { fill:#4a90d9 }
-		.emw-#uid# .bat rect { stroke:#3ecf63 } .emw-#uid# .bat text.val { fill:#3ecf63 }
-		.emw-#uid# .cl { cursor:pointer } .emw-#uid# .cl rect { fill:#14202b; stroke:#3b556b; stroke-width:1; rx:3 } .emw-#uid# .cl text { font-size:9px; fill:#8fb0c4 }
-		.emw-#uid# .cl.sel rect { stroke:#e8f3fa; stroke-width:2 } .emw-#uid# .cl.eff rect { fill:#3ecf63 } .emw-#uid# .cl.eff text { fill:#0b1620 }
+		.emw-#uid# .pv .rail { fill:#f5a623 } .emw-#uid# .pv text.val { fill:#f5a623 }
+		.emw-#uid# .grid .rail { fill:#4a90d9 } .emw-#uid# .grid text.val { fill:#4a90d9 }
+		.emw-#uid# .bat .rail { fill:#3ecf63 } .emw-#uid# .bat text.val { fill:#3ecf63; font-size:14px }
+		.emw-#uid# .cl { cursor:pointer } .emw-#uid# .cl rect { fill:#0f1a24; stroke:#2a3f50; stroke-width:.8; rx:0 } .emw-#uid# .cl text { font-size:8.5px; fill:#8fb0c4 }
+		.emw-#uid# .cl .sm { display:none; fill:#e8f3fa; stroke:none } .emw-#uid# .cl.sel .sm { display:block } .emw-#uid# .cl.fill rect:not(.sm) { fill:rgba(62,207,99,.30) } .emw-#uid# .cl.eff rect:not(.sm) { fill:rgba(62,207,99,.80) }
+		.emw-#uid# .cl.sel text { fill:#fff; font-weight:700 } .emw-#uid# .cl.eff text, .emw-#uid# .cl.sel.eff text { fill:#0b1620 }
 		.emw-#uid# .node text.chga { font-size:9px; fill:#f5a623; text-anchor:end } .emw-#uid# .node .bkv, .emw-#uid# .node text.arw { font-size:9px; text-anchor:start } .emw-#uid# .node text.arw { font-size:10px } .emw-#uid# .node .arw.chg { fill:#e5484d } .emw-#uid# .node .arw.dis { fill:#3ecf63 } .emw-#uid# .node .sun { fill:#f5a623; font-size:14px }
-		.emw-#uid# .house rect { stroke:#4ec9b0 } .emw-#uid# .house text.val { fill:#4ec9b0 }
-		.emw-#uid# .wire { fill:none; stroke:#3b556b; stroke-width:3 }
+		.emw-#uid# .house .rail { fill:#4ec9b0 } .emw-#uid# .house text.val { fill:#4ec9b0 }
+		.emw-#uid# .wire { fill:none; stroke:#243747; stroke-width:5; stroke-linejoin:round }
+		.emw-#uid# .flow { stroke-linejoin:round }
+		.emw-#uid# .hub circle { fill:#14202b; stroke:#4b6a82; stroke-width:2 } .emw-#uid# .hub .core { fill:#e8f3fa; stroke:none }
+		.emw-#uid# .hubl { fill:#8fb0c4; font-size:10px } .emw-#uid# .hubv { fill:#e8f3fa; font-size:11px; font-variant-numeric:tabular-nums }
+		.emw-#uid# .node .tint { fill:#3ecf63; opacity:.09 } .emw-#uid# .node .trk { fill:#243747 } .emw-#uid# .node .bar { fill:#3ecf63 } .emw-#uid# .node .bar.low { fill:#f5a623 }
+		.emw-#uid# .node .tk { fill:none; stroke-width:1.6 } .emw-#uid# .node .tk.rsv { stroke:#f5a623 } .emw-#uid# .node .tk.cib { stroke:#e8f3fa }
+		.emw-#uid# .node .soirm { fill:#152331; stroke:#e8f3fa; stroke-width:1.4 }
+		.emw-#uid# .node text.gl { font-size:8.5px; text-anchor:start } .emw-#uid# .node .gl.rsv { fill:#f5a623 } .emw-#uid# .node .gl.cib { fill:#e8f3fa } .emw-#uid# .node .gl.soir { fill:#cfe3ee }
+		.emw-#uid# .node .lt { fill:#0b1620; fill-opacity:.55 } .emw-#uid# .node .lf { fill-opacity:.62 } .emw-#uid# .node .lf0 { fill:#f5a623 } .emw-#uid# .node .lf1 { fill:#3ecf63 } .emw-#uid# .node .lf2 { fill:#4ec9b0 }
+		.emw-#uid# .node text.ll { font-size:9px; fill:#a9c4d6; text-anchor:start } .emw-#uid# .node text.lm { font-size:8px; fill:#7f9db0; text-anchor:end; font-variant-numeric:tabular-nums }
+		.emw-#uid# .node text.lv { font-size:9.5px; font-weight:700; text-anchor:middle; fill:#fff; font-variant-numeric:tabular-nums; paint-order:stroke; stroke:#0b1620; stroke-width:2.2px; stroke-linejoin:round }
 		.emw-#uid# .flow { fill:none; stroke-width:4; stroke-dasharray:6 10; opacity:0; }
 		.emw-#uid# .flow.on { opacity:1; animation:emflow-#uid# 1s linear infinite }
 		.emw-#uid# .flow.rev { animation-direction:reverse }
@@ -98,26 +110,36 @@
 		<div class="master"><span class="led r" id="led-#uid#" title="Pilotage par energyManager : cliquer pour activer / désactiver"></span> <span id="ledtxt-#uid#"></span>
 			<a class="btn btn-xs btn-default emsg" id="msg-#uid#" title="Messages du plugin"><i class="far fa-comment"></i> Messages<span class="msgn" id="msgn-#uid#" style="display:none"></span></a></div>
 		<div class="sch" id="sch-#uid#">
-		<svg class="schema" id="schema-#uid#" viewBox="0 0 560 250" xmlns="http://www.w3.org/2000/svg">
-			<!-- fils -->
-			<path class="wire" d="M120 45 H280 V105"/>
-			<path class="wire" d="M120 125 H210"/>
-			<path class="wire" d="M280 145 V195 H210"/>
-			<path class="wire" d="M350 125 H440"/>
+		<svg class="schema" id="schema-#uid#" viewBox="0 0 560 262" xmlns="http://www.w3.org/2000/svg">
+			<defs><clipPath id="batclip-#uid#"><rect id="batclipr-#uid#" width="200" height="72" rx="10"/></clipPath><clipPath id="chgclip-#uid#"><rect x="164" y="5" width="30" height="51" rx="6"/></clipPath></defs>
+			<!-- fils : l'épaisseur suit la puissance (voir setFlow) -->
+			<path class="wire" id="wpv-#uid#" d="M120 45 H280 V114"/>
+			<path class="wire" id="wgrid-#uid#" d="M120 125 H269"/>
+			<path class="wire" id="wbat-#uid#" d="M280 136 V195 H210"/>
+			<path class="wire" id="whouse-#uid#" d="M291 125 H440"/>
 			<!-- flux animés -->
-			<path class="flow" id="fpv-#uid#" stroke="#f5a623" d="M120 45 H280 V105"/>
-			<path class="flow" id="fgrid-#uid#" stroke="#4a90d9" d="M120 125 H210"/>
-			<path class="flow" id="fbat-#uid#" stroke="#3ecf63" d="M280 145 V195 H210"/>
-			<path class="flow" id="fhouse-#uid#" stroke="#4ec9b0" d="M350 125 H440"/>
+			<path class="flow" id="fpv-#uid#" stroke="#f5a623" d="M120 45 H280 V114"/>
+			<path class="flow" id="fgrid-#uid#" stroke="#4a90d9" d="M120 125 H269"/>
+			<path class="flow" id="fbat-#uid#" stroke="#3ecf63" d="M280 136 V195 H210"/>
+			<path class="flow" id="fhouse-#uid#" stroke="#4ec9b0" d="M291 125 H440"/>
 			<!-- équipements que le plugin fait consommer (au-dessus de la maison) -->
 			<g id="act-#uid#"></g>
+			<!-- onduleur-chargeur : simple point de jonction -->
+			<g class="hub" transform="translate(280,125)"><circle r="11"/><circle class="core" r="4.5"/><title>MultiPlus II</title></g>
+			<text class="hubl" x="296" y="147">MultiPlus II</text><text class="hubv" id="inj-#uid#" x="296" y="161">injection 0 W</text>
 			<!-- noeuds -->
-			<g class="node pv" transform="translate(10,15)"><rect width="110" height="60"/><text class="lbl" x="55" y="18"><tspan class="sun">☀</tspan> SOLAIRE</text><text class="val" id="pv-#uid#" x="55" y="38">-- W</text><text class="kwh" id="pvk-#uid#" x="55" y="53"></text><title>Production solaire du jour</title></g>
-			<g class="node grid" transform="translate(10,95)"><rect width="110" height="60"/><text class="lbl" id="gridl-#uid#" x="55" y="18">⚡ RÉSEAU EDF</text><text class="val" id="grid-#uid#" x="55" y="38">-- W</text><text class="kwh" id="gridk-#uid#" x="55" y="53"></text><title>Énergie achetée au réseau aujourd'hui</title></g>
-			<g class="node" transform="translate(210,105)"><rect width="140" height="40"/><text class="lbl" x="70" y="16">MULTIPLUS II</text><text id="inj-#uid#" x="70" y="33" style="font-size:12px">injection 0 W</text></g>
-			<g class="node house" transform="translate(440,95)"><rect width="110" height="60"/><text class="lbl" x="55" y="18">🏠 MAISON</text><text class="val" id="house-#uid#" x="55" y="38">-- W</text><text class="kwh" id="housek-#uid#" x="55" y="53"></text><title>Consommation de la maison aujourd'hui</title></g>
-			<g class="node bat" transform="translate(10,175)"><rect id="batr-#uid#" width="200" height="60"/><title id="chgt-#uid#"></title><text class="lbl" x="112" y="18">🔋 BATTERIE</text><text class="val" id="bat-#uid#" x="112" y="36">-- % · -- W</text><g><title>Énergie chargée dans la batterie aujourd'hui</title><text class="arw chg" id="batka-#uid#" x="9" y="28">▲</text><text class="kwh bkv" id="batk-#uid#" x="20" y="28"></text></g><g><title>Énergie déchargée de la batterie aujourd'hui</title><text class="arw dis" id="batkb-#uid#" x="9" y="41">▼</text><text class="kwh bkv" id="batk2-#uid#" x="20" y="41"></text></g><text class="chga" id="chga-#uid#" x="160" y="56"></text><g class="cl" id="chg-high-#uid#"><rect x="164" y="5" width="30" height="15"/><text x="179" y="16">fond</text></g><g class="cl" id="chg-medium-#uid#"><rect x="164" y="23" width="30" height="15"/><text x="179" y="34">moy.</text></g><g class="cl" id="chg-low-#uid#"><rect x="164" y="41" width="30" height="15"/><text x="179" y="52">faible</text></g><foreignObject id="batfo-#uid#" x="5" y="60" width="190" height="40" style="display:none"><div id="batpv-#uid#" xmlns="http://www.w3.org/1999/xhtml"></div></foreignObject></g>
-			<g class="node" transform="translate(400,175)"><rect id="limr-#uid#" width="150" height="60"/><text class="lbl" x="75" y="14">LIMITES</text><text class="lim" id="lim-#uid#" x="20" y="29">– Solaire --</text><text class="lim" id="lim2-#uid#" x="20" y="41">– Charge --</text><text class="lim" id="lim3-#uid#" x="20" y="53">– Décharge --</text></g>
+			<g class="node pv" transform="translate(10,15)"><rect class="bg" width="110" height="60"/><rect class="rail" x="0" y="12" width="4" height="36" rx="2"/><text class="lbl" x="58" y="17"><tspan class="sun">☀</tspan> solaire</text><text class="val" id="pv-#uid#" x="58" y="39">-- W</text><text class="kwh" id="pvk-#uid#" x="58" y="53"></text><title>Production solaire du jour</title></g>
+			<g class="node grid" transform="translate(10,95)"><rect class="bg" width="110" height="60"/><rect class="rail" x="0" y="12" width="4" height="36" rx="2"/><text class="lbl" id="gridl-#uid#" x="58" y="17">⚡ soutirage EDF</text><text class="val" id="grid-#uid#" x="58" y="39">-- W</text><text class="kwh" id="gridk-#uid#" x="58" y="53"></text><title>Énergie achetée au réseau aujourd'hui</title></g>
+			<g class="node house" transform="translate(440,95)"><rect class="bg" width="110" height="60"/><rect class="rail" x="0" y="12" width="4" height="36" rx="2"/><text class="lbl" x="58" y="17">🏠 maison</text><text class="val" id="house-#uid#" x="58" y="39">-- W</text><text class="kwh" id="housek-#uid#" x="58" y="53"></text><title>Consommation de la maison aujourd'hui</title></g>
+			<g class="node bat" transform="translate(10,175)"><rect class="bg" id="batr-#uid#" width="200" height="72"/><rect class="tint" id="batfill-#uid#" x="0" y="0" width="0" height="72" clip-path="url(#batclip-#uid#)"/><title id="chgt-#uid#"></title><rect class="rail" x="0" y="14" width="4" height="44" rx="2"/>
+				<text class="lbl" x="112" y="17">🔋 batterie</text><text class="val" id="bat-#uid#" x="112" y="38">-- % · -- W</text>
+				<g><title>Énergie chargée dans la batterie aujourd'hui</title><text class="arw chg" id="batka-#uid#" x="12" y="27">▲</text><text class="kwh bkv" id="batk-#uid#" x="23" y="27"></text></g>
+				<g><title>Énergie déchargée de la batterie aujourd'hui</title><text class="arw dis" id="batkb-#uid#" x="12" y="40">▼</text><text class="kwh bkv" id="batk2-#uid#" x="23" y="40"></text></g>
+				<rect class="trk" x="12" y="50" width="112" height="5" rx="2.5"/><rect class="bar" id="batbar-#uid#" x="12" y="50" width="0" height="5" rx="2.5"/>
+				<path class="tk rsv" id="batrsv-#uid#" d="M0 46 V59"/><path class="tk cib" id="batcib-#uid#" d="M0 46 V59"/><circle class="soirm" id="batsoir-#uid#" cx="0" cy="52.5" r="3.6"/>
+				<text class="gl rsv" id="batlr-#uid#" x="12" y="68"></text><text class="gl cib" id="batlc-#uid#" x="66" y="68"></text><text class="gl soir" id="batls-#uid#" x="114" y="68"></text>
+				<text class="chga" id="chga-#uid#" x="194" y="67"></text><g clip-path="url(#chgclip-#uid#)"><g class="cl" id="chg-high-#uid#"><rect x="164" y="5" width="30" height="17"/><rect class="sm" x="164" y="5" width="3" height="17"/><text x="181" y="16.5">fond</text></g><g class="cl" id="chg-medium-#uid#"><rect x="164" y="22" width="30" height="17"/><rect class="sm" x="164" y="22" width="3" height="17"/><text x="181" y="33.5">moy.</text></g><g class="cl" id="chg-low-#uid#"><rect x="164" y="39" width="30" height="17"/><rect class="sm" x="164" y="39" width="3" height="17"/><text x="181" y="50.5">faible</text></g></g><foreignObject id="batfo-#uid#" x="5" y="75" width="190" height="40" style="display:none"><div id="batpv-#uid#" xmlns="http://www.w3.org/1999/xhtml"></div></foreignObject></g>
+			<g class="node lim" transform="translate(400,175)"><rect class="bg" width="150" height="72"/><text class="ll" x="10" y="13">solaire</text><text class="lm" id="limm-#uid#" x="140" y="13"></text><rect class="lt" x="10" y="16" width="130" height="10" rx="5"/><rect class="lf lf0" id="limb-#uid#" x="10" y="16" width="0" height="10" rx="5"/><text class="lv" id="lim-#uid#" x="75" y="24">--</text><text class="ll" x="10" y="35">charge</text><text class="lm" id="limm2-#uid#" x="140" y="35"></text><rect class="lt" x="10" y="38" width="130" height="10" rx="5"/><rect class="lf lf1" id="limb2-#uid#" x="10" y="38" width="0" height="10" rx="5"/><text class="lv" id="lim2-#uid#" x="75" y="46">--</text><text class="ll" x="10" y="57">décharge</text><text class="lm" id="limm3-#uid#" x="140" y="57"></text><rect class="lt" x="10" y="60" width="130" height="10" rx="5"/><rect class="lf lf2" id="limb3-#uid#" x="10" y="60" width="0" height="10" rx="5"/><text class="lv" id="lim3-#uid#" x="75" y="68">--</text></g>
 		</svg>
 		<!-- journée et messages : par-dessus le schéma, un seul à la fois -->
 		<div class="ovl dayo" id="day-#uid#" style="display:none">
@@ -177,7 +199,7 @@
 			var uid = '#uid#'
 			var V = { pv: '#pv_val#', grid: '#grid_val#', batt: '#batt_val#', soc: '#soc_val#', house: '#house_val#', inj: '#injection_val#',
 				hoy: '#hoy_limit_val#', chg: '#charge_limit_val#', inv: '#inv_limit_val#', dec: '#decision_val#', sim: '#sim_info_val#', inst: '#instant_info_val#', prio: '#tesla_priority_info_val#', tgt: '#batt_target_info_val#', act: '#active_info_val#', thr: '#threshold_info_val#', rsv: '#reserve_info_val#', rauto: '#reserve_auto_info_val#', rtxt: '#reserve_text_val#', plim: '#preview_limits_val#',
-				chl: '#charge_level_val#', che: '#charge_level_eff_val#', chw: '#charge_level_why_val#', season: '#season_val#',
+				lmx: '#limits_max_val#', chl: '#charge_level_val#', che: '#charge_level_eff_val#', chw: '#charge_level_why_val#', season: '#season_val#',
 				plan: '#plan_val#', flows: '#flows_val#', dlg: '#dialog_val#', den: '#day_energy_val#', vac: '#vacation_val#' }
 			var consumers = #consumers#
 			var el = function (id) { return document.getElementById(id + '-' + uid) }
@@ -269,6 +291,9 @@
 			}
 			var setFlow = function (id, value, reverseWhenPositive) {
 				var f = el(id), on = Math.abs(num(value)) > 10
+				// épaisseur du fil : 2,2 à 9 selon la puissance (5000 W et plus = plein) ; tiret plus long quand le flux est fort (période fixe : 16)
+				var sw = on ? 2.2 + Math.min(Math.abs(num(value)), 5000) / 5000 * 6.8 : 2.2, dash = Math.max(4, Math.min(11, sw * 1.2))
+				f.style.strokeWidth = sw; f.style.strokeDasharray = dash + ' ' + (16 - dash); el(id.replace(/^f/, 'w')).style.strokeWidth = sw + 2
 				f.setAttribute('class', 'flow' + (on ? ' on' : '') + ((on && ((num(value) > 0) === reverseWhenPositive)) ? ' rev' : ''))
 			}
 			var mark = function (id, active) { var b = el(id); if (b) { b.className = 'btn btn-xs btn-default' + (active ? ' active' : '') } }
@@ -459,15 +484,23 @@
 				drawDialog()
 				memSave()
 				el('pv').textContent = fmt(V.pv)
-				el('gridl').textContent = num(V.grid) < 0 ? '⚡ INJECTION EDF' : '⚡ SOUTIRAGE EDF'
+				el('gridl').textContent = num(V.grid) < 0 ? '⚡ injection EDF' : '⚡ soutirage EDF'
 				el('grid').textContent = fmt(Math.abs(num(V.grid)))
 				el('house').textContent = fmt(V.house)
 				el('bat').textContent = Math.round(num(V.soc)) + ' % · ' + fmt(V.batt)
-				el('bat').style.fontSize = (el('bat').textContent.length > 14) ? '13px' : '' // texte long (100 %, 4 chiffres) : réduit, sinon il touche les valeurs de gauche
+				el('bat').style.fontSize = (el('bat').textContent.length > 14) ? '12px' : '' // texte long (100 %, 4 chiffres) : réduit, sinon il touche les valeurs de gauche
 				el('inj').textContent = 'injection ' + fmt(V.inj)
-				el('lim').textContent = '– Solaire ' + fmt(V.hoy)
-				el('lim2').textContent = '– Charge ' + fmt(V.chg)
-				el('lim3').textContent = '– Décharge ' + fmt(V.inv)
+				el('lim').textContent = fmt(V.hoy)
+				el('lim2').textContent = fmt(V.chg)
+				el('lim3').textContent = fmt(V.inv)
+				// barres des limites : valeur actuelle sur maximum réglé (commande « Limites maximales »), sans maximum connu : barre vide
+				var lmx = parseJ(V.lmx) || {}
+				var lbar = function (b, m, v, mx) {
+					var ok = isFinite(parseFloat(mx)) && parseFloat(mx) > 0
+					el(b).setAttribute('width', ok ? 130 * Math.max(0, Math.min(1, num(v) / parseFloat(mx))) : 0)
+					el(m).textContent = ok ? 'max ' + Math.round(parseFloat(mx)) + ' W' : ''
+				}
+				lbar('limb', 'limm', V.hoy, lmx.hoy); lbar('limb2', 'limm2', V.chg, lmx.charge); lbar('limb3', 'limm3', V.inv, lmx.inv)
 				// énergie du jour (intégrée par le plugin) : solaire, achat EDF (et renvoi), maison, charge et décharge de la batterie
 				var den = parseJ(V.den), kwh = function (v) { return (Math.round(num(v) * 100) / 100).toFixed(2).replace('.', ',') + ' kWh' }
 				// compteur non renseigné ou illisible (null) : rien d'affiché, jamais un faux zéro
@@ -483,7 +516,7 @@
 				var chc = (lv[V.chl] !== undefined) ? V.chl : 'high'
 				var che = (lv[V.che] !== undefined) ? V.che : chc
 				var keys = ['low', 'medium', 'high']
-				keys.forEach(function (k) { el('chg-' + k).setAttribute('class', 'cl' + (k === chc ? ' sel' : '') + (k === che ? ' eff' : '')) })
+				keys.forEach(function (k) { el('chg-' + k).setAttribute('class', 'cl' + (k === chc ? ' sel' : '') + (lv[k] <= lv[che] ? ' fill' : '') + (k === che ? ' eff' : '')) })
 				el('chga').textContent = (lv[che] > lv[chc]) ? 'auto ↑' : ''
 				el('chgt').textContent = String(V.chw || '')
 				el('chw').textContent = (String(V.chw || '') !== '') ? 'Charge batterie : ' + V.chw : ''
@@ -514,9 +547,21 @@
 				var showL = !real && String(V.plim) !== ''
 				el('batfo').style.display = showL ? '' : 'none'
 				el('batpv').innerHTML = showL ? limitsBox(V.plim) : ''
-				el('batr').setAttribute('height', showL ? 104 : 60)
-				el('limr').setAttribute('height', showL ? 104 : 60)
-				el('schema').setAttribute('viewBox', '0 0 560 ' + (showL ? 294 : 250))
+				el('batr').setAttribute('height', showL ? 118 : 72); el('batclipr').setAttribute('height', showL ? 118 : 72); el('batfill').setAttribute('height', showL ? 118 : 72)
+				el('schema').setAttribute('viewBox', '0 0 560 ' + (showL ? 308 : 262))
+				// jauge de la batterie : niveau, réserve de nuit, cible, et niveau prévu au soir (plan)
+				var soc = Math.max(0, Math.min(100, num(V.soc))), pj = parseJ(V.plan), eve = (pj && pj.days && pj.days[0]) ? pj.days[0].evening_soc : null
+				var okp = function (p) { return p !== null && p !== undefined && p !== '' && !isNaN(parseFloat(p)) }
+				var gx = function (p) { return 12 + Math.max(0, Math.min(100, parseFloat(p))) * 1.12 }
+				el('batfill').setAttribute('width', soc * 2)
+				el('batbar').setAttribute('width', soc * 1.12)
+				el('batbar').setAttribute('class', 'bar' + (okp(V.rsv) && soc < num(V.rsv) ? ' low' : ''))
+				el('batrsv').style.display = okp(V.rsv) ? '' : 'none'; if (okp(V.rsv)) { el('batrsv').setAttribute('transform', 'translate(' + gx(V.rsv) + ',0)') }
+				el('batcib').style.display = okp(V.tgt) ? '' : 'none'; if (okp(V.tgt)) { el('batcib').setAttribute('transform', 'translate(' + gx(V.tgt) + ',0)') }
+				el('batsoir').style.display = okp(eve) ? '' : 'none'; if (okp(eve)) { el('batsoir').setAttribute('transform', 'translate(' + gx(eve) + ',0)') }
+				el('batlr').textContent = okp(V.rsv) ? 'réserve ' + Math.round(num(V.rsv)) + ' %' : ''
+				el('batlc').textContent = okp(V.tgt) ? 'cible ' + Math.round(num(V.tgt)) + ' %' : ''
+				el('batls').textContent = okp(eve) ? '○ soir ' + Math.round(num(eve)) + ' %' : ''
 				var html = ''
 				consumers.forEach(function (c, i) {
 					var isClim = (c.type === 'clim' && c.clim)
@@ -535,7 +580,7 @@
 			bind('#house_id#', 'house'); bind('#injection_id#', 'inj'); bind('#hoy_limit_id#', 'hoy'); bind('#inv_limit_id#', 'inv'); bind('#charge_limit_id#', 'chg')
 			bind('#vacation_id#', 'vac'); bind('#active_info_id#', 'act'); bind('#threshold_info_id#', 'thr'); bind('#reserve_info_id#', 'rsv'); bind('#reserve_auto_info_id#', 'rauto'); bind('#reserve_text_id#', 'rtxt'); bind('#decision_id#', 'dec'); bind('#sim_info_id#', 'sim'); bind('#instant_info_id#', 'inst'); bind('#tesla_priority_info_id#', 'prio'); bind('#batt_target_info_id#', 'tgt')
 			bind('#preview_limits_id#', 'plim')
-			bind('#charge_level_id#', 'chl'); bind('#charge_level_eff_id#', 'che'); bind('#charge_level_why_id#', 'chw')
+			bind('#limits_max_id#', 'lmx'); bind('#charge_level_id#', 'chl'); bind('#charge_level_eff_id#', 'che'); bind('#charge_level_why_id#', 'chw')
 			bind('#season_id#', 'season')
 			bind('#plan_id#', 'plan'); bind('#flows_id#', 'flows'); bind('#dialog_id#', 'dlg'); bind('#day_energy_id#', 'den')
 			consumers.forEach(function (c, i) {

@@ -2,9 +2,14 @@
 
 ## 0.19.7
 
-- **Widget : case Batterie plus lisible.** L'énergie chargée et l'énergie déchargée du jour passent sur la gauche de la case : une flèche rouge ▲ et la charge du jour, puis en dessous une flèche verte ▼ et la décharge du jour (les mots « charge jour » et « décharge jour » sont dans l'infobulle). Un compteur non renseigné n'affiche rien, flèche comprise. Le pourcentage et la puissance restent au milieu de la case ; le texte n'est réduit que s'il est très long (100 % et quatre chiffres de puissance).
-- **Widget : encadré « Si piloté » dans la case Batterie**, comme sur les autres équipements. Quand le plugin ne commande pas (interrupteur rouge ou simulation), il montre ce qu'il ferait des limites de **charge** et de **décharge** (onduleur) : « RÉGLERAIT — charge → 1500 W (raison) » ou « INCHANGÉES ». Les autres limites (Hoymiles, teslasmartcharge) ne s'y affichent pas. La ligne « Si piloté : … » sous le schéma disparaît. Les cases Batterie et Limites ne s'agrandissent que lorsque l'encadré est affiché ; en pilotage réel, elles gardent leur taille.
-- **Widget : le soleil de la case Solaire est jaune**, comme le cadre de la case.
+Refonte du schéma du widget.
+
+- **Batterie en jauge.** Le niveau de charge teinte la case et remplit une barre, avec trois repères : la **réserve de nuit** (trait ambre), la **cible** (trait blanc) et le niveau prévu **au soir** (cercle, d'après le plan). La barre passe à l'ambre quand la charge est sous la réserve. À gauche, l'énergie du jour : flèche rouge ▲ la charge, flèche verte ▼ la décharge (les mots sont dans l'infobulle). Un repère ou un compteur inconnu n'affiche rien, jamais un faux 0.
+- **Curseur de charge vertical à trois positions** (fond en haut, moy., faible en bas), comme un curseur : il est rempli jusqu'au cran réellement appliqué par le plugin, un repère blanc marque ton choix, et « auto ↑ » s'affiche quand le plugin a monté le cran.
+- **Limites en barres.** Solaire, charge et décharge : une barre « valeur actuelle sur maximum » avec la valeur au centre et le maximum à droite. Les maximums viennent de la nouvelle commande info **Limites maximales** (créée à la mise à jour du plugin, reflet de tes réglages ; une valeur illisible reprend la valeur par défaut). Sans maximum connu, la barre reste vide.
+- **Fils proportionnels à la puissance** : épaisseur de 2 à 9 selon la puissance (plein à 5000 W) et tiret plus long quand le flux est fort, toujours dans la couleur de la source. Le MultiPlus devient un point de jonction avec l'injection à côté.
+- **Cases plus lisibles** : liseré de couleur à gauche au lieu du cadre coloré, chiffres plus grands et en gras, libellés en minuscules (« soutirage EDF », « injection EDF »), soleil jaune dans la case Solaire.
+- **Encadré « Si piloté » dans la case Batterie**, comme sur les autres équipements. Quand le plugin ne commande pas (interrupteur rouge ou simulation), il montre ce qu'il ferait des limites de **charge** et de **décharge** (onduleur) : « RÉGLERAIT — charge → 1500 W (raison) » ou « INCHANGÉES ». Les autres limites (Hoymiles, teslasmartcharge) ne s'y affichent pas, et la ligne « Si piloté : … » sous le schéma disparaît. La case Batterie ne grandit que lorsque l'encadré est affiché.
 
 ## 0.19.6
 

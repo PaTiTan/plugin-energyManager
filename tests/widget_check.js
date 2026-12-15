@@ -81,15 +81,15 @@ for (const version of ['dashboard', 'mobile']) {
 	check(version + ' P2 interrupteur rouge : encadré dans la case Batterie, charge et décharge seulement', d['batfo-u1'].style.display !== 'none'
 		&& d['batpv-u1'].innerHTML.indexOf('Si piloté') !== -1 && d['batpv-u1'].innerHTML.indexOf('RÉGLERAIT') !== -1 && d['batpv-u1'].innerHTML.indexOf('charge → 1500 W (SOC bas)') !== -1
 		&& d['batpv-u1'].innerHTML.indexOf('Hoymiles') === -1 && d['batpv-u1'].innerHTML.indexOf('teslasmartcharge') === -1)
-	check(version + ' P2b la case Batterie et la case Limites s\'agrandissent, le schéma aussi', d['batr-u1'].attrs.height === 104 && d['limr-u1'].attrs.height === 104 && d['schema-u1'].attrs.viewBox === '0 0 560 294')
+	check(version + ' P2b la case Batterie s\'agrandit, le schéma aussi', d['batr-u1'].attrs.height === 118 && d['batclipr-u1'].attrs.height === 118 && d['batfill-u1'].attrs.height === 118 && d['schema-u1'].attrs.viewBox === '0 0 560 308')
 	d = box({ sim_info_val: '1', preview_limits_val: 'Hoymiles inchangé · charge inchangée · onduleur inchangé' })
 	check(version + ' P3 simulation, rien à changer : « INCHANGÉES » (vert)', d['batfo-u1'].style.display !== 'none' && d['batpv-u1'].innerHTML.indexOf('INCHANGÉES') !== -1 && d['batpv-u1'].innerHTML.indexOf('v-keep') !== -1)
 	d = box({ active_info_val: '0', preview_limits_val: 'Sécurité : mesures périmées, aucune décision' })
 	check(version + ' P4 texte libre (sécurité) : affiché en entier', d['batpv-u1'].innerHTML.indexOf('Sécurité : mesures périmées, aucune décision') !== -1 && d['batpv-u1'].innerHTML.indexOf('ATTENDRAIT') !== -1)
 	d = box({ preview_limits_val: lim })
-	check(version + ' P5 le pilotage agit : encadré masqué, cases à leur taille d\'origine', d['batfo-u1'].style.display === 'none' && d['batpv-u1'].innerHTML === '' && d['batr-u1'].attrs.height === 60 && d['limr-u1'].attrs.height === 60 && d['schema-u1'].attrs.viewBox === '0 0 560 250')
+	check(version + ' P5 le pilotage agit : encadré masqué, cases à leur taille d\'origine', d['batfo-u1'].style.display === 'none' && d['batpv-u1'].innerHTML === '' && d['batr-u1'].attrs.height === 72 && d['batclipr-u1'].attrs.height === 72 && d['schema-u1'].attrs.viewBox === '0 0 560 262')
 	d = box({ active_info_val: '0', preview_limits_val: '' })
-	check(version + ' P6 aucun aperçu des limites : encadré masqué', d['batfo-u1'].style.display === 'none' && d['batr-u1'].attrs.height === 60)
+	check(version + ' P6 aucun aperçu des limites : encadré masqué', d['batfo-u1'].style.display === 'none' && d['batr-u1'].attrs.height === 72)
 	d = box({ active_info_val: '0', preview_limits_val: 'charge → 1500 W (a < b & "c")' })
 	check(version + ' P7 raison échappée', d['batpv-u1'].innerHTML.indexOf('a &lt; b') !== -1 && d['batpv-u1'].innerHTML.indexOf('a < b') === -1)
 
@@ -215,12 +215,11 @@ for (const version of ['dashboard', 'mobile']) {
 			&& Number(bat.match(/id="batka-#uid#" x="(\d+)"/)[1]) < 30 && Number(bat.match(/id="bat-#uid#" x="(\d+)"/)[1]) > 80)
 		// case Solaire : le soleil est jaune comme le cadre de la case
 		const pv = (html.match(/<g class="node pv"[\s\S]*?<\/g>/) || [''])[0]
-		check(version + ' W22g solaire : le soleil ☀ est dans une marque jaune', /<tspan class="sun">☀<\/tspan> SOLAIRE/.test(pv) && /\.sun \{ fill:#f5a623[; }]/.test(html))
-		// le bas de la case (sous y = 44) ne porte plus que le texte « auto ↑ » du curseur : la place est libre pour une ligne d'état
-		const ys = Array.from(bat.matchAll(/<text[^>]* y="(\d+)"/g)).map((m) => Number(m[1]))
-		check(version + ' W22f batterie : plus aucun texte entre y = 44 et 54 (place libre en bas de la case)', ys.filter((y) => y >= 44 && y <= 54).length === 0)
+		check(version + ' W22g solaire : le soleil ☀ est dans une marque jaune', /<tspan class="sun">☀<\/tspan> solaire/.test(pv) && /\.sun \{ fill:#f5a623[; }]/.test(html))
+		// le bas de la case porte l'encadré « Si piloté » (sous la jauge et sa légende)
+		check(version + ' W22f batterie : l\'encadré est placé sous la jauge (y = 75)', /<foreignObject id="batfo-#uid#" x="5" y="75"/.test(html))
 	}
-	check(version + ' W22b limites : trois lignes à tirets Solaire / Charge / Décharge', w['lim-u1'].textContent === '– Solaire 7600 W' && w['lim2-u1'].textContent === '– Charge 999 W' && w['lim3-u1'].textContent === '– Décharge 4000 W')
+	check(version + ' W22b limites : trois valeurs Solaire / Charge / Décharge', w['lim-u1'].textContent === '7600 W' && w['lim2-u1'].textContent === '999 W' && w['lim3-u1'].textContent === '4000 W')
 	w = run(code, Object.assign({}, base, { plan_val: planOk, day_energy_val: JSON.stringify({ pv: null, imp: 5.917, house: null, bin: 0, bout: null }) }), [])
 	check(version + ' W22c compteur non renseigné : rien d\'affiché pour lui (pas de faux 0)', w['pvk-u1'].textContent === '' && w['housek-u1'].textContent === '' && w['batk2-u1'].textContent === '' && w['gridk-u1'].textContent === 'achat jour : 5,92 kWh' && w['batk-u1'].textContent === '0,00 kWh'
 		&& w['batka-u1'].style.display !== 'none' && w['batkb-u1'].style.display === 'none')
@@ -230,7 +229,51 @@ for (const version of ['dashboard', 'mobile']) {
 	w = run(code, Object.assign({}, base, { soc_val: '100', batt_val: '-1850' }), [])
 	const longTxt = w['bat-u1'].textContent, longSize = w['bat-u1'].style.fontSize
 	w = run(code, Object.assign({}, base, { soc_val: '62', batt_val: '850' }), [])
-	check(version + ' W22h batterie : texte long réduit (' + longTxt + '), texte court à sa taille normale (' + w['bat-u1'].textContent + ')', longSize === '13px' && (w['bat-u1'].style.fontSize || '') === '')
+	check(version + ' W22h batterie : texte long réduit (' + longTxt + '), texte court à sa taille normale (' + w['bat-u1'].textContent + ')', longSize === '12px' && (w['bat-u1'].style.fontSize || '') === '')
+
+	// ---- refonte du schéma : libellés, fils, jauge de la batterie, barres des limites, curseur de charge vertical
+	w = run(code, Object.assign({}, base, { grid_val: '-250', inj_val: '' }), [])
+	check(version + ' D1 réseau : « injection EDF » quand on renvoie, « soutirage EDF » sinon', w['gridl-u1'].textContent === '⚡ injection EDF'
+		&& run(code, Object.assign({}, base, { grid_val: '435' }), [])['gridl-u1'].textContent === '⚡ soutirage EDF')
+	w = run(code, Object.assign({}, base, { pv_val: '4200', grid_val: '300', house_val: '0' }), [])
+	const sw = (id) => Number(w[id + '-u1'].style.strokeWidth)
+	check(version + ' D2 fils : l\'épaisseur suit la puissance (4200 W plus épais que 300 W, 0 W le plus fin), fond du fil plus large de 2', sw('fpv') > sw('fgrid') && sw('fgrid') > sw('fhouse') && Math.abs(sw('wpv') - (sw('fpv') + 2)) < 1e-9 && sw('fhouse') < 2.5)
+	check(version + ' D2b fils : le tiret s\'allonge avec le flux, la période reste 16', w['fpv-u1'].style.strokeDasharray.split(' ').reduce((a, b) => a + Number(b), 0) === 16 && Number(w['fpv-u1'].style.strokeDasharray.split(' ')[0]) > Number(w['fgrid-u1'].style.strokeDasharray.split(' ')[0]))
+	w = run(code, Object.assign({}, base, { pv_val: '99999' }), [])
+	check(version + ' D2c fils : épaisseur plafonnée à 9', Math.abs(sw('fpv') - 9) < 1e-9)
+	const planEve = JSON.stringify({ v: 1, reserve: 30, days: [{ evening_soc: 39 }, {}], soc_now: 39, real: {}, line1: '', line2: '' })
+	w = run(code, Object.assign({}, base, { soc_val: '39', reserve_info_val: '30', batt_target_info_val: '95', plan_val: planEve }), [])
+	const tr = (id) => w[id + '-u1'].attrs.transform
+	check(version + ' D3 jauge batterie : remplissage de la case et de la barre selon le SOC', w['batfill-u1'].attrs.width === 78 && Math.abs(w['batbar-u1'].attrs.width - 39 * 1.12) < 1e-9 && w['batbar-u1'].getAttribute('class') === 'bar')
+	check(version + ' D3b jauge batterie : repères réserve, cible et soir à leur place (12 + % × 1,12)', tr('batrsv') === 'translate(' + (12 + 30 * 1.12) + ',0)' && tr('batcib') === 'translate(' + (12 + 95 * 1.12) + ',0)' && tr('batsoir') === 'translate(' + (12 + 39 * 1.12) + ',0)'
+		&& w['batrsv-u1'].style.display === '' && w['batsoir-u1'].style.display === '')
+	check(version + ' D3c jauge batterie : légende réserve / cible / soir', w['batlr-u1'].textContent === 'réserve 30 %' && w['batlc-u1'].textContent === 'cible 95 %' && w['batls-u1'].textContent === '○ soir 39 %')
+	w = run(code, Object.assign({}, base, { soc_val: '20', reserve_info_val: '30', batt_target_info_val: '100' }), [])
+	check(version + ' D3d jauge batterie : barre ambre sous la réserve de nuit', w['batbar-u1'].getAttribute('class') === 'bar low')
+	w = run(code, Object.assign({}, base, { soc_val: '55', reserve_info_val: '', batt_target_info_val: '', plan_val: '' }), [])
+	check(version + ' D3e jauge batterie : repère inconnu = masqué et sans légende (pas de faux 0 %)', w['batrsv-u1'].style.display === 'none' && w['batcib-u1'].style.display === 'none' && w['batsoir-u1'].style.display === 'none'
+		&& w['batlr-u1'].textContent === '' && w['batlc-u1'].textContent === '' && w['batls-u1'].textContent === '' && w['batfill-u1'].attrs.width === 110)
+	w = run(code, Object.assign({}, base, { soc_val: '140' }), [])
+	check(version + ' D3f jauge batterie : SOC hors limites borné à 100 %', w['batfill-u1'].attrs.width === 200 && Math.abs(w['batbar-u1'].attrs.width - 112) < 1e-9)
+	const lmx = JSON.stringify({ hoy: 7600, charge: 3680, inv: 4000 })
+	w = run(code, Object.assign({}, base, { limits_max_val: lmx, hoy_limit_val: '3800', charge_limit_val: '3680', inv_limit_val: '0' }), [])
+	check(version + ' D4 barres des limites : valeur sur maximum (130 = pleine largeur)', w['limb-u1'].attrs.width === 65 && w['limb2-u1'].attrs.width === 130 && w['limb3-u1'].attrs.width === 0
+		&& w['limm-u1'].textContent === 'max 7600 W' && w['limm2-u1'].textContent === 'max 3680 W' && w['limm3-u1'].textContent === 'max 4000 W')
+	w = run(code, Object.assign({}, base, { limits_max_val: lmx, hoy_limit_val: '9000' }), [])
+	check(version + ' D4b barres des limites : au-delà du maximum, barre pleine (jamais plus large)', w['limb-u1'].attrs.width === 130)
+	w = run(code, Object.assign({}, base, { limits_max_val: '', hoy_limit_val: '3800' }), [])
+	check(version + ' D4c barres des limites : maximum inconnu, barre vide et pas de « max 0 W »', w['limb-u1'].attrs.width === 0 && w['limm-u1'].textContent === '' && w['lim-u1'].textContent === '3800 W')
+	w = run(code, Object.assign({}, base, { limits_max_val: '{"hoy":0,"charge":"x"}' }), [])
+	check(version + ' D4d barres des limites : maximum nul ou illisible, barre vide', w['limb-u1'].attrs.width === 0 && w['limb2-u1'].attrs.width === 0 && w['limm2-u1'].textContent === '')
+	w = run(code, Object.assign({}, base, { charge_level_val: 'low', charge_level_eff_val: 'medium' }), [])
+	check(version + ' D5 curseur vertical : rempli jusqu\'au cran appliqué, repère sur le choix', /sel/.test(cls(w['chg-low-u1'])) && /fill/.test(cls(w['chg-low-u1'])) && !/eff/.test(cls(w['chg-low-u1']))
+		&& /fill/.test(cls(w['chg-medium-u1'])) && /eff/.test(cls(w['chg-medium-u1'])) && !/sel/.test(cls(w['chg-medium-u1'])) && !/fill|eff|sel/.test(cls(w['chg-high-u1'])))
+	{
+		const hh = fs.readFileSync(path.join(__dirname, '..', 'core', 'template', version, 'energyManager.html'), 'utf8')
+		const pos = (id) => Number((hh.match(new RegExp('id="chg-' + id + '-#uid#"><rect x="164" y="([\\d.]+)"')) || [0, -1])[1])
+		check(version + ' D5b curseur vertical : fond en haut, moy. au milieu, faible en bas, d un seul tenant', pos('high') < pos('medium') && pos('medium') < pos('low') && pos('medium') - pos('high') === 17 && pos('low') - pos('medium') === 17)
+		check(version + ' D5c curseur vertical : les trois zones restent cliquables (mêmes identifiants et mêmes commandes)', ['low', 'medium', 'high'].every((k) => hh.indexOf("act('chg-" + k + "', '#charge_" + k + "_id#')") !== -1))
+	}
 	// W23 mode vacances : bouton surligné et période affichée ; rien de tel sans période
 	w = run(code, Object.assign({}, base, { plan_val: planOk, vacation_val: JSON.stringify({ set: 1, active: 1, label: 'du 20/12 07:00 au 01/01', from: '2026-12-20T07:00', to: '2027-01-01T15:00' }) }), [])
 	check(version + ' W23 vacances en cours : bouton actif et période affichée', /\bactive\b/.test(w['bvac-u1'].className) && w['vaclab-u1'].textContent === 'du 20/12 07:00 au 01/01')

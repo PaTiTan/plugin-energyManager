@@ -628,5 +628,22 @@ log::$lines = array();
 $guard->invoke(null, 'Étape test', $boom);
 check('G5 nouvel échec après rétablissement : erreur écrite aussitôt', count($lines('[error] Étape test : boom')) === 1);
 
+/* ---------- 15. Limites maximales : lues par le widget pour ses barres (commande info, JSON) ---------- */
+$m = setup();
+energyManager::runCycle(false);
+$lm = $m['main']->getCmd(null, 'limits_max');
+$lmv = is_object($lm) ? json_decode((string) $lm->execCmd(), true) : null;
+check('L1 limites maximales publiées (valeurs par défaut)', is_array($lmv) && $lmv['hoy'] == 7600 && $lmv['charge'] == 3680 && $lmv['inv'] == 4000);
+$m = setup(array('hoy_max' => 5000, 'charge_max' => 2000, 'inv_max' => 3000));
+energyManager::runCycle(false);
+$lmv = json_decode((string) $m['main']->getCmd(null, 'limits_max')->execCmd(), true);
+check('L2 limites maximales publiées (réglages de l\'utilisateur)', is_array($lmv) && $lmv['hoy'] == 5000 && $lmv['charge'] == 2000 && $lmv['inv'] == 3000);
+$m = setup(array('hoy_max' => 'abc', 'charge_max' => '', 'inv_max' => '4 000'));
+energyManager::runCycle(false);
+$lmv = json_decode((string) $m['main']->getCmd(null, 'limits_max')->execCmd(), true);
+check('L3 maximums illisibles : valeur par défaut, jamais 0', is_array($lmv) && $lmv['hoy'] == 7600 && $lmv['charge'] == 3680 && $lmv['inv'] == 4000);
+$src = file_get_contents(__DIR__ . '/../core/class/energyManager.class.php');
+check('L4 commande « Limites maximales » créée pour le gestionnaire et transmise au widget', strpos($src, "array('limits_max', 'Limites maximales')") !== false && strpos($src, "'day_energy', 'vacation', 'vacation_set', 'limits_max') as \$l") !== false);
+
 echo PHP_EOL . ($fail === 0 ? 'Tous les tests passent.' : $fail . ' test(s) en échec.') . PHP_EOL;
 exit($fail === 0 ? 0 : 1);
