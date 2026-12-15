@@ -489,8 +489,9 @@ class energyManager extends eqLogic {
 					}
 					$simlog[$sig] = $now;
 				}
-				log::add('energyManager', $simulation ? 'info' : 'debug', ($simulation ? '[SIMULATION] ' : '') . $line);
-				if (!$simulation) {
+				if ($simulation) {
+					log::add('energyManager', 'info', '[SIMULATION] Ordre non envoyé : ' . $line);
+				} else {
 					try {
 						self::applyAction($a, $now);
 					} catch (Throwable $e) {
@@ -584,7 +585,7 @@ class energyManager extends eqLogic {
 					$eq->save(true);
 					$ids[] = (int) $eq->getId();
 					$eq->checkAndUpdateCmd('piloted_info', 0);
-					self::releaseEquipment($eq);
+					self::releaseEquipment($eq, 'mode vacances (équipement au rouge jusqu\'à la fin des vacances)');
 				} catch (Throwable $e) {
 					log::add('energyManager', 'warning', 'Mode vacances : « ' . $eq->getName() . ' » n\'a pas pu passer au rouge (' . $e->getMessage() . ').');
 				}
@@ -650,7 +651,7 @@ class energyManager extends eqLogic {
 	 * Appelé seulement quand l'utilisateur met le voyant au rouge : le passage automatique au rouge d'une clim
 	 * (ESP hors ligne, commandes manquantes, réglage manuel) n'envoie jamais d'ordre.
 	 */
-	public static function releaseEquipment($_eq) {
+	public static function releaseEquipment($_eq, $_why = 'voyant mis au rouge (équipement non piloté)') {
 		$type = $_eq->getConfiguration('eqType');
 		$name = $_eq->getName();
 		$sim = ((int) self::cfg('simulation', 1) === 1);
@@ -662,14 +663,14 @@ class energyManager extends eqLogic {
 					return;
 				}
 				if ($sim) {
-					log::add('energyManager', 'info', '[SIMULATION] ' . $name . ' non piloté : Stand-By (arrêt de la charge) puis Non actif.');
+					log::add('energyManager', 'info', '[SIMULATION] Ordre non envoyé : ' . $name . ' → Stand-By puis Non actif : ' . $_why);
 					return;
 				}
 				$mc->execCmd(array('select' => 'Stand-By'));
 				$mc->execCmd(array('select' => 'Non actif'));
 				$_eq->checkAndUpdateCmd('mode_info', 'Non actif');
 				cache::set('energyManager::tesla_plug_handled::' . $_eq->getId(), 0);
-				log::add('energyManager', 'info', $name . ' non piloté : charge arrêtée, teslasmartcharge sur Non actif.');
+				log::add('energyManager', 'info', 'Ordre : ' . $name . ' → Stand-By puis Non actif : ' . $_why . ' (charge arrêtée)');
 			} elseif ($type === 'simple' || $type === 'ecs') {
 				$off = self::resolveCmd($_eq->getConfiguration('cmd_off'));
 				if ($off === null) {
@@ -677,19 +678,20 @@ class energyManager extends eqLogic {
 					return;
 				}
 				if ($sim) {
-					log::add('energyManager', 'info', '[SIMULATION] ' . $name . ' non piloté : mise à OFF.');
+					log::add('energyManager', 'info', '[SIMULATION] Ordre non envoyé : ' . $name . ' → OFF : ' . $_why);
 					return;
 				}
 				$off->execCmd();
-				log::add('energyManager', 'info', $name . ' non piloté : mis à OFF.');
+				$_eq->checkAndUpdateCmd('last_reason', $_why);
+				log::add('energyManager', 'info', 'Ordre : ' . $name . ' → OFF : ' . $_why);
 			} elseif ($type === 'clim') {
 				// voyant mis au rouge par l'utilisateur : la mémoire gardée d'un passage automatique au rouge est oubliée
 				cache::set('energyManager::clim_hold::' . $_eq->getId(), '');
 				if ($sim) {
-					log::add('energyManager', 'info', '[SIMULATION] ' . $name . ' non piloté : consigne d\'origine puis Off si le plugin l\'a allumé (non envoyé).');
+					log::add('energyManager', 'info', '[SIMULATION] Ordre non envoyé : ' . $name . ' → consigne d\'origine puis Off si le plugin l\'a allumée : ' . $_why);
 					return;
 				}
-				self::restoreClims('équipement non piloté : consigne d\'origine puis Off', $_eq->getId());
+				self::restoreClims($_why . ' : consigne d\'origine puis Off', $_eq->getId());
 			}
 		} catch (Throwable $e) {
 			log::add('energyManager', 'error', 'Extinction de ' . $name . ' : ' . $e->getMessage() . ' (' . basename($e->getFile()) . ':' . $e->getLine() . ')');
@@ -708,7 +710,7 @@ class energyManager extends eqLogic {
 				$mc->execCmd(array('select' => 'Stand-By'));
 				$_eq->checkAndUpdateCmd('mode_info', 'Stand-By');
 				cache::set('energyManager::tesla_plug_handled::' . $_eq->getId(), 0);
-				log::add('energyManager', 'info', $_eq->getName() . ' de nouveau piloté : teslasmartcharge repasse en Stand-By.');
+				log::add('energyManager', 'info', 'Ordre : ' . $_eq->getName() . ' → mode Stand-By : de nouveau piloté (teslasmartcharge était sur Non actif)');
 			}
 		} catch (Throwable $e) {
 			log::add('energyManager', 'error', 'Remise en service de ' . $_eq->getName() . ' : ' . $e->getMessage() . ' (' . basename($e->getFile()) . ':' . $e->getLine() . ')');
@@ -857,7 +859,6 @@ class energyManager extends eqLogic {
 		foreach ($todo as $a) {
 			if ((float) $a['cur'] < (float) $a['value'] - 5) {
 				$a['reason'] = 'pilotage désactivé : limite remise à sa valeur maximale';
-				log::add('energyManager', 'info', self::describeAction($a));
 				try {
 					if (self::applyAction($a, $_now) === false) {
 						$ok = false; // commande de pilotage absente : rien n'a été remis au maximum, on réessaiera
@@ -894,7 +895,6 @@ class energyManager extends eqLogic {
 				}
 				if ($cur < (float) $a['value'] - 60) {
 					$a['reason'] = $_reason;
-					log::add('energyManager', 'info', self::describeAction($a));
 					self::applyAction($a, time());
 				}
 			} catch (Throwable $e) {
@@ -998,7 +998,6 @@ class energyManager extends eqLogic {
 		}
 		$todo[] = array('type' => 'clim_mode', 'id' => $_id, 'value' => 'off', 'reason' => $_reason);
 		foreach ($todo as $a) {
-			log::add('energyManager', 'info', self::describeAction($a));
 			if (self::applyAction($a, time()) === false) {
 				return false;
 			}
@@ -2886,7 +2885,43 @@ class energyManager extends eqLogic {
 		return json_encode($a);
 	}
 
+	/**
+	 * Envoie un ordre puis l'écrit au journal (niveau info) avec sa raison : « Ordre : <cible> → <valeur> : <raison> ».
+	 * Un ordre impossible (commande absente) n'est pas écrit comme envoyé : son alerte suffit.
+	 */
 	private static function applyAction(array $a, $_now) {
+		$ok = self::sendOrder($a, $_now);
+		if ($ok !== false) {
+			self::logOrder($a, $_now);
+		}
+		return $ok;
+	}
+
+	/**
+	 * Ligne « Ordre » du journal. Le même ordre renvoyé à la même cible dans les 5 minutes (retour pas encore confirmé)
+	 * n'est écrit qu'en debug : le journal info ne garde que les changements.
+	 */
+	private static function logOrder(array $a, $_now) {
+		$target = $a['type'] . '|' . (isset($a['id']) ? $a['id'] : '');
+		$val = isset($a['cmd']) ? (string) $a['cmd'] : (isset($a['value']) ? (string) $a['value'] : '');
+		$seen = self::cacheJson('energyManager::order_log');
+		$repeat = isset($seen[$target]) && is_array($seen[$target]) && isset($seen[$target][0], $seen[$target][1])
+			&& (string) $seen[$target][0] === $val && ((int) $_now - (int) $seen[$target][1]) < 300;
+		if ($repeat) {
+			log::add('energyManager', 'debug', 'Ordre répété : ' . self::describeAction($a));
+			return;
+		}
+		$seen[$target] = array($val, (int) $_now);
+		foreach ($seen as $k => $v) {
+			if (!is_array($v) || !isset($v[1]) || ((int) $_now - (int) $v[1]) >= 86400) {
+				unset($seen[$k]);
+			}
+		}
+		cache::set('energyManager::order_log', json_encode($seen));
+		log::add('energyManager', 'info', 'Ordre : ' . self::describeAction($a));
+	}
+
+	private static function sendOrder(array $a, $_now) {
 		switch ($a['type']) {
 			case 'equip':
 				$eq = eqLogic::byId($a['id']);
@@ -3020,7 +3055,7 @@ class energyManager extends eqLogic {
 			}
 			$cmd->execCmd(array('select' => $wanted));
 			cache::set($key, $wanted);
-			log::add('energyManager', 'info', 'Priorité de charge envoyée à teslasmartcharge : ' . $wanted);
+			log::add('energyManager', 'info', 'Ordre : ' . $eq->getName() . ' → priorité de charge « ' . $wanted . ' » : choix Tesla / Batterie du widget');
 		}
 	}
 
@@ -3047,7 +3082,7 @@ class energyManager extends eqLogic {
 			}
 			$cmd->execCmd(array('slider' => $wanted));
 			cache::set($key, (string) $wanted);
-			log::add('energyManager', 'info', 'Seuil de batterie envoyé à teslasmartcharge : ' . $wanted . ' %');
+			log::add('energyManager', 'info', 'Ordre : ' . $eq->getName() . ' → seuil de batterie maison ' . $wanted . ' % : réglage « jusqu\'à » du widget');
 		}
 	}
 
@@ -3856,11 +3891,12 @@ class energyManagerCmd extends cmd {
 					throw new Exception(__('Commande set_mode de teslasmartcharge non configurée', __FILE__));
 				}
 				if ((int) energyManager::cfg('simulation', 1) === 1) {
-					log::add('energyManager', 'info', '[SIMULATION] ' . $eq->getName() . ' → mode ' . $map[$id] . ' (non envoyé)');
+					log::add('energyManager', 'info', '[SIMULATION] Ordre non envoyé : ' . $eq->getName() . ' → mode ' . $map[$id] . ' : bouton de l\'équipement');
 					return;
 				}
 				$target->execCmd(array('select' => $map[$id]));
 				$eq->checkAndUpdateCmd('mode_info', $map[$id]);
+				log::add('energyManager', 'info', 'Ordre : ' . $eq->getName() . ' → mode ' . $map[$id] . ' : bouton de l\'équipement');
 			}
 			return;
 		}

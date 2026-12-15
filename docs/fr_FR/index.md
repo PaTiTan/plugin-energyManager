@@ -125,6 +125,18 @@ Le plugin explique ce qu'il fait dans une fenêtre du widget. Il n'attend jamais
 - **Réglages** (section « Fenêtre de dialogue et imprévus ») : heure du bilan, seuils des deux imprévus, heures de silence Discord.
 - **Taille du widget** : quand elle est fixée (redimensionnement Jeedom), tout tient dans le cadre : le schéma se réduit à la hauteur laissée par le résumé, les équipements et les réglages, et les volets défilent si besoin.
 
+## Journal des ordres
+
+Chaque ordre envoyé par le plugin est écrit dans le journal `energyManager` au niveau **Info**, sur une ligne, avec sa raison :
+
+```
+Ordre : Ballon → OFF : ballon : thermostat atteint (consommation à zéro), passage inactif pour la journée
+Ordre : Limite onduleur Victron → 0 W : chauffe EDF du ballon : la batterie garde sa charge pour la soirée
+Ordre : Voiture → priorité de charge « voiture » : choix Tesla / Batterie du widget
+```
+
+Cela couvre les marches et arrêts des équipements, les limites Victron et Hoymiles, les modes de la Tesla, les consignes et modes des clims, le passage au rouge (voyant, mode vacances) et les retours à l'état sûr. Filtre le journal sur « Ordre : » pour ne voir qu'eux. Un ordre impossible (commande absente) n'est pas écrit comme envoyé : il donne une alerte. Le même ordre renvoyé dans les 5 minutes (retour pas encore confirmé) n'est répété qu'au niveau Debug, avec la commande Jeedom exacte et la valeur du retour avant l'ordre. En simulation, la ligne commence par `[SIMULATION] Ordre non envoyé :`. La dernière raison de chaque équipement est aussi dans sa commande info **Dernière décision**.
+
 ## Aperçu « si piloté »
 
 Là où le plugin ne commande pas réellement, la case de l'équipement affiche un encadré **Si piloté** : ce qu'il ferait s'il avait la main, avec la raison et les valeurs du moment. Par exemple « ALLUMERAIT — surplus 1450 W ≥ 700 W : pièce à 18 °C < 22 °C », « ATTENDRAIT — surplus 300 W < 700 W » ou « RESTERAIT ÉTEINT — pièce à 23 °C ≥ 22 °C ». Il est recalculé à chaque cycle dans les conditions réelles : c'est le moyen d'observer le plugin toute une journée avant de lui confier un équipement.

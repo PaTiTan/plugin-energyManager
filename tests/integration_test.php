@@ -364,5 +364,71 @@ try {
 check('I10 sonde extérieure en panne : décision rendue', is_array($r) && isset($r['info']['decision']));
 check('I10 commande action à la place d\'une sonde : jamais exécutée', count($wrong->calls) === 0);
 
+/* ---------- 11. Journal des ordres : chaque ordre envoyé, une ligne info avec sa raison ---------- */
+function infos($_needle) {
+	return array_values(array_filter(log::$lines, function ($l) use ($_needle) {
+		return strpos($l, '[info] ') === 0 && strpos($l, $_needle) !== false;
+	}));
+}
+$m = setup();
+$x = fullInstall($m);
+$m['pv']->event(5000);
+$m['grid']->event(-2500);
+$m['soc']->event(95);
+$m['batt']->event(0);
+$r = energyManager::runCycle(false);
+$sentActs = array_values(array_filter($r['actions'], function ($a) { return $a['type'] !== 'tesla_mode'; }));
+$all = count($sentActs) > 0;
+foreach ($r['actions'] as $a) {
+	$l = infos('Ordre : ');
+	$hit = array_filter($l, function ($line) use ($a) { return strpos($line, $a['reason']) !== false; });
+	if (count($hit) !== 1) {
+		$all = false;
+		echo '       sans ligne « Ordre » : ', json_encode($a, JSON_UNESCAPED_UNICODE), PHP_EOL;
+	}
+}
+check('O1 cycle réel : chaque ordre envoyé a sa ligne info « Ordre : … : raison »', $all);
+// même ordre renvoyé dans les 5 minutes (retour pas encore confirmé) : pas de doublon au niveau info
+$m = setup();
+$a = array('type' => 'inv_limit', 'value' => 0, 'reason' => 'chauffe EDF du ballon : la batterie garde sa charge pour la soirée');
+call('applyAction', $a, time());
+call('applyAction', $a, time() + 20);
+check('O2 même ordre répété : une seule ligne info', count(infos('Ordre : Limite onduleur Victron → 0 W')) === 1 && count($m['inv']->calls) === 2);
+call('applyAction', array('type' => 'inv_limit', 'value' => 4000, 'reason' => 'fin de la garde'), time() + 30);
+check('O2 ordre différent : nouvelle ligne info', count(infos('Ordre : Limite onduleur Victron → 4000 W : fin de la garde')) === 1);
+// ordre impossible (commande non configurée) : pas de ligne « Ordre » trompeuse
+$m = setup(array('cmd_hoy_limit' => ''));
+call('applyAction', array('type' => 'hoymiles', 'value' => 3000, 'reason' => 'test'), time());
+check('O3 commande absente : aucune ligne « Ordre »', count(infos('Ordre : ')) === 0);
+// remise des limites : une ligne, pas deux
+$m = setup();
+$m['inv_fb']->value = 0;
+energyManager::restoreLimits('passage en simulation : limite remise à sa valeur maximale');
+check('O4 remise des limites : une seule ligne « Ordre » pour l\'onduleur', count(infos('Limite onduleur Victron → 4000 W')) === 1 && count(infos('Ordre : Limite onduleur Victron → 4000 W : passage en simulation')) === 1);
+// voyant mis au rouge par l'utilisateur, mode vacances
+$m = setup();
+$x = fullInstall($m);
+energyManager::releaseEquipment($x['rad']);
+check('O5 voyant au rouge : « Ordre : Radiateur → OFF : … »', count(infos('Ordre : Radiateur → OFF : voyant mis au rouge')) === 1);
+energyManager::releaseEquipment($x['ecs'], 'mode vacances');
+check('O5 vacances : raison « mode vacances »', count(infos('Ordre : Ballon → OFF : mode vacances')) === 1);
+energyManager::releaseEquipment($x['tesla']);
+check('O5 Tesla au rouge : « Ordre : Voiture → Stand-By puis Non actif »', count(infos('Ordre : Voiture → Stand-By puis Non actif : voyant mis au rouge')) === 1);
+$x['tesla']->setConfiguration('piloted', 1);
+$prio = cmd::make('Tesla set_priority', null, 'action');
+$x['tesla']->setConfiguration('cmd_set_priority', cmd::human('Tesla set_priority'));
+config::$d['tesla_priority'] = 'tesla';
+energyManager::syncTeslaPriority();
+check('O6 priorité envoyée à teslasmartcharge : ligne « Ordre »', count($prio->calls) === 1 && count(infos('Ordre : Voiture → priorité de charge « voiture »')) === 1);
+// simulation : rien n'est envoyé, et la ligne le dit
+$m = setup(array('simulation' => 1));
+$x = fullInstall($m);
+$m['pv']->event(5000);
+$m['grid']->event(-2500);
+$m['soc']->event(95);
+$m['batt']->event(0);
+$r = energyManager::runCycle(false);
+check('O7 simulation : « [SIMULATION] Ordre non envoyé : … »', count($r['actions']) > 0 && count(infos('[SIMULATION] Ordre non envoyé : ')) >= 1 && count(infos('] Ordre : ')) === 0);
+
 echo PHP_EOL . ($fail === 0 ? 'Tous les tests passent.' : $fail . ' test(s) en échec.') . PHP_EOL;
 exit($fail === 0 ? 0 : 1);
