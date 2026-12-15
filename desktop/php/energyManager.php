@@ -177,6 +177,8 @@ function em_eq_val($key, $label, $default, $unit = '', $help = '') {
 								<?php em_eq_cmd('cmd_water_temp', '{{Température de l\'eau}}'); ?>
 								<?php em_eq_cmd('cmd_energy', '{{Consommation du ballon (kWh)}}', 'info', '{{Compteur d\'énergie en kWh, historisé et fiable (cumulé, ou remis à zéro chaque jour). Il sert aux estimations : énergie du ballon par chauffe et habitudes de la maison. La puissance en W reste utilisée pour le pilotage.}}'); ?>
 								<?php em_eq_val('min_temp', '{{Température minimale garantie}}', '50', '°C', '{{En dessous, le ballon est (re)chauffé avant l\'heure limite. Pas de maximum : le thermostat interne coupe seul.}}'); ?>
+								<?php em_eq_val('ok_temp', '{{Voyant vert : eau montée au moins à}}', '52', '°C', '{{Voyant vert dans la case du ballon (widget) quand l\'eau a atteint cette température dans la journée.}}'); ?>
+								<?php em_eq_val('ko_temp', '{{Voyant rouge : eau restée sous}}', '50', '°C', '{{Voyant rouge dans la case du ballon (widget) tant que l\'eau n\'a pas atteint cette température dans la journée. Entre les deux : pas de voyant.}}'); ?>
 								<?php em_eq_val('zero_threshold', '{{Seuil de consommation nulle}}', '20', 'W'); ?>
 								<?php em_eq_val('zero_delay', '{{Délai avant de conclure « thermostat atteint »}}', '120', 's'); ?>
 								<div class="form-group emField" data-key="cut_on_zero">

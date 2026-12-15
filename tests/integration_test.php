@@ -453,5 +453,47 @@ foreach ((array) $cons as $c) {
 }
 check('W1 widget : sonde en panne, le widget s\'affiche (eau inconnue)', is_array($b) && $b['ecs']['water'] === null);
 
+/* ---------- 13. Voyant du ballon : maximum du jour de l'eau, seuils vert / rouge ---------- */
+$m = setup();
+$x = fullInstall($m);
+$probe = cmd::$map[cmd::human('Ballon eau')];
+$t = strtotime('today 15:00');
+$probe->value = 53.4;
+call('ecsDayMaxWatch', energyManager::buildEquips($t, 900, null), $t);
+$probe->value = 47;
+call('ecsDayMaxWatch', energyManager::buildEquips($t, 900, null), $t + 60);
+$wm = $x['ecs']->getCmd(null, 'water_max');
+check('V1 maximum du jour publié (commande « water_max »), ne redescend pas', is_object($wm) && (float) $wm->execCmd() === 53.4);
+call('ecsDayMaxWatch', energyManager::buildEquips($t, 900, null), $t + 86400);
+check('V1 nouveau jour : maximum repart du relevé du jour', (float) $wm->execCmd() === 47.0);
+$x['ecs']->setConfiguration('ok_temp', 55);
+$x['ecs']->setConfiguration('ko_temp', 48);
+$cons = json_decode($m['main']->toHtml('dashboard'), true);
+$b = null;
+foreach ((array) $cons as $c) {
+	if ($c['type'] === 'ecs') {
+		$b = $c;
+	}
+}
+check('V2 widget : maximum, id et seuils transmis', is_array($b) && $b['ecs']['max'] == 47 && $b['ecs']['max_id'] == $wm->getId() && $b['ecs']['ok'] == 55 && $b['ecs']['ko'] == 48);
+$x['ecs']->setConfiguration('ok_temp', 'abc');
+$x['ecs']->setConfiguration('ko_temp', '');
+$cons = json_decode($m['main']->toHtml('dashboard'), true);
+foreach ((array) $cons as $c) {
+	if ($c['type'] === 'ecs') {
+		$b = $c;
+	}
+}
+check('V2 seuils illisibles : 52 et 50 par défaut', $b['ecs']['ok'] == 52 && $b['ecs']['ko'] == 50);
+// le cycle complet le met à jour, pilotage coupé compris
+$m = setup(array('pilot_active' => 0));
+$x = fullInstall($m);
+energyManager::runCycle(false);
+$wm = $x['ecs']->getCmd(null, 'water_max');
+check('V3 cycle (pilotage coupé) : maximum du jour suivi quand même', (int) date('G') < 6 || (is_object($wm) && (float) $wm->execCmd() === 42.0));
+// commande créée à l'enregistrement d'un ballon
+$src = file_get_contents(__DIR__ . '/../core/class/energyManager.class.php');
+check('V4 commande « Eau : maximum du jour » créée pour le ballon', strpos($src, "createCmd('water_max', 'Eau : maximum du jour', 'info', 'numeric', '°C')") !== false);
+
 echo PHP_EOL . ($fail === 0 ? 'Tous les tests passent.' : $fail . ' test(s) en échec.') . PHP_EOL;
 exit($fail === 0 ? 0 : 1);

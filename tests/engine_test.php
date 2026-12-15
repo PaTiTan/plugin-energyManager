@@ -467,6 +467,25 @@ $r = energyManagerEngine::decide(base(array('minute' => 12 * 60, 'pv' => 4000, '
 	'equips' => array(ecs(array('hot_today' => true, 'min_temp' => 53, 'water_temp' => 53.5, 'is_on' => true, 'power_real' => 2300))))));
 check('EDF 7 chauffe solaire au minimum : avis « on le laisse finir », source solaire', strpos($r['info']['equips'][50]['text'], 'EDF') === false);
 
+// 30d. Fin d'une garde de l'onduleur retardée (arrêt récent d'une Tesla) : la raison reste celle de la garde
+$gm = array('tesla_off_since' => 1000000 - 5, 'inv_hold' => 'chauffe EDF du ballon : la batterie garde sa charge pour la soirée');
+$r = energyManagerEngine::decide(base(array('inv_limit' => 0, 'mem' => $gm)));
+check('GR1 garde finie, délai en cours : onduleur gardé, raison mémorisée', find_action($r, 'inv_limit') === null && strpos((string) $r['mem']['inv_hold'], 'chauffe EDF') === 0);
+$r = energyManagerEngine::decide(base(array('now' => 1000000 + 120, 'inv_limit' => 0, 'mem' => $r['mem'])));
+$a = find_action($r, 'inv_limit');
+check('GR2 délai écoulé : « fin de la garde (chauffe EDF du ballon) », pas « la Tesla ne charge plus »', $a !== null && strpos($a['reason'], 'fin de la garde de la batterie (chauffe EDF du ballon)') === 0);
+
+// 30e. Maximum du jour de l'eau du ballon (voyant du widget) : compté à partir de 6 h, ou pendant une chauffe
+$t6 = strtotime('2026-12-15 06:30:00');
+$t3 = strtotime('2026-12-15 03:00:00');
+check('MX1 premier relevé du jour', energyManagerEngine::ecsDayMax('', $t6, 44.2, false) === '20261215;44.2');
+check('MX2 le maximum monte, ne redescend pas', energyManagerEngine::ecsDayMax('20261215;44.2', $t6, 53, false) === '20261215;53' && energyManagerEngine::ecsDayMax('20261215;53', $t6, 47, false) === '20261215;53');
+check('MX3 nouveau jour : on repart de zéro', energyManagerEngine::ecsDayMax('20261214;58', $t6, 40, false) === '20261215;40');
+check('MX4 avant 6 h, sans chauffe : la chaleur de la veille ne compte pas', energyManagerEngine::ecsDayMax('20261214;58', $t3, 55, false) === '20261215;');
+check('MX5 avant 6 h, pendant une chauffe : compte', energyManagerEngine::ecsDayMax('20261215;', $t3, 51, true) === '20261215;51');
+check('MX6 sonde illisible : maximum inchangé', energyManagerEngine::ecsDayMax('20261215;44', $t6, null, false) === '20261215;44' && energyManagerEngine::ecsDayMax('20261215;44', $t6, 'abc', false) === '20261215;44');
+check('MX7 valeur du jour', energyManagerEngine::ecsDayMaxValue('20261215;53', $t6) === 53.0 && energyManagerEngine::ecsDayMaxValue('20261214;53', $t6) === null && energyManagerEngine::ecsDayMaxValue('20261215;', $t6) === null && energyManagerEngine::ecsDayMaxValue('n\'importe', $t6) === null);
+
 // 31. Tesla branchée : passage automatique en Solaire, une seule fois par branchement
 $teslaStandby = array('id' => 95, 'type' => 'tesla', 'name' => 'Tesla', 'mode' => 'auto', 'active' => false, 'power_real' => 0, 'power_theo' => 7200,
 	'priority' => 1, 'tesla_mode' => 'Stand-By', 'plugged' => true, 'plug_handled' => false);

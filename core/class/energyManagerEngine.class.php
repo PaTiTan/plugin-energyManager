@@ -795,6 +795,7 @@ class energyManagerEngine {
 			$invWhy = $reasonInv;
 		} elseif (($now - $mem['tesla_off_since']) < $cfg['inv_release_delay']) {
 			$wantInv = $invCurrent; // arrêt trop récent : on attend
+			$invWhy = isset($mem['inv_hold']) ? (string) $mem['inv_hold'] : ''; // la raison de la garde est gardée : c'est elle que donnera la remise au maximum
 		} elseif (isset($mem['inv_hold']) && $mem['inv_hold'] !== '' && strpos((string) $mem['inv_hold'], 'Tesla') === false) {
 			$reasonInv = 'fin de la garde de la batterie (' . trim(strtok((string) $mem['inv_hold'], ':')) . ') : onduleur remis à sa valeur maximale';
 		}
@@ -1074,6 +1075,29 @@ class energyManagerEngine {
 			return max(0.0, self::median($all) - max(0.0, (float) $energyToday));
 		}
 		return null;
+	}
+
+	/**
+	 * Maximum du jour de l'eau du ballon (voyant du widget), texte « AAAAMMJJ;max » (jamais du JSON dans la configuration).
+	 * Compté à partir de 6 h, ou pendant une chauffe : à minuit l'eau peut encore être chaude de la veille (même règle que
+	 * « température atteinte aujourd'hui »). Un nouveau jour repart de zéro ; une sonde illisible ne change rien.
+	 */
+	public static function ecsDayMax($_prev, $_now, $_water, $_heating) {
+		$day = date('Ymd', $_now);
+		$max = self::ecsDayMaxValue($_prev, $_now);
+		if (is_numeric($_water) && ((int) date('G', $_now) >= 6 || $_heating)) {
+			$max = ($max === null) ? (float) $_water : max($max, (float) $_water);
+		}
+		return $day . ';' . ($max === null ? '' : (string) round($max, 1));
+	}
+
+	/** Maximum du jour lu dans le texte de ecsDayMax (null : rien aujourd'hui). */
+	public static function ecsDayMaxValue($_text, $_now) {
+		$p = explode(';', (string) $_text);
+		if (count($p) !== 2 || $p[0] !== date('Ymd', $_now) || !is_numeric($p[1])) {
+			return null;
+		}
+		return (float) $p[1];
 	}
 
 	/**

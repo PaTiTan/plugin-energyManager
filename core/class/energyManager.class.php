@@ -411,6 +411,9 @@ class energyManager extends eqLogic {
 			self::guard('Énergie du ballon', function () use ($state, $now) {
 				self::ecsEnergyWatch($state['all_equips'], $now); // mesure des chauffes (indépendante du pilotage)
 			});
+			self::guard('Maximum du jour du ballon', function () use ($state, $now) {
+				self::ecsDayMaxWatch($state['all_equips'], $now); // voyant vert / rouge du widget (indépendant du pilotage)
+			});
 			// prévision en erreur : on pilote sans elle (comme sans Solcast) plutôt que de perdre le cycle
 			$fc = array('kwh' => null, 'low_kwh' => null, 'hourly' => null, 'tomorrow' => null);
 			self::guard('Prévision Solcast', function () use (&$fc) {
@@ -2785,6 +2788,31 @@ class energyManager extends eqLogic {
 		}
 	}
 
+	/**
+	 * Maximum du jour de l'eau de chaque ballon (voir energyManagerEngine::ecsDayMax), publié dans sa commande
+	 * « Eau : maximum du jour » quand il change : le widget en tire son voyant vert / rouge.
+	 */
+	private static function ecsDayMaxWatch(array $_equips, $_now) {
+		foreach ($_equips as $e) {
+			if ($e['type'] !== 'ecs') {
+				continue;
+			}
+			$key = 'energyManager::ecs_tmax::' . $e['id'];
+			$prev = (string) cache::byKey($key)->getValue('');
+			$heating = !empty($e['is_on']) && (float) $e['power_real'] > (float) $e['zero_threshold'];
+			$next = energyManagerEngine::ecsDayMax($prev, $_now, isset($e['water_temp']) ? $e['water_temp'] : null, $heating);
+			if ($next === $prev) {
+				continue;
+			}
+			cache::set($key, $next);
+			$eq = eqLogic::byId($e['id']);
+			if (is_object($eq)) {
+				$v = energyManagerEngine::ecsDayMaxValue($next, $_now);
+				$eq->checkAndUpdateCmd('water_max', ($v === null) ? '' : $v);
+			}
+		}
+	}
+
 	/** Cumule l'énergie fournie aujourd'hui à chaque ballon (voir energyManagerEngine::ecsEnergyStep). */
 	private static function ecsEnergyWatch(array $_equips, $_now) {
 		foreach ($_equips as $e) {
@@ -3605,6 +3633,7 @@ class energyManager extends eqLogic {
 		}
 		if ($type === 'ecs') {
 			$this->createCmd('force_edf', 'Compléter avec EDF', 'action', 'other');
+			$this->createCmd('water_max', 'Eau : maximum du jour', 'info', 'numeric', '°C');
 		}
 	}
 
@@ -3692,8 +3721,16 @@ class energyManager extends eqLogic {
 				} catch (Throwable $e) {
 					$wv = null; // sonde en panne : « eau ? », le widget s'affiche quand même
 				}
+				// voyant : vert si l'eau est montée à « ok » aujourd'hui, rouge si elle n'a pas atteint « ko » (réglages du ballon)
+				$wm = $eq->getCmd(null, 'water_max');
+				$mx = $info($wm);
+				$cfgT = function ($k, $d) use ($eq) {
+					$v = $eq->getConfiguration($k, $d);
+					return is_numeric($v) ? (float) $v : (float) $d;
+				};
 				$entry['ecs'] = array('water' => is_numeric($wv) ? round((float) $wv, 1) : null, 'water_id' => $cid($wc),
-					'min' => is_numeric($eq->getConfiguration('min_temp', 50)) ? (float) $eq->getConfiguration('min_temp', 50) : 50);
+					'min' => $cfgT('min_temp', 50),
+					'max' => is_numeric($mx) ? (float) $mx : null, 'max_id' => $cid($wm), 'ok' => $cfgT('ok_temp', 52), 'ko' => $cfgT('ko_temp', 50));
 			}
 			if ($eq->getConfiguration('eqType') === 'clim') {
 				$global = self::climIsGlobal($eq);

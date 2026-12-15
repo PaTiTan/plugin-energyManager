@@ -39,6 +39,7 @@
 		.emw-#uid# .pvb .pvt { display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden }
 		.emw-#uid# .v-on { color:#3ecf63 } .emw-#uid# .v-off { color:#d9534f } .emw-#uid# .v-wait { color:#f5a623 } .emw-#uid# .v-keep { color:#8fb0c4 } .emw-#uid# .v-tesla { color:#4a90d9 }
 		.emw-#uid# .tile .led { width:12px; height:12px; float:right }
+		.emw-#uid# .tile .ecsm { float:left; width:16px; height:16px }
 		.emw-#uid# .tile .clm { font-size:11px; color:#8fb0c4 }
 		.emw-#uid# .tile .mid { margin-top:3px } .emw-#uid# .tile .mid .btn { padding:0 6px }
 		.emw-#uid# .tile .mid .btn.active { background:#4ec9b0; color:#0b1620; border-color:#4ec9b0 }
@@ -230,6 +231,19 @@
 			function ecsLine(c) {
 				var e = c.ecs
 				return '<div class="clm">eau ' + (deg(e.water) !== '' ? deg(e.water) : '?') + (e.min !== null && e.min !== undefined && e.min !== '' ? ' · mini ' + Math.round(num(e.min)) + ' °C' : '') + '</div>'
+			}
+			// voyant du ballon (coin de la case) : vert si l'eau est montée à « ok » dans la journée, rouge si elle n'a pas atteint « ko »,
+			// rien entre les deux ; « max » = maximum du jour de l'eau (commande « Eau : maximum du jour »)
+			function ecsMark(c) {
+				var e = c.ecs, img = 'plugins/energyManager/core/img/'
+				var mx = (e.max === null || e.max === undefined || e.max === '' || isNaN(parseFloat(e.max))) ? null : parseFloat(e.max)
+				if (mx !== null && mx >= num(e.ok)) {
+					return '<img class="ecsm" src="' + img + 'ecs_ok.png" alt="" title="Eau montée à ' + deg(mx) + ' aujourd\'hui (au moins ' + Math.round(num(e.ok)) + ' °C)">'
+				}
+				if (mx === null || mx < num(e.ko)) {
+					return '<img class="ecsm" src="' + img + 'ecs_ko.png" alt="" title="Eau pas montée à ' + Math.round(num(e.ko)) + ' °C aujourd\'hui' + (mx !== null ? ' (maximum ' + deg(mx) + ')' : '') + '">'
+				}
+				return ''
 			}
 			function previewBox(c, real) {
 				var t = String(c.preview || '')
@@ -493,7 +507,7 @@
 					var on = isClim ? (String(c.clim.mode || '') !== '' && c.clim.mode !== 'Arrêt') : (c.status === 'ON')
 					html += '<div class="tile ' + (on ? 'on' : '') + (c.piloted ? '' : ' unpiloted') + '">'
 						+ '<span class="led ' + (c.piloted ? 'g' : 'r') + '" data-i="' + i + '" title="Piloté par energyManager : cliquer pour changer"></span>'
-						+ esc(c.name) + (isClim ? climBox(c, i) : '<b>' + Math.round(c.power) + ' W</b>' + esc(c.status) + (c.ecs ? ecsLine(c) : '')) + previewBox(c, real) + '</div>'
+						+ (c.ecs ? ecsMark(c) : '') + esc(c.name) + (isClim ? climBox(c, i) : '<b>' + Math.round(c.power) + ' W</b>' + esc(c.status) + (c.ecs ? ecsLine(c) : '')) + previewBox(c, real) + '</div>'
 				})
 				if (html !== lastHtml) { document.getElementById('cons-' + uid).innerHTML = html; lastHtml = html }
 				fit()
@@ -515,6 +529,7 @@
 				hook(c.preview_id, function (o) { consumers[i].preview = String(val(o)); schedule() })
 				if (c.ecs) {
 					hook(c.ecs.water_id, function (o) { consumers[i].ecs.water = val(o); schedule() })
+					hook(c.ecs.max_id, function (o) { consumers[i].ecs.max = val(o); schedule() })
 				}
 				if (c.clim) {
 					hook(c.clim.mode_id, function (o) { consumers[i].clim.mode = String(val(o)); schedule() })

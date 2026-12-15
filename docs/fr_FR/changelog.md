@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.19.3
+
+- **Widget : voyant de la journée dans la case du ballon.** Vert quand l'eau est montée au moins à 52 °C dans la journée, rouge tant qu'elle n'a pas atteint 50 °C, rien entre les deux. Seuils réglables dans l'équipement ballon. Le maximum du jour (compté à partir de 6 h, ou pendant une chauffe) est publié dans la nouvelle commande info « Eau : maximum du jour » (créée à la mise à jour du plugin).
+- **Journal : raison juste à la fin d'une garde de la batterie.** Quand la remise de l'onduleur au maximum était retardée (arrêt récent de la Tesla), l'ordre disait « la Tesla ne charge plus » même si la garde venait de la chauffe EDF ou de la période grise. Il dit maintenant « fin de la garde de la batterie (chauffe EDF du ballon) ».
+
 ## 0.19.2
 
 - **Correctif : une chauffe EDF du ballon s'arrêtait à la température minimale, avant le thermostat.** Pendant une chauffe EDF (heure creuse de l'après-midi, ou complément validé), atteindre la température minimale du ballon faisait passer la chauffe pour une chauffe solaire. Le plugin levait alors la garde de la batterie (onduleur remis au maximum, la batterie alimentait le ballon), puis coupait le ballon environ une minute plus tard, faute de soleil ou parce que le SOC était sous la réserve. La chauffe EDF va maintenant jusqu'au thermostat, onduleur toujours à 0 W. Une chauffe solaire qui atteint le minimum ne change pas : elle continue jusqu'au thermostat tant qu'il y a du soleil.
