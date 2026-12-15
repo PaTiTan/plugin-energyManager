@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.19.4
+
+- **Ballon : une chauffe en cours pendant l'heure creuse de l'après-midi n'est plus jamais coupée avant le thermostat.** Deux cas restaient : l'**heure limite** (16 h par défaut) coupait une chauffe encore froide alors que l'heure creuse durait jusqu'à 16 h 20 ; une chauffe **commencée au soleil** qui atteignait son minimum restait délestable pendant l'heure creuse. Désormais, pendant l'heure creuse, toute chauffe en cours va jusqu'au thermostat (batterie gardée, onduleur à 0 W sauf prêt possible). L'alerte d'heure limite le dit (« la chauffe continue jusqu'au thermostat ou au retour en heures pleines »).
+- **Retour en heures pleines** : à la fin de la plage d'heures creuses, une chauffe pas finie est arrêtée avec la raison « retour en heures pleines (fin des heures creuses à 16h20) : chauffe arrêtée avant le thermostat, eau à … °C », sauf si le soleil la porte déjà (elle continue alors sur le soleil).
+- En heures pleines (le matin), une chauffe solaire reste délestable quand le soleil s'en va, comme avant.
+
 ## 0.19.3
 
 - **Widget : voyant de la journée dans la case du ballon.** Vert quand l'eau est montée au moins à 52 °C dans la journée, rouge tant qu'elle n'a pas atteint 50 °C, rien entre les deux. Seuils réglables dans l'équipement ballon. Le maximum du jour (compté à partir de 6 h, ou pendant une chauffe) est publié dans la nouvelle commande info « Eau : maximum du jour » (créée à la mise à jour du plugin).

@@ -467,6 +467,47 @@ $r = energyManagerEngine::decide(base(array('minute' => 12 * 60, 'pv' => 4000, '
 	'equips' => array(ecs(array('hot_today' => true, 'min_temp' => 53, 'water_temp' => 53.5, 'is_on' => true, 'power_real' => 2300))))));
 check('EDF 7 chauffe solaire au minimum : avis « on le laisse finir », source solaire', strpos($r['info']['equips'][50]['text'], 'EDF') === false);
 
+// 30f. Règle : une chauffe en cours n'est jamais coupée avant le thermostat pendant l'heure creuse de l'après-midi,
+//      seulement au retour en heures pleines. HC 14:00-16:20, heure limite 16 h, soleil faible, onduleur à 0 W.
+$hcR = function ($minute, $over = array(), $ecsOver = array()) {
+	return base(array_merge(array('minute' => $minute, 'pv' => 300, 'soc' => 45, 'house' => 600, 'grid' => 2600, 'batt' => 0, 'inv_limit' => 0,
+		'hc_afternoon' => ($minute >= 840 && $minute < 980), 'hc_afternoon_end' => 980,
+		'mem' => array('tesla_off_since' => 1000000 - 86400), 'equips' => array(ecs(array_merge(array('is_on' => true, 'power_real' => 2300, 'water_temp' => 46, 'min_temp' => 50), $ecsOver)))), $over));
+};
+$runFor = function ($st, $cycles) {
+	$cut = null;
+	for ($k = 0; $k < $cycles; $k++) {
+		$st['now'] = 1000000 + 10 * $k;
+		$r = energyManagerEngine::decide($st);
+		$st['mem'] = $r['mem'];
+		foreach ($r['actions'] as $a) {
+			if ($a['type'] === 'equip' && $a['cmd'] === 'off' && $cut === null) {
+				$cut = $a['reason'];
+			}
+		}
+	}
+	return array($cut, $r);
+};
+list($cut, $r) = $runFor($hcR(16 * 60, array('mem' => array('tesla_off_since' => 1000000 - 86400, 'ecs_edf' => array('50' => 1000000 - 600)))), 12);
+check('HC1 16 h (heure limite) mais heure creuse jusqu\'à 16 h 20 : chauffe EDF pas coupée', $cut === null);
+$al = null;
+foreach ($r['alerts'] as $x) { if (strpos($x['key'], 'ecs_deadline') === 0) { $al = $x; } }
+check('HC1 alerte d\'heure limite : la chauffe continue (pas « mis sur OFF »)', $al === null || (strpos($al['message'], 'mis sur OFF') === false && strpos($al['message'], '16h20') !== false));
+list($cut, $r) = $runFor($hcR(15 * 60, array(), array('hot_today' => true, 'water_temp' => 51)), 12);
+check('HC2 chauffe solaire en cours, minimum atteint, nuages pendant l\'HC : pas délestée', $cut === null);
+list($cut, $r) = $runFor($hcR(15 * 60, array('grid' => 0, 'batt' => -2600, 'inv_limit' => 4000)), 12);
+check('HC3 chauffe solaire en cours, la batterie la couvrirait, HC : pas coupée', $cut === null);
+list($cut, $r) = $runFor($hcR(16 * 60 + 20, array('pv' => 100, 'mem' => array('tesla_off_since' => 1000000 - 86400, 'ecs_edf' => array('50' => 1000000 - 600)))), 3);
+check('HC4 16 h 20, retour en heures pleines, chauffe EDF pas finie : coupée, raison « heures pleines »', $cut !== null && strpos($cut, 'heures pleines') !== false);
+list($cut, $r) = $runFor($hcR(16 * 60 + 20, array('pv' => 100, 'mem' => array('tesla_off_since' => 1000000 - 86400, 'ecs_edf' => array('50' => 1000000 - 600))), array('hot_today' => true, 'water_temp' => 51)), 3);
+check('HC5 16 h 20, minimum atteint, pas de soleil : coupée, raison « heures pleines »', $cut !== null && strpos($cut, 'heures pleines') !== false);
+list($cut, $r) = $runFor($hcR(16 * 60 + 20, array('pv' => 4500, 'grid' => -1600, 'mem' => array('tesla_off_since' => 1000000 - 86400, 'ecs_edf' => array('50' => 1000000 - 600))), array('hot_today' => true, 'water_temp' => 51)), 6);
+check('HC6 16 h 20 avec du soleil : la chauffe continue sur le soleil', $cut === null);
+list($cut, $r) = $runFor($hcR(11 * 60, array(), array()), 12);
+check('HC7 heures pleines (11 h), chauffe solaire, nuages : délestée (inchangé)', $cut !== null && strpos($cut, 'délestage') !== false);
+$r = energyManagerEngine::decide($hcR(16 * 60 + 5, array(), array('is_on' => false, 'power_real' => 0)));
+check('HC8 après l\'heure limite, ballon arrêté : pas de nouvelle chauffe (inchangé)', find_action($r, 'equip', array('id' => 50, 'cmd' => 'on')) === null);
+
 // 30d. Fin d'une garde de l'onduleur retardée (arrêt récent d'une Tesla) : la raison reste celle de la garde
 $gm = array('tesla_off_since' => 1000000 - 5, 'inv_hold' => 'chauffe EDF du ballon : la batterie garde sa charge pour la soirée');
 $r = energyManagerEngine::decide(base(array('inv_limit' => 0, 'mem' => $gm)));
@@ -674,10 +715,11 @@ check('sans Solcast : règle actuelle', find_action($r, 'equip', array('id' => 5
 $p = energyManagerEngine::ecsForecastPlan(ecs(array('water_temp' => 45, 'power_theo' => 0)), energyManagerEngine::DEFAULTS,
 	array('minute' => 870, 'hc_afternoon_end' => 980, 'forecast_kwh' => 0, 'forecast_low_kwh' => 0, 'forecast_hourly' => array_fill(0, 24, '')));
 check('valeurs vides et nulles : plan EDF sans erreur', is_array($p) && $p['edf'] === true);
-// 37g. ballon déjà en chauffe, prévision suffisante : source solaire (délestable), pas EDF
+// 37g. ballon déjà en chauffe pendant l'HC, même avec du soleil prévu : il finit au thermostat (règle v0.19.4 : jamais coupé
+//      avant le thermostat pendant l'heure creuse), donc source EDF, non délestable
 $w = energyManagerEngine::wants(ecs(array('water_temp' => 45, 'is_on' => true, 'power_real' => 2300)), energyManagerEngine::DEFAULTS,
 	base(array_merge($st, array('_potential' => 0))), true, 2000);
-check('ballon en chauffe et soleil prévu : source solaire', $w['want'] === true && $w['source'] === 'solar');
+check('ballon en chauffe pendant l\'HC, soleil prévu : finit au thermostat (source EDF)', $w['want'] === true && $w['source'] === 'edf' && strpos($w['why'], 'thermostat') !== false);
 // 37g'. ballon lancé sur EDF (mémorisé) : il y reste même si le plan se recalcule en faveur du soleil
 $r = energyManagerEngine::decide(base(array_merge($st, array('minute' => 875, 'pv' => 100, 'mem' => array('ecs_edf' => array('50' => 1000000 - 60)),
 	'equips' => array(ecs(array('water_temp' => 55, 'is_on' => true, 'power_real' => 2300)))))));

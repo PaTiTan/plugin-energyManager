@@ -427,6 +427,8 @@ class energyManagerEngine {
 		// ballon lancé sur EDF en HC d'après-midi : mémorisé, il y reste jusqu'au thermostat (pas de va-et-vient quand le plan se recalcule)
 		$ecsEdf = (!empty($s['hc_afternoon']) && isset($mem['ecs_edf']) && is_array($mem['ecs_edf'])) ? $mem['ecs_edf'] : array();
 		$s['_ecs_edf'] = $ecsEdf;
+		// chauffes EDF du cycle précédent : au premier cycle après la fin de l'HC, elles disent « retour en heures pleines »
+		$s['_ecs_edf_prev'] = (isset($mem['ecs_edf']) && is_array($mem['ecs_edf'])) ? $mem['ecs_edf'] : array();
 		foreach ($equips as $e) {
 			if ($e['type'] === 'tesla' || $e['type'] === 'clim') {
 				continue; // piloté par son propre plugin / mis en stand-by
@@ -833,9 +835,12 @@ class energyManagerEngine {
 				continue; // déjà chauffé (ou chaud) aujourd'hui : rien à signaler, une seule chauffe par jour
 			}
 			if ($coldNow && $minuteNow >= $cfg['ecs_deadline'] && $minuteNow < $cfg['ecs_deadline'] + 120) {
+				$hcRunNow = !empty($e['is_on']) && !empty($s['hc_afternoon']) && !$vac;
+				$end = (isset($s['hc_afternoon_end']) && is_numeric($s['hc_afternoon_end'])) ? self::hm((int) $s['hc_afternoon_end']) : '';
 				$out['alerts'][] = array('key' => 'ecs_deadline_' . $e['id'], 'level' => 'critical', 'once' => true,
 					'message' => 'Ballon « ' . $e['name'] . ' » : température nominale non atteinte à ' . self::hm($cfg['ecs_deadline'])
-						. ' (eau à ' . ($wt === null ? '?' : round($wt, 1)) . ' °C). Il est mis sur OFF.');
+						. ' (eau à ' . ($wt === null ? '?' : round($wt, 1)) . ' °C). '
+						. ($hcRunNow ? 'La chauffe continue jusqu\'au thermostat ou au retour en heures pleines' . ($end !== '' ? ' (' . $end . ')' : '') . '.' : 'Il est mis sur OFF.'));
 			}
 		}
 
@@ -941,12 +946,30 @@ class energyManagerEngine {
 			if (!empty($e['done_today'])) {
 				return $no('ballon déjà chauffé aujourd\'hui (une seule chauffe par jour)');
 			}
+			$running = !empty($e['is_on']);
+			// surplus solaire que le ballon peut réclamer (batterie et Tesla comprises si la réserve de nuit le permet), calculé par decide()
+			$pot = isset($s['_potential']) ? (float) $s['_potential'] : 0.0;
+			$solarEnough = $daytime && $pot >= $e['power_theo'] * $cfg['start_ratio'];
+			// Règle : une chauffe en cours pendant l'heure creuse de l'après-midi n'est jamais coupée avant le thermostat
+			// (ni par l'heure limite, ni par le délestage) ; seul le retour en heures pleines peut l'arrêter. Pas en vacances (pas d'EDF).
+			$hcRun = $running && !empty($s['hc_afternoon']) && empty($s['vacation']);
+			$hcEnd = isset($s['hc_afternoon_end']) && is_numeric($s['hc_afternoon_end']) ? self::hm((int) $s['hc_afternoon_end']) : '';
+			// premier cycle après la fin de l'HC : une chauffe EDF pas finie s'arrête, sauf si le soleil la porte
+			if ($running && empty($s['hc_afternoon']) && empty($s['vacation']) && empty($e['force_edf']) && isset($s['_ecs_edf_prev'][(string) $e['id']])) {
+				// le soleil porte déjà la chauffe : ni soutirage, ni décharge de la batterie au-delà du seuil de délestage
+				$tol = (float) $cfg['imp_off'];
+				if ($daytime && (float) $s['grid'] <= $tol && (float) $s['batt'] >= -$tol) {
+					return array('want' => true, 'source' => 'solar', 'why' => 'retour en heures pleines : la chauffe continue sur le soleil');
+				}
+				return $no('retour en heures pleines' . ($hcEnd !== '' ? ' (fin des heures creuses à ' . $hcEnd . ')' : '')
+					. ' : chauffe arrêtée avant le thermostat, eau à ' . ($water === null ? '?' : $water) . ' °C');
+			}
 			if (!empty($e['hot_today'])) {
-				if (!empty($e['is_on'])) {
-					// chauffe EDF en cours (HC d'après-midi lancée, ou complément validé) : elle reste une chauffe EDF jusqu'au thermostat.
+				if ($running) {
+					// chauffe EDF en cours (HC d'après-midi, ou complément validé) : elle reste une chauffe EDF jusqu'au thermostat.
 					// Repassée « solaire », elle levait la garde de l'onduleur (la batterie chauffait le ballon) puis était coupée
 					// faute de soleil ou de batterie, avant le thermostat.
-					$edfRun = !empty($e['force_edf']) || (!empty($s['hc_afternoon']) && isset($s['_ecs_edf'][(string) $e['id']]));
+					$edfRun = !empty($e['force_edf']) || $hcRun;
 					if ($edfRun) {
 						return array('want' => true, 'source' => 'edf', 'why' => 'chauffe EDF : ' . $minT . ' °C atteints, on la laisse finir jusqu\'au thermostat');
 					}
@@ -971,14 +994,11 @@ class energyManagerEngine {
 			if (!empty($e['force_edf'])) {
 				return array('want' => true, 'source' => 'edf', 'why' => 'complément EDF validé par l\'utilisateur');
 			}
-			// échéance : température nominale non atteinte à l'heure limite => on arrête (et decide() alerte)
-			if ($cold && isset($s['minute']) && (int) $s['minute'] >= $cfg['ecs_deadline']) {
+			// échéance : température nominale non atteinte à l'heure limite => on arrête (et decide() alerte),
+			// sauf une chauffe en cours pendant l'heure creuse : elle va jusqu'au thermostat ou au retour en heures pleines
+			if ($cold && isset($s['minute']) && (int) $s['minute'] >= $cfg['ecs_deadline'] && !$hcRun) {
 				return $no('ballon : température nominale non atteinte à ' . self::hm($cfg['ecs_deadline']) . ', passage sur OFF');
 			}
-			// surplus solaire que le ballon peut réclamer (batterie et Tesla comprises si la réserve de nuit le permet), calculé par decide()
-			$pot = isset($s['_potential']) ? (float) $s['_potential'] : 0.0;
-			$solarEnough = $daytime && $pot >= $e['power_theo'] * $cfg['start_ratio'];
-			$running = !empty($e['is_on']);
 			// HC d'après-midi.
 			//  - avec la prévision Solcast : EDF seulement si le soleil prévu d'ici l'échéance ne suffira pas, ou à l'heure limite
 			//    qui permet encore de finir sur EDF ; sinon on attend le soleil (le ballon reste délestable) ;
@@ -987,6 +1007,10 @@ class energyManagerEngine {
 			if (!empty($s['hc_afternoon']) && ($cold || $running)) {
 				if ($running && isset($s['_ecs_edf'][(string) $e['id']])) {
 					return array('want' => true, 'source' => 'edf', 'why' => 'heure creuse de l\'après-midi : chauffe EDF lancée, on laisse finir jusqu\'au thermostat');
+				}
+				if ($hcRun) {
+					// chauffe commencée au soleil : pendant l'HC elle n'est plus délestable, elle finit au thermostat
+					return array('want' => true, 'source' => 'edf', 'why' => 'heure creuse de l\'après-midi : chauffe en cours, on la laisse finir jusqu\'au thermostat');
 				}
 				$plan = self::ecsForecastPlan($e, $cfg, $s);
 				if ($plan === null) {
