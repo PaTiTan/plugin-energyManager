@@ -26,12 +26,13 @@ class energyManagerDialog {
 
 	const KEEP_DAYS = 7;   // un message est gardé 7 jours...
 	const KEEP_MAX = 50;   // ... et 50 messages au plus
-	const KINDS = array('plan', 'bilan', 'expl', 'imprevu', 'question');
+	const KINDS = array('plan', 'bilan', 'expl', 'imprevu', 'question', 'conseil');
 
 	/* ---------- Magasin ---------- */
 
 	public static function emptyStore() {
 		return array('seq' => 0, 'msgs' => array(), 'last' => array(), 'done' => array(), 'prev' => array(), 'morning' => array(), 'imp_eval' => 0, 'learn' => array(),
+			'hours' => array(), 'absence' => array(), 'absence_no' => 0, 'night' => array(),
 			'discord' => array('day' => '', 'n' => 0, 'subj' => array(), 'queue' => array()));
 	}
 
@@ -43,13 +44,14 @@ class energyManagerDialog {
 			return $e;
 		}
 		$out = array_merge($e, array_intersect_key($d, $e));
-		foreach (array('msgs', 'last', 'done', 'prev', 'morning', 'learn') as $k) {
+		foreach (array('msgs', 'last', 'done', 'prev', 'morning', 'learn', 'hours', 'absence', 'night') as $k) {
 			if (!is_array($out[$k])) {
 				$out[$k] = array();
 			}
 		}
 		$out['seq'] = (int) $out['seq'];
 		$out['imp_eval'] = (int) $out['imp_eval'];
+		$out['absence_no'] = (int) $out['absence_no'];
 		$out['discord'] = is_array($out['discord']) ? array_merge($e['discord'], $out['discord']) : $e['discord'];
 		foreach (array('subj', 'queue') as $k) {
 			if (!is_array($out['discord'][$k])) {
@@ -229,7 +231,249 @@ class energyManagerDialog {
 
 	const SITUATIONS = array(
 		'skip_edf' => 'sauter la chauffe EDF du ballon quand demain le chauffera au soleil',
+		'night_hold' => 'garder la batterie pendant les heures creuses de la nuit avant une journée sans soleil en trop',
+		'absence' => 'passer en mode absence quand la maison consomme bien moins que d\'habitude',
 	);
+
+	/** Règles apprises (pour la page de configuration) : situation, libellé, règle (apply ou mute), date. */
+	public static function rulesList(array $_st) {
+		$out = array();
+		foreach ($_st['learn'] as $sit => $c) {
+			$r = self::ruleFor($_st, $sit);
+			if ($r !== null) {
+				$out[] = array('sit' => (string) $sit, 'label' => isset(self::SITUATIONS[$sit]) ? self::SITUATIONS[$sit] : (string) $sit, 'rule' => $r,
+					'since' => isset($c['since']) ? (int) $c['since'] : 0);
+			}
+		}
+		return $out;
+	}
+
+	/** Date d'une règle apprise, « JJ/MM » (vide si inconnue) : « comme convenu le JJ/MM ». */
+	public static function ruleSince(array $_st, $_sit) {
+		$t = isset($_st['learn'][$_sit]['since']) ? (int) $_st['learn'][$_sit]['since'] : 0;
+		return ($t > 0) ? date('d/m', $t) : '';
+	}
+
+	/** « Oublier » une règle : la situation repart de zéro ; une question de règle encore en attente expire. */
+	public static function forgetRule(array $_st, $_sit, $_now) {
+		$_st['learn'][$_sit] = array('yes' => 0, 'no' => 0, 'rule' => null, 'since' => 0);
+		foreach ($_st['msgs'] as $i => $m) {
+			if (isset($m['q']['sit']) && strpos((string) $m['q']['sit'], 'rule|' . $_sit . '|') === 0 && self::pending($m, $_now)) {
+				$_st['msgs'][$i]['q']['until'] = (int) $_now - 1;
+				$_st['msgs'][$i]['r'] = 1;
+			}
+		}
+		return $_st;
+	}
+
+	/* ---------- Garde de la batterie pendant les heures creuses de la nuit (v0.19) ---------- */
+
+	/**
+	 * Prochaine fenêtre d'heures creuses de la nuit (créneau HC dont le début n'est pas l'après-midi, 12 h-18 h),
+	 * d'un seul tenant même à cheval sur minuit. Déjà dedans : début = maintenant.
+	 * @param array $_slots créneaux array(début, fin, 'HC') en minutes (format de energyManagerEngine::parseSlots)
+	 * @return array|null from, to (horodatages)
+	 */
+	public static function nightHcWindow(array $_slots, $_now) {
+		$night = function ($t) use ($_slots) {
+			$m = (int) date('G', $t) * 60 + (int) date('i', $t);
+			foreach ($_slots as $sl) {
+				if ($sl[2] !== 'HC' || ($sl[0] >= 720 && $sl[0] < 1080)) {
+					continue;
+				}
+				if (($sl[0] <= $sl[1]) ? ($m >= $sl[0] && $m < $sl[1]) : ($m >= $sl[0] || $m < $sl[1])) {
+					return true;
+				}
+			}
+			return false;
+		};
+		$t = (int) $_now - ((int) $_now % 60);
+		$from = null;
+		for ($i = 0; $i <= 36 * 60; $i++, $t += 60) {
+			if ($night($t)) {
+				$from = ($i === 0) ? (int) $_now : $t;
+				break;
+			}
+		}
+		if ($from === null) {
+			return null;
+		}
+		for ($j = 0; $j <= 24 * 60; $j++, $t += 60) {
+			if (!$night($t)) {
+				return array('from' => $from, 'to' => $t);
+			}
+		}
+		return null; // heures creuses toute la journée : pas de « nuit »
+	}
+
+	/** SOC prévu par le plan au début de l'heure de $_ts (aujourd'hui ou demain), ou null. */
+	public static function planSocAt(array $_plan, $_todayStart, $_ts) {
+		$d = (int) floor(((int) $_ts - (int) $_todayStart) / 86400);
+		if ($d < 0 || $d > 1) {
+			return null;
+		}
+		$h = (int) date('G', $_ts);
+		$v = isset($_plan['days'][$d]['soc'][$h]) ? $_plan['days'][$d]['soc'][$h] : null;
+		return is_numeric($v) ? (float) $v : null;
+	}
+
+	/**
+	 * Question « garder la batterie pendant les heures creuses de la nuit », ou null :
+	 * demain sans soleil en trop, batterie qui se viderait la nuit, achats en heures pleines demain, pas de période grise.
+	 * @param array $_in lost_tomorrow, edf_hp_tomorrow (kWh), soc_from, soc_to (SOC du plan aux bornes), cap_kwh, grey, from, to
+	 * @return array|null text, gain (kWh achetés en heures creuses au lieu de pleines), held (kWh gardés)
+	 */
+	public static function nightHoldQuestion(array $_in) {
+		if (!empty($_in['grey']) || !is_numeric($_in['soc_from']) || !is_numeric($_in['soc_to']) || (float) $_in['lost_tomorrow'] >= 0.5) {
+			return null;
+		}
+		$held = max(0.0, ((float) $_in['soc_from'] - (float) $_in['soc_to']) / 100 * (float) $_in['cap_kwh']);
+		$hp = max(0.0, (float) $_in['edf_hp_tomorrow']);
+		if ($held < 0.5 || $hp < 0.5) {
+			return null;
+		}
+		$gain = min($held, $hp);
+		$text = 'Demain, le soleil ne remplira pas la batterie. Cette nuit, elle se viderait de ' . self::kwh($held) . ' kWh pendant les heures creuses (de '
+			. date('H:i', (int) $_in['from']) . ' à ' . date('H:i', (int) $_in['to']) . '), puis la maison achèterait ' . self::kwh($hp)
+			. ' kWh en heures pleines. Je garde la batterie pendant les heures creuses ? La maison prendrait EDF au tarif creux : environ '
+			. self::kwh($gain) . ' kWh achetés en heures creuses au lieu de pleines.';
+		return array('text' => $text, 'gain' => $gain, 'held' => $held);
+	}
+
+	/** Réponse OUI à la question de garde en cours : la garde est décidée. */
+	public static function nightFromAnswers(array $_st) {
+		$n = $_st['night'];
+		if (!isset($n['id']) || !empty($n['ok'])) {
+			return $_st;
+		}
+		foreach ($_st['msgs'] as $m) {
+			if ((int) $m['id'] === (int) $n['id'] && isset($m['q']['a']) && $m['q']['a'] === 'OUI') {
+				$_st['night']['ok'] = 1;
+			}
+		}
+		return $_st;
+	}
+
+	/** Garde de la nuit en cours : décidée (OUI ou règle) et dans sa fenêtre. */
+	public static function nightHoldActive(array $_st, $_now) {
+		$n = $_st['night'];
+		return !empty($n['ok']) && isset($n['from'], $n['to']) && $_now >= (int) $n['from'] && $_now < (int) $n['to'];
+	}
+
+	/* ---------- Conseil Tesla (v0.19) ---------- */
+
+	/** « Demain, grand soleil de 10 h à 16 h… » si au moins $_minKwh seraient perdus demain ; sinon null. */
+	public static function teslaTip(array $_sun, array $_cons, $_lostKwh, $_minKwh, $_name) {
+		if ((float) $_lostKwh < (float) $_minKwh) {
+			return null;
+		}
+		$first = null;
+		$last = null;
+		for ($h = 0; $h < 24; $h++) {
+			$sun = (isset($_sun[$h]) && is_numeric($_sun[$h])) ? (float) $_sun[$h] : 0.0;
+			$cons = (isset($_cons[$h]) && is_numeric($_cons[$h])) ? (float) $_cons[$h] : 0.0;
+			if ($sun - $cons > 0.3) {
+				$first = ($first === null) ? $h : $first;
+				$last = $h;
+			}
+		}
+		if ($first === null) {
+			return null;
+		}
+		return 'Demain, grand soleil de ' . $first . ' h à ' . ($last + 1) . ' h : environ ' . self::kwh($_lostKwh) . ' kWh seraient perdus. Bon jour pour charger « ' . $_name . ' ».';
+	}
+
+	/* ---------- Absence (v0.19) ---------- */
+
+	/** Recopie les heures complètes mesurées du jour (heure => kWh hors équipements, null si mal mesurée) ; 50 h gardées. */
+	public static function hoursUpdate(array $_st, array $_realHours, $_todayStart, $_now) {
+		foreach ($_realHours as $h => $kwh) {
+			if ($kwh !== null && is_numeric($kwh)) {
+				$_st['hours'][(string) ((int) $_todayStart + (int) $h * 3600)] = round((float) $kwh, 3);
+			}
+		}
+		foreach ($_st['hours'] as $ts => $v) {
+			if ((int) $ts < (int) $_now - 50 * 3600) {
+				unset($_st['hours'][$ts]);
+			}
+		}
+		ksort($_st['hours']);
+		return $_st;
+	}
+
+	/** Heures connues de [$_from ; $_to[ : liste de array(ts, kWh). */
+	private static function knownHours(array $_st, $_from, $_to) {
+		$out = array();
+		foreach ($_st['hours'] as $ts => $v) {
+			if ((int) $ts >= $_from && (int) $ts < $_to) {
+				$out[] = array((int) $ts, (float) $v);
+			}
+		}
+		return $out;
+	}
+
+	/**
+	 * Absence probable : sur les 48 dernières heures (40 heures mesurées au moins), consommation hors équipements
+	 * sous 50 % de l'habitude (4 kWh d'habitude au moins). Rien si déjà absent ou si NON il y a moins de 7 jours.
+	 * @param array $_habitByTs début d'heure => kWh habituels
+	 * @return array|null actual, habit (kWh sur les heures mesurées)
+	 */
+	public static function absenceCheck(array $_st, array $_habitByTs, $_now) {
+		if (isset($_st['absence']['since']) || (int) $_st['absence_no'] > $_now) {
+			return null;
+		}
+		$known = self::knownHours($_st, (int) $_now - 48 * 3600, (int) $_now);
+		if (count($known) < 40) {
+			return null;
+		}
+		$actual = 0.0;
+		$habit = 0.0;
+		foreach ($known as $k) {
+			if (!isset($_habitByTs[$k[0]]) || !is_numeric($_habitByTs[$k[0]])) {
+				continue;
+			}
+			$actual += $k[1];
+			$habit += (float) $_habitByTs[$k[0]];
+		}
+		if ($habit < 4.0 || $actual >= 0.5 * $habit) {
+			return null;
+		}
+		return array('actual' => $actual, 'habit' => $habit);
+	}
+
+	/** Retour détecté : absent, et les 2 dernières heures complètes dépassent 80 % de l'habitude. */
+	public static function returnCheck(array $_st, array $_habitByTs, $_now) {
+		if (!isset($_st['absence']['since'])) {
+			return false;
+		}
+		$h0 = (int) $_now - ((int) $_now % 3600);
+		$actual = 0.0;
+		$habit = 0.0;
+		foreach (array($h0 - 7200, $h0 - 3600) as $ts) {
+			if (!isset($_st['hours'][(string) $ts]) || !isset($_habitByTs[$ts]) || !is_numeric($_habitByTs[$ts])) {
+				return false;
+			}
+			$actual += (float) $_st['hours'][(string) $ts];
+			$habit += (float) $_habitByTs[$ts];
+		}
+		return $habit > 0 && $actual > 0.8 * $habit;
+	}
+
+	/** Absent : consommation du plan = moyenne horaire des 24 dernières heures mesurées (12 au moins) ; sinon null. */
+	public static function absenceCons(array $_st, $_now) {
+		if (!isset($_st['absence']['since'])) {
+			return null;
+		}
+		$known = self::knownHours($_st, (int) $_now - 24 * 3600, (int) $_now);
+		if (count($known) < 12) {
+			return null;
+		}
+		$sum = 0.0;
+		foreach ($known as $k) {
+			$sum += $k[1];
+		}
+		return array_fill(0, 24, round($sum / count($known), 3));
+	}
 
 	/** Vrai si la chauffe EDF de l'après-midi du ballon doit être sautée aujourd'hui (réponse OUI du jour, ou règle apprise). */
 	public static function skipEdfToday(array $_st, $_now) {

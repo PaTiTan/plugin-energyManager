@@ -263,5 +263,82 @@ check('L7c eau au minimum : pas de question', $D::skipEdfQuestion(array_merge($q
 check('L7d demain trop faible : pas de question', $D::skipEdfQuestion(array_merge($q, array('tomorrow_kwh' => 2.5))) === null);
 check('L7e eau inconnue : pas de question', $D::skipEdfQuestion(array_merge($q, array('water' => null))) === null);
 
+/* ---------- v0.19 : garde de la nuit, conseil Tesla, absence, règles ---------- */
+$d0 = mktime(0, 0, 0, 6, 15, 2026);
+$hm = function ($h, $m = 0, $day = 0) use ($d0) { return $d0 + $day * 86400 + $h * 3600 + $m * 60; };
+$w = $D::nightHcWindow(array(array(60, 420, 'HC'), array(840, 960, 'HC')), $hm(20));
+check('N1 fenêtre de nuit après minuit (créneau de l\'après-midi ignoré)', $w !== null && $w['from'] === $hm(1, 0, 1) && $w['to'] === $hm(7, 0, 1));
+$w = $D::nightHcWindow(array(array(1320, 360, 'HC')), $hm(19));
+check('N2 créneau à cheval sur minuit : d\'un seul tenant', $w !== null && $w['from'] === $hm(22) && $w['to'] === $hm(6, 0, 1));
+$w = $D::nightHcWindow(array(array(1320, 1440, 'HC'), array(0, 360, 'HC')), $hm(19));
+check('N2b deux créneaux bout à bout autour de minuit : d\'un seul tenant', $w !== null && $w['from'] === $hm(22) && $w['to'] === $hm(6, 0, 1));
+check('N3 seulement l\'après-midi, ou aucun créneau : rien', $D::nightHcWindow(array(array(840, 960, 'HC')), $hm(20)) === null && $D::nightHcWindow(array(), $hm(20)) === null);
+$w = $D::nightHcWindow(array(array(1320, 360, 'HC')), $hm(23, 10));
+check('N4 déjà dans la fenêtre : début = maintenant', $w !== null && $w['from'] === $hm(23, 10) && $w['to'] === $hm(6, 0, 1));
+$nq = array('lost_tomorrow' => 0.2, 'edf_hp_tomorrow' => 3.0, 'soc_from' => 70, 'soc_to' => 45, 'cap_kwh' => 16, 'grey' => false, 'from' => $hm(1, 0, 1), 'to' => $hm(7, 0, 1));
+$q = $D::nightHoldQuestion($nq);
+check('N5 question : batterie vidée la nuit, achats HP demain, pas de soleil perdu', $q !== null && abs($q['gain'] - 3.0) < 0.01
+	&& strpos($q['text'], '4 kWh') !== false && strpos($q['text'], 'de 01:00 à 07:00') !== false && strpos($q['text'], 'Je garde la batterie') !== false);
+check('N6 pas de question : soleil perdu demain, batterie stable, rien en HP, période grise', $D::nightHoldQuestion(array_merge($nq, array('lost_tomorrow' => 2.0))) === null
+	&& $D::nightHoldQuestion(array_merge($nq, array('soc_to' => 68))) === null && $D::nightHoldQuestion(array_merge($nq, array('edf_hp_tomorrow' => 0.2))) === null
+	&& $D::nightHoldQuestion(array_merge($nq, array('grey' => true))) === null && $D::nightHoldQuestion(array_merge($nq, array('soc_from' => null))) === null);
+$plan = array('days' => array(array('soc' => array_merge(array_fill(0, 20, null), array(80, 78, 76, 74, 72))), array('soc' => array_fill(0, 25, 50.0))));
+$plan['days'][1]['soc'][1] = 70.0;
+check('N7 SOC du plan à une heure donnée (aujourd\'hui, demain)', $D::planSocAt($plan, $d0, $hm(21)) === 78.0 && $D::planSocAt($plan, $d0, $hm(1, 0, 1)) === 70.0
+	&& $D::planSocAt($plan, $d0, $hm(3)) === null && $D::planSocAt($plan, $d0, $hm(1, 0, 2)) === null);
+
+$st = $D::emptyStore();
+$st = $D::add($st, $hm(19), 'question', 'q_night', 'Je garde ?', 0, array('until' => $hm(1, 0, 1), 'def' => 'd', 'sit' => 'night_hold'));
+$st['night'] = array('id' => $st['seq'], 'from' => $hm(1, 0, 1), 'to' => $hm(7, 0, 1), 'ok' => 0);
+$st0 = $D::nightFromAnswers($st);
+$r = $D::answer($st, $st['seq'], 'OUI', $hm(19, 30));
+$st1 = $D::nightFromAnswers($r['store']);
+check('NA1 sans réponse : pas de garde', !$D::nightHoldActive($st0, $hm(2, 0, 1)));
+check('NA2 OUI : garde pendant la fenêtre seulement', $D::nightHoldActive($st1, $hm(1, 0, 1)) && $D::nightHoldActive($st1, $hm(6, 59, 1))
+	&& !$D::nightHoldActive($st1, $hm(0, 59, 1)) && !$D::nightHoldActive($st1, $hm(7, 0, 1)));
+$st2 = $D::emptyStore();
+$st2['night'] = array('id' => 0, 'from' => $hm(1, 0, 1), 'to' => $hm(7, 0, 1), 'ok' => 1);
+check('NA3 garde décidée par une règle : active', $D::nightHoldActive($st2, $hm(3, 0, 1)));
+
+$sun = array_fill(0, 24, 0.0); $cons = array_fill(0, 24, 0.5);
+for ($h = 10; $h < 16; $h++) { $sun[$h] = 2.5; }
+$tip = $D::teslaTip($sun, $cons, 12.0, 8.0, 'Voiture');
+check('T1 conseil Tesla : heures de soleil en trop et kWh perdus', $tip === 'Demain, grand soleil de 10 h à 16 h : environ 12 kWh seraient perdus. Bon jour pour charger « Voiture ».');
+check('T2 moins de 8 kWh perdus : pas de conseil', $D::teslaTip($sun, $cons, 5.0, 8.0, 'Voiture') === null);
+
+$st = $D::emptyStore();
+$real = array(); for ($h = 0; $h < 24; $h++) { $real[$h] = ($h === 5) ? null : 0.2; }
+$st = $D::hoursUpdate($st, $real, $d0, $hm(23, 30));
+$st = $D::hoursUpdate($st, $real, $d0 + 86400, $hm(23, 30, 1));
+$st = $D::hoursUpdate($st, $real, $d0 + 2 * 86400, $hm(23, 30, 2));
+check('AB1 heures mesurées gardées 50 h, heures inconnues absentes', count($st['hours']) <= 50 && !isset($st['hours'][(string) $hm(5, 0, 2)]) && isset($st['hours'][(string) $hm(4, 0, 2)]));
+$habit = array(); for ($t = $hm(0, 0, 0); $t < $hm(0, 0, 3); $t += 3600) { $habit[$t] = 0.6; }
+$a = $D::absenceCheck($st, $habit, $hm(0, 0, 3));
+check('AB2 absence : moins de 50 % de l\'habitude sur 48 h', $a !== null && $a['actual'] < $a['habit'] * 0.5 && $a['habit'] > 20);
+$low = array_map(function ($v) { return 0.05; }, $habit);
+$sparse = $st; $sparse['hours'] = array_slice($st['hours'], -20, null, true);
+check('AB3 habitudes trop faibles ou heures trop rares : rien', $D::absenceCheck($st, $low, $hm(0, 0, 3)) === null && $D::absenceCheck($sparse, $habit, $hm(0, 0, 3)) === null);
+$stA = $st; $stA['absence'] = array('since' => $hm(0, 0, 3));
+$stNo = $st; $stNo['absence_no'] = $hm(0, 0, 9);
+check('AB4 déjà absent, ou NON il y a moins de 7 jours : pas de question', $D::absenceCheck($stA, $habit, $hm(0, 0, 3)) === null && $D::absenceCheck($stNo, $habit, $hm(0, 0, 3)) === null);
+$cons24 = $D::absenceCons($stA, $hm(0, 0, 3));
+check('AB5 absent : consommation du plan = moyenne des 24 dernières heures', is_array($cons24) && count($cons24) === 24 && abs($cons24[0] - 0.2) < 0.001 && $D::absenceCons($st, $hm(0, 0, 3)) === null);
+$back = $stA; $back['hours'][(string) $hm(1, 0, 3)] = 0.6; $back['hours'][(string) $hm(2, 0, 3)] = 0.55;
+check('AB6 retour : plus de 80 % de l\'habitude pendant 2 h', $D::returnCheck($back, $habit + array($hm(1, 0, 3) => 0.6, $hm(2, 0, 3) => 0.6), $hm(3, 5, 3))
+	&& !$D::returnCheck($stA, $habit, $hm(3, 5, 2)));
+
+$st = $D::emptyStore();
+$st['learn']['night_hold'] = array('yes' => 0, 'no' => 0, 'rule' => 'apply', 'since' => $hm(12, 0, 0));
+$st['learn']['skip_edf'] = array('yes' => 2, 'no' => 0, 'rule' => null, 'since' => 0);
+$st = $D::add($st, $hm(13), 'question', 'rule_x', 'Règle ?', 0, array('until' => $hm(20), 'def' => 'd', 'sit' => 'rule|night_hold|apply'));
+$list = $D::rulesList($st);
+check('R1 liste des règles apprises (avec libellé)', count($list) === 1 && $list[0]['sit'] === 'night_hold' && $list[0]['rule'] === 'apply' && $list[0]['label'] !== 'night_hold');
+check('R2 date de la règle', $D::ruleSince($st, 'night_hold') === '15/06');
+$st = $D::forgetRule($st, 'night_hold', $hm(14));
+check('R3 oublier : règle retirée, compteurs à zéro, question de règle en attente expirée', $D::ruleFor($st, 'night_hold') === null
+	&& $st['learn']['night_hold']['yes'] === 0 && $D::unread($D::markRead($st, $hm(14)), $hm(14, 1)) === 0);
+$kd = $D::add($D::emptyStore(), $hm(18), 'conseil', 'tesla', 'x');
+check('R4 type de message « conseil »', $kd['msgs'][0]['k'] === 'conseil');
+
 echo PHP_EOL . ($fail === 0 ? 'Tous les tests passent.' : $fail . ' test(s) en échec.') . PHP_EOL;
 exit($fail === 0 ? 0 : 1);
