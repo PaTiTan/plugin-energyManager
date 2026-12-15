@@ -1110,6 +1110,17 @@ class energyManager extends eqLogic {
 		);
 	}
 
+	/**
+	 * Réglage numérique d'un équipement : défaut si vide, illisible ou hors de [min ; max] (jamais 0 par erreur de saisie).
+	 */
+	private static function eqNum($_eq, $_key, $_default, $_min = null, $_max = null) {
+		$v = $_eq->getConfiguration($_key, '');
+		if (!is_numeric($v) || ($_min !== null && (float) $v < $_min) || ($_max !== null && (float) $v > $_max)) {
+			return (float) $_default;
+		}
+		return (float) $v;
+	}
+
 	/** Valeur numérique de la configuration ; défaut si vide ou illisible. */
 	private static function cfgNum($_key, $_default) {
 		$v = self::cfg($_key, $_default);
@@ -1978,7 +1989,7 @@ class energyManager extends eqLogic {
 			$pr = self::readCmd($powerCmd);
 			$st = self::readCmd($eq->getConfiguration('cmd_state'));
 			$power = ($pr !== null && is_numeric($pr['value'])) ? (float) $pr['value'] : 0;
-			$zero = (float) $eq->getConfiguration('zero_threshold', 20);
+			$zero = self::eqNum($eq, 'zero_threshold', 20, 0);
 			$isOn = null;
 			if ($st !== null) {
 				$sv = $st['value'];
@@ -2004,20 +2015,20 @@ class energyManager extends eqLogic {
 				'piloted' => ((int) $eq->getConfiguration('piloted', 1) === 1),
 				'is_on' => $isOn, 'power_real' => $power,
 				'power_theo' => $theo,
-				'priority' => (int) $eq->getConfiguration('priority', 2),
+				'priority' => (int) self::eqNum($eq, 'priority', 2, 1, 4),
 			);
 			if ($type === 'simple') {
 				$t = self::readCmd($eq->getConfiguration('cmd_temp'));
 				$w = self::readCmd($eq->getConfiguration('cmd_window'));
 				$e['temp'] = ($t !== null && is_numeric($t['value'])) ? (float) $t['value'] : null;
-				$e['target'] = (float) $eq->getConfiguration('target', 20);
-				$e['boost'] = (float) $eq->getConfiguration('boost', 2);
+				$e['target'] = self::eqNum($eq, 'target', 20);
+				$e['boost'] = self::eqNum($eq, 'boost', 2, 0);
 				$e['window_open'] = ($w !== null && (int) $w['value'] === 1);
 				$e['season_heat'] = ($season === 'heat');
 			} elseif ($type === 'ecs') {
 				$t = self::readCmd($eq->getConfiguration('cmd_water_temp'));
 				$e['water_temp'] = ($t !== null && is_numeric($t['value'])) ? (float) $t['value'] : null;
-				$e['min_temp'] = (float) $eq->getConfiguration('min_temp', 50);
+				$e['min_temp'] = self::eqNum($eq, 'min_temp', 50);
 				$e['done_today'] = ((string) cache::byKey('energyManager::ecs_done::' . $eq->getId())->getValue('') === date('Ymd'));
 				// température minimale atteinte à un moment de la journée (voir ecsThermostatWatch) : une seule chauffe par jour
 				$e['hot_today'] = ((string) cache::byKey('energyManager::ecs_hot::' . $eq->getId())->getValue('') === date('Ymd'));
@@ -2761,7 +2772,7 @@ class energyManager extends eqLogic {
 				continue;
 			}
 			$since = (int) cache::byKey($key)->getValue(0);
-			if ($e['is_on'] && $since > 0 && ($_now - $since) >= (int) $eq->getConfiguration('zero_delay', 120)) {
+			if ($e['is_on'] && $since > 0 && ($_now - $since) >= (int) self::eqNum($eq, 'zero_delay', 120, 0)) {
 				// la résistance a tourné puis ne consomme plus : le thermostat a coupé
 				cache::set('energyManager::ecs_done::' . $e['id'], date('Ymd'));
 				self::ecsRecordSample($e, $_now);
@@ -2775,7 +2786,7 @@ class energyManager extends eqLogic {
 				$idle = (int) cache::byKey($idleKey)->getValue(0);
 				if ($idle === 0) {
 					cache::set($idleKey, $_now);
-				} elseif (($_now - $idle) >= (int) $eq->getConfiguration('zero_delay', 120)) {
+				} elseif (($_now - $idle) >= (int) self::eqNum($eq, 'zero_delay', 120, 0)) {
 					cache::set('energyManager::ecs_done::' . $e['id'], date('Ymd'));
 					cache::set($idleKey, 0);
 					if ($eq->getConfiguration('cut_on_zero', 1)) {

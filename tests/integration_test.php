@@ -323,8 +323,10 @@ foreach (array(0, 1) as $sim) {
 		}
 	}
 	check('I9 installation complète (' . $lab . ') : 4 cycles sans exception', $ok);
-	// seule erreur attendue : l'alerte de l'étape 4 (mesure périmée)
-	$errs = array_values(array_filter(errors(), function ($l) { return strpos($l, 'Donnée obsolète') === false; }));
+	// erreurs attendues : l'alerte de l'étape 4 (mesure périmée) et, si le test tourne après l'heure limite du ballon, son alerte
+	$errs = array_values(array_filter(errors(), function ($l) {
+		return strpos($l, 'Donnée obsolète') === false && strpos($l, 'température nominale non atteinte') === false;
+	}));
 	check('I9 installation complète (' . $lab . ') : aucune autre erreur au journal', count($errs) === 0);
 	foreach ($errs as $l) {
 		echo '       ', $l, PHP_EOL;
@@ -514,6 +516,39 @@ check('RT2 chauffe vue (2100 W), puis arrêtée : ran_today vrai', $b['ran_today
 $eqs = energyManager::buildEquips($t + 86400, 660, null);
 call('ecsDayMaxWatch', $eqs, $t + 86400);
 check('RT3 lendemain sans chauffe : la marque reste celle de la veille (fausse le lendemain)', (string) cache::byKey('energyManager::ecs_ran::' . $x['ecs']->getId())->getValue('') === date('Ymd', $t));
+
+/* ---------- 15. Réglages numériques des équipements illisibles : valeur par défaut, jamais 0 ---------- */
+$m = setup();
+$x = fullInstall($m);
+foreach (array('target' => 'abc', 'boost' => '-3', 'priority' => '9') as $k => $v) {
+	$x['rad']->setConfiguration($k, $v);
+}
+foreach (array('min_temp' => 'cinquante', 'zero_threshold' => 'x', 'zero_delay' => 'abc') as $k => $v) {
+	$x['ecs']->setConfiguration($k, $v);
+}
+$eqs = energyManager::buildEquips(time(), 720, null);
+$rd = $bl = null;
+foreach ($eqs as $e) {
+	if ($e['type'] === 'simple') { $rd = $e; }
+	if ($e['type'] === 'ecs') { $bl = $e; }
+}
+check('EQ1 radiateur : consigne, dépassement et priorité illisibles → 20 °C, 2 °C, priorité 2', $rd['target'] == 20 && $rd['boost'] == 2 && $rd['priority'] === 2);
+check('EQ2 ballon : minimum et seuil de consommation nulle illisibles → 50 °C et 20 W', $bl['min_temp'] == 50 && $bl['zero_threshold'] == 20);
+// délai « thermostat atteint » illisible : 120 s par défaut, pas une coupure immédiate
+$watch = function ($eqs, $t) use ($R) {
+	$res = array('actions' => array());
+	foreach ($eqs as $k => $e) { if ($e['type'] === 'ecs') { $eqs[$k]['is_on'] = true; } }
+	$f = $R->getMethod('ecsThermostatWatch');
+	$f->setAccessible(true);
+	$f->invokeArgs(null, array($eqs, $t, false, &$res));
+	return $res;
+};
+$x['ecs_p']->value = 2000;
+$t0 = time();
+$watch(energyManager::buildEquips($t0, 720, null), $t0);
+$x['ecs_p']->value = 0;
+$res = $watch(energyManager::buildEquips($t0 + 30, 720, null), $t0 + 30);
+check('EQ3 délai illisible : pas de « thermostat atteint » au bout de 30 s', count($res['actions']) === 0 && (string) cache::byKey('energyManager::ecs_done::' . $x['ecs']->getId())->getValue('') !== date('Ymd'));
 
 echo PHP_EOL . ($fail === 0 ? 'Tous les tests passent.' : $fail . ' test(s) en échec.') . PHP_EOL;
 exit($fail === 0 ? 0 : 1);
