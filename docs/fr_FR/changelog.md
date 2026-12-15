@@ -3,6 +3,7 @@
 ## 0.19.7
 
 - **Widget : case Batterie plus lisible.** L'énergie chargée et l'énergie déchargée du jour passent sur la gauche de la case : une flèche rouge ▲ et la charge du jour, puis en dessous une flèche verte ▼ et la décharge du jour (les mots « charge jour » et « décharge jour » sont dans l'infobulle). Un compteur non renseigné n'affiche rien, flèche comprise. Le pourcentage et la puissance restent au milieu de la case ; le texte n'est réduit que s'il est très long (100 % et quatre chiffres de puissance).
+- **Widget : encadré « Si piloté » dans la case Batterie**, comme sur les autres équipements. Quand le plugin ne commande pas (interrupteur rouge ou simulation), il montre ce qu'il ferait des limites de **charge** et de **décharge** (onduleur) : « RÉGLERAIT — charge → 1500 W (raison) » ou « INCHANGÉES ». Les autres limites (Hoymiles, teslasmartcharge) ne s'y affichent pas. La ligne « Si piloté : … » sous le schéma disparaît. Les cases Batterie et Limites ne s'agrandissent que lorsque l'encadré est affiché ; en pilotage réel, elles gardent leur taille.
 - **Widget : le soleil de la case Solaire est jaune**, comme le cadre de la case.
 
 ## 0.19.6

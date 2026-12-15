@@ -72,11 +72,26 @@ for (const version of ['dashboard', 'mobile']) {
 	d = run(code, Object.assign({}, base, { active_info_val: '0' }), [tile({ preview: '' })])
 	check(version + ' : aperçu vide, pas d\'encadré', d['cons-u1'].innerHTML.indexOf('Si piloté') === -1)
 
-	const none = { textContent: '', style: { display: 'none' } }
-	d = run(code, Object.assign({}, base, { active_info_val: '0', preview_limits_val: 'Hoymiles → 3200 W (injection 900 W > budget 500 W)' }), [])
-	check(version + ' : limites affichées interrupteur rouge', (d['plim-u1'] || none).textContent.indexOf('Si piloté : Hoymiles → 3200 W') === 0 && (d['plim-u1'] || none).style.display !== 'none')
-	d = run(code, Object.assign({}, base, { preview_limits_val: 'Hoymiles inchangé' }), [])
-	check(version + ' : limites masquées quand le pilotage agit', d['plim-u1'] !== undefined && d['plim-u1'].style.display === 'none')
+	// encadré « Si piloté » au bas de la case Batterie : ce que le plugin ferait des limites de charge et de décharge (onduleur)
+	const html0 = fs.readFileSync(path.join(__dirname, '..', 'core', 'template', version, 'energyManager.html'), 'utf8')
+	check(version + ' P1 la ligne « Si piloté » sous le schéma n\'existe plus', html0.indexOf('id="plim-#uid#"') === -1)
+	const lim = 'Hoymiles → 3200 W (injection 900 W > budget 500 W) · charge → 1500 W (SOC bas) · onduleur inchangé · teslasmartcharge : priorité voiture'
+	const box = (over) => run(code, Object.assign({}, base, over), [])
+	d = box({ active_info_val: '0', preview_limits_val: lim })
+	check(version + ' P2 interrupteur rouge : encadré dans la case Batterie, charge et décharge seulement', d['batfo-u1'].style.display !== 'none'
+		&& d['batpv-u1'].innerHTML.indexOf('Si piloté') !== -1 && d['batpv-u1'].innerHTML.indexOf('RÉGLERAIT') !== -1 && d['batpv-u1'].innerHTML.indexOf('charge → 1500 W (SOC bas)') !== -1
+		&& d['batpv-u1'].innerHTML.indexOf('Hoymiles') === -1 && d['batpv-u1'].innerHTML.indexOf('teslasmartcharge') === -1)
+	check(version + ' P2b la case Batterie et la case Limites s\'agrandissent, le schéma aussi', d['batr-u1'].attrs.height === 104 && d['limr-u1'].attrs.height === 104 && d['schema-u1'].attrs.viewBox === '0 0 560 294')
+	d = box({ sim_info_val: '1', preview_limits_val: 'Hoymiles inchangé · charge inchangée · onduleur inchangé' })
+	check(version + ' P3 simulation, rien à changer : « INCHANGÉES » (vert)', d['batfo-u1'].style.display !== 'none' && d['batpv-u1'].innerHTML.indexOf('INCHANGÉES') !== -1 && d['batpv-u1'].innerHTML.indexOf('v-keep') !== -1)
+	d = box({ active_info_val: '0', preview_limits_val: 'Sécurité : mesures périmées, aucune décision' })
+	check(version + ' P4 texte libre (sécurité) : affiché en entier', d['batpv-u1'].innerHTML.indexOf('Sécurité : mesures périmées, aucune décision') !== -1 && d['batpv-u1'].innerHTML.indexOf('ATTENDRAIT') !== -1)
+	d = box({ preview_limits_val: lim })
+	check(version + ' P5 le pilotage agit : encadré masqué, cases à leur taille d\'origine', d['batfo-u1'].style.display === 'none' && d['batpv-u1'].innerHTML === '' && d['batr-u1'].attrs.height === 60 && d['limr-u1'].attrs.height === 60 && d['schema-u1'].attrs.viewBox === '0 0 560 250')
+	d = box({ active_info_val: '0', preview_limits_val: '' })
+	check(version + ' P6 aucun aperçu des limites : encadré masqué', d['batfo-u1'].style.display === 'none' && d['batr-u1'].attrs.height === 60)
+	d = box({ active_info_val: '0', preview_limits_val: 'charge → 1500 W (a < b & "c")' })
+	check(version + ' P7 raison échappée', d['batpv-u1'].innerHTML.indexOf('a &lt; b') !== -1 && d['batpv-u1'].innerHTML.indexOf('a < b') === -1)
 
 	// curseur de charge de la batterie
 	const html = fs.readFileSync(path.join(__dirname, '..', 'core', 'template', version, 'energyManager.html'), 'utf8')
