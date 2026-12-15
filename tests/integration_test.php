@@ -550,5 +550,83 @@ $x['ecs_p']->value = 0;
 $res = $watch(energyManager::buildEquips($t0 + 30, 720, null), $t0 + 30);
 check('EQ3 délai illisible : pas de « thermostat atteint » au bout de 30 s', count($res['actions']) === 0 && (string) cache::byKey('energyManager::ecs_done::' . $x['ecs']->getId())->getValue('') !== date('Ymd'));
 
+/* ---------- 13. Mode simulation : seule la valeur « 0 » exacte donne le mode réel ---------- */
+// toute autre valeur (illisible, vide de sens, « 2 », « oui »...) est une simulation : par sécurité, aucun ordre n'est envoyé
+foreach (array('abc', 'oui', '2', '00', ' 0', 'false', 'off') as $v) {
+	$m = setup(array('simulation' => $v));
+	$x = fullInstall($m);
+	$m['pv']->event(5000);
+	$m['grid']->event(-2500);
+	$m['soc']->event(95);
+	$m['batt']->event(0);
+	$r = energyManager::runCycle(false);
+	check('S1 simulation « ' . $v . ' » : des ordres décidés mais aucun envoyé', count($r['actions']) > 0 && count(infos('] Ordre : ')) === 0 && count(infos('[SIMULATION] Ordre non envoyé : ')) >= 1);
+	$m = setup(array('simulation' => $v));
+	$m['inv_fb']->value = 0;
+	eqLogic::$byTypeFails = true;
+	for ($i = 0; $i < 4; $i++) {
+		energyManager::daemon();
+	}
+	eqLogic::$byTypeFails = false;
+	check('S1 simulation « ' . $v . ' » : trois cycles en erreur, aucune limite remise', count($m['inv']->calls) === 0);
+}
+foreach (array('0', 0) as $v) {
+	$m = setup(array('simulation' => $v));
+	$x = fullInstall($m);
+	$m['pv']->event(5000);
+	$m['grid']->event(-2500);
+	$m['soc']->event(95);
+	$m['batt']->event(0);
+	$r = energyManager::runCycle(false);
+	check('S1 simulation « ' . var_export($v, true) . ' » : mode réel, les ordres partent', count(infos('] Ordre : ')) >= 1 && count(infos('[SIMULATION]')) === 0);
+}
+
+/* ---------- 14. Étape protégée en échec à chaque cycle : le journal ne se remplit pas ---------- */
+$R = new ReflectionClass('energyManager');
+$guard = $R->getMethod('guard');
+$guard->setAccessible(true);
+$gf = $R->hasProperty('_guardFails') ? $R->getProperty('_guardFails') : null; // état des échecs répétés, par étape
+if ($gf !== null) {
+	$gf->setAccessible(true);
+	$gf->setValue(null, array());
+}
+$boom = function () { throw new Exception('boom'); };
+$fine = function () { };
+$lines = function ($needle) {
+	return array_values(array_filter(log::$lines, function ($l) use ($needle) {
+		return strpos($l, $needle) !== false;
+	}));
+};
+log::$lines = array();
+for ($i = 0; $i < 5; $i++) {
+	$ret = $guard->invoke(null, 'Étape test', $boom);
+}
+check('G1 échec répété 5 fois de suite : une seule ligne d\'erreur', count($lines('Étape test')) === 1 && $ret === false);
+check('G1 la première ligne est l\'erreur complète', strpos($lines('Étape test')[0], '[error] Étape test : boom (') === 0);
+$guard->invoke(null, 'Autre étape', $boom);
+check('G2 une autre étape en échec : sa première erreur est écrite', count($lines('Autre étape : boom')) === 1);
+// dix minutes plus tard : une nouvelle ligne, avec le nombre de répétitions
+if ($gf !== null) {
+	$st = $gf->getValue();
+	$st['Étape test']['last'] = time() - 601;
+	$gf->setValue(null, $st);
+}
+$guard->invoke(null, 'Étape test', $boom);
+$l = $lines('Étape test');
+check('G3 après 10 minutes : une deuxième ligne avec le nombre de répétitions (5)', count($l) === 2 && strpos($l[1], 'boom') !== false && strpos($l[1], '5 fois') !== false);
+$guard->invoke(null, 'Étape test', $boom);
+check('G3 aussitôt après : pas de nouvelle ligne', count($lines('Étape test')) === 2);
+// l'étape remarche : une ligne « rétablie », une seule
+log::$lines = array();
+$ret = $guard->invoke(null, 'Étape test', $fine);
+$guard->invoke(null, 'Étape test', $fine);
+$l = $lines('Étape test');
+check('G4 étape rétablie : une seule ligne « rétablie » (niveau info)', $ret === true && count($l) === 1 && strpos($l[0], '[info] ') === 0 && strpos($l[0], 'rétablie') !== false);
+check('G4 une étape qui n\'a jamais échoué n\'écrit rien', count($lines('Jamais en échec')) === 0 && $guard->invoke(null, 'Jamais en échec', $fine) === true && count($lines('Jamais en échec')) === 0);
+// nouvel échec après rétablissement : l'erreur complète est de nouveau écrite
+log::$lines = array();
+$guard->invoke(null, 'Étape test', $boom);
+check('G5 nouvel échec après rétablissement : erreur écrite aussitôt', count($lines('[error] Étape test : boom')) === 1);
+
 echo PHP_EOL . ($fail === 0 ? 'Tous les tests passent.' : $fail . ' test(s) en échec.') . PHP_EOL;
 exit($fail === 0 ? 0 : 1);

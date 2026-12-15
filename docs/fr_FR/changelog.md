@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.19.6
+
+- **Mode simulation : en cas de doute, c'est la simulation.** Seule la valeur « 0 » exacte (case « Mode simulation » décochée) fait passer le plugin en mode réel. Une valeur illisible ou inattendue dans le réglage était auparavant prise pour le mode réel ; elle est maintenant prise pour la simulation, donc sans aucun ordre envoyé. Aucun réglage à modifier : une case décochée enregistre bien « 0 ».
+- **Journal : une étape qui échoue à chaque cycle ne le remplit plus.** Quand une étape du cycle (recopie des mesures, dialogue, aperçu, surveillance des clims…) est en erreur toutes les 10 secondes, la première erreur est écrite en entier, puis au plus une ligne toutes les 10 minutes par étape, avec le nombre de répétitions (« échec répété 60 fois depuis la dernière ligne »). Quand l'étape remarche, une ligne « rétablie » l'indique. Les autres étapes du cycle continuent comme avant.
+- **Développement** : analyse statique PHPStan (niveau 6) configurée dans `phpstan.neon.dist`, avec les classes Jeedom imitées des tests. Elle n'est pas utilisée par le plugin.
+
 ## 0.19.5
 
 - **Ballon : une chauffe coupée par manque de soleil reprend jusqu'au thermostat.** Jusqu'ici, dès que l'eau avait atteint son minimum (50 °C), une chauffe coupée par un nuage ne reprenait plus de la journée, ni à l'éclaircie ni à l'heure creuse. Désormais elle reprend à la prochaine éclaircie, sinon sur EDF à l'heure creuse de l'après-midi, jusqu'au thermostat. Seule une coupure du thermostat termine la journée ; l'eau encore chaude de la veille ne déclenche toujours rien.

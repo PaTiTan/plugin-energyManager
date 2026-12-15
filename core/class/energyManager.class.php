@@ -35,6 +35,10 @@ class energyManager extends eqLogic {
 	/** Mémo de la configuration du plugin, valable le temps d'un cycle (une seule requête au lieu d'une par paramètre). */
 	private static $_cfgMemo = null; // « _ » obligatoire : sinon Jeedom (DB::save) en fait une colonne MySQL de eqLogic
 
+	const GUARD_LOG_EVERY = 600; // une étape qui échoue sans cesse : au plus une ligne d'erreur toutes les 10 minutes
+	/** Échecs répétés des étapes protégées par guard() : étape => array('last' => dernière ligne écrite, 'since' => échecs depuis, 'total' => échecs de suite). */
+	private static $_guardFails = array();
+
 	/** Lecture d'un paramètre du plugin avec valeur par défaut (même si la clé est vide). */
 	public static function cfg($_key, $_default = '') {
 		if (is_array(self::$_cfgMemo)) {
@@ -43,6 +47,14 @@ class energyManager extends eqLogic {
 			$v = config::byKey($_key, 'energyManager', '');
 		}
 		return ($v === '' || $v === null) ? $_default : $v;
+	}
+
+	/**
+	 * Mode simulation (aucun ordre envoyé). Par sécurité, seule la valeur « 0 » exacte donne le mode réel :
+	 * clé absente, vide, illisible (« abc », « oui », « 2 »...) = simulation.
+	 */
+	public static function isSimulation() {
+		return (string) self::cfg('simulation', 1) !== '0';
 	}
 
 	/** Charge toute la configuration du plugin en mémoire pour la durée d'un cycle ; false si la lecture est impossible. */
@@ -72,13 +84,35 @@ class energyManager extends eqLogic {
 		}
 	}
 
-	/** Exécute une étape du cycle en isolant ses erreurs : une étape en échec n'empêche pas les suivantes. */
+	/**
+	 * Exécute une étape du cycle en isolant ses erreurs : une étape en échec n'empêche pas les suivantes.
+	 * Une étape qui échoue à chaque cycle (toutes les 10 s) ne remplit pas le journal : la première erreur est écrite,
+	 * puis au plus une ligne toutes les 10 minutes par étape (avec le nombre de répétitions), puis une ligne « rétablie ».
+	 */
 	private static function guard($_label, $_fn) {
 		try {
 			$_fn();
+			if (isset(self::$_guardFails[$_label])) {
+				$total = self::$_guardFails[$_label]['total'];
+				unset(self::$_guardFails[$_label]);
+				log::add('energyManager', 'info', $_label . ' : rétablie (après ' . $total . ' échec(s)).');
+			}
 			return true;
 		} catch (Throwable $e) {
-			log::add('energyManager', 'error', $_label . ' : ' . $e->getMessage() . ' (' . basename($e->getFile()) . ':' . $e->getLine() . ')');
+			$line = $_label . ' : ' . $e->getMessage() . ' (' . basename($e->getFile()) . ':' . $e->getLine() . ')';
+			$now = time();
+			if (!isset(self::$_guardFails[$_label])) {
+				self::$_guardFails[$_label] = array('last' => $now, 'since' => 0, 'total' => 1);
+				log::add('energyManager', 'error', $line);
+			} else {
+				self::$_guardFails[$_label]['total']++;
+				self::$_guardFails[$_label]['since']++;
+				if ($now - self::$_guardFails[$_label]['last'] >= self::GUARD_LOG_EVERY) {
+					log::add('energyManager', 'error', $line . ' : échec répété ' . self::$_guardFails[$_label]['since'] . ' fois depuis la dernière ligne');
+					self::$_guardFails[$_label]['last'] = $now;
+					self::$_guardFails[$_label]['since'] = 0;
+				}
+			}
 			return false;
 		}
 	}
@@ -296,7 +330,7 @@ class energyManager extends eqLogic {
 		try {
 			$n = (int) cache::byKey('energyManager::cycle_fails')->getValue(0) + 1;
 			cache::set('energyManager::cycle_fails', $n);
-			if ($n === 3 && (int) self::cfg('simulation', 1) === 0) {
+			if ($n === 3 && !self::isSimulation()) {
 				log::add('energyManager', 'error', 'Cycle en erreur 3 fois de suite : limites remises à leur valeur maximale (état sûr) en attendant un cycle réussi.');
 				self::restoreLimits('cycle en erreur répétée : limite remise à sa valeur maximale (état sûr)');
 			}
@@ -319,7 +353,7 @@ class energyManager extends eqLogic {
 			$stale = array();
 			$ignored = array();
 			// configuration illisible : on ne sait pas si la simulation est voulue, donc aucun ordre
-			$simulation = $_dry || !$cfgOk || (int) self::cfg('simulation', 1) === 1;
+			$simulation = $_dry || !$cfgOk || self::isSimulation();
 			if (!$cfgOk) {
 				self::guard('Alerte configuration', function () use ($now) {
 					self::sendAlert('cfg_read', 'critical', 'Lecture de la configuration impossible : cycle exécuté en simulation (aucun ordre).', $now);
@@ -657,7 +691,7 @@ class energyManager extends eqLogic {
 	public static function releaseEquipment($_eq, $_why = 'voyant mis au rouge (équipement non piloté)') {
 		$type = $_eq->getConfiguration('eqType');
 		$name = $_eq->getName();
-		$sim = ((int) self::cfg('simulation', 1) === 1);
+		$sim = (self::isSimulation());
 		try {
 			if ($type === 'tesla') {
 				$mc = self::resolveCmd($_eq->getConfiguration('cmd_set_mode'));
@@ -703,7 +737,7 @@ class energyManager extends eqLogic {
 
 	/** Un équipement redevient piloté : une Tesla laissée sur « Non actif » repasse en Stand-By (le passage en Solaire est repris au branchement). */
 	public static function engageEquipment($_eq) {
-		if ($_eq->getConfiguration('eqType') !== 'tesla' || ((int) self::cfg('simulation', 1) === 1)) {
+		if ($_eq->getConfiguration('eqType') !== 'tesla' || (self::isSimulation())) {
 			return;
 		}
 		try {
@@ -2153,7 +2187,7 @@ class energyManager extends eqLogic {
 			// seulement au passage rouge → vert : un split déjà vert garde son dernier ordre (remise en état du soir).
 			// Mémoire gardée d'un passage automatique au rouge pas encore traitée : remise en état d'abord (hors simulation),
 			// sinon le split allumé par le plugin serait vu « déjà allumé » et repasserait au rouge.
-			self::climHoldRestore($_eq, ((int) self::cfg('simulation', 1) === 1));
+			self::climHoldRestore($_eq, (self::isSimulation()));
 			cache::set('energyManager::clim_hold::' . $_eq->getId(), '');
 			self::climForget($_eq->getId());
 			cache::set('energyManager::clim_manual::real::' . $_eq->getId(), '');
@@ -3802,12 +3836,12 @@ class energyManagerCmd extends cmd {
 				case 'prio_tesla':
 					config::save('tesla_priority', 'tesla', 'energyManager');
 					$eq->checkAndUpdateCmd('tesla_priority_info', 'tesla');
-					if ((int) energyManager::cfg('simulation', 1) !== 1) { energyManager::syncTeslaPriority(); }
+					if (!energyManager::isSimulation()) { energyManager::syncTeslaPriority(); }
 					break;
 				case 'prio_battery':
 					config::save('tesla_priority', 'battery', 'energyManager');
 					$eq->checkAndUpdateCmd('tesla_priority_info', 'battery');
-					if ((int) energyManager::cfg('simulation', 1) !== 1) { energyManager::syncTeslaPriority(); }
+					if (!energyManager::isSimulation()) { energyManager::syncTeslaPriority(); }
 					break;
 				case 'mode_forecast':
 					config::save('instant_mode', 0, 'energyManager');
@@ -3834,7 +3868,7 @@ class energyManagerCmd extends cmd {
 					$eq->checkAndUpdateCmd('charge_level', $lv);
 					break;
 				case 'sim_on':
-					$wasReal = ((int) energyManager::cfg('simulation', 1) !== 1);
+					$wasReal = (!energyManager::isSimulation());
 					config::save('simulation', 1, 'energyManager');
 					$eq->checkAndUpdateCmd('sim_info', 1);
 					if ($wasReal) {
@@ -3844,7 +3878,7 @@ class energyManagerCmd extends cmd {
 					}
 					break;
 				case 'sim_off':
-					if ((int) energyManager::cfg('simulation', 1) === 1) {
+					if (energyManager::isSimulation()) {
 						// splits « allumés » seulement en simulation : oubliés, le moteur refera la séquence du matin
 						energyManager::purgeSimClims();
 					}
@@ -3860,7 +3894,7 @@ class energyManagerCmd extends cmd {
 					$v = max(0, min(100, round((float) $_options['slider'])));
 					config::save('battery_threshold', $v, 'energyManager');
 					$eq->checkAndUpdateCmd('threshold_info', $v);
-					if ((int) energyManager::cfg('simulation', 1) !== 1) { energyManager::syncTeslaThreshold(); }
+					if (!energyManager::isSimulation()) { energyManager::syncTeslaThreshold(); }
 					break;
 				case 'reserve_set':
 					if (!isset($_options['slider']) || !is_numeric($_options['slider'])) {
@@ -3957,7 +3991,7 @@ class energyManagerCmd extends cmd {
 				if ($target === null) {
 					throw new Exception(__('Commande set_mode de teslasmartcharge non configurée', __FILE__));
 				}
-				if ((int) energyManager::cfg('simulation', 1) === 1) {
+				if (energyManager::isSimulation()) {
 					log::add('energyManager', 'info', '[SIMULATION] Ordre non envoyé : ' . $eq->getName() . ' → mode ' . $map[$id] . ' : bouton de l\'équipement');
 					return;
 				}
