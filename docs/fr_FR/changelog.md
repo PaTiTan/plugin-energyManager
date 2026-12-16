@@ -2,11 +2,12 @@
 
 ## 0.26.0
 
-Schéma : comparaison avec hier et flux plus lisibles.
+Schéma : comparaison avec hier, case Solaire qui se remplit, flux plus lisibles.
 
-- Les textes « prod. jour », « achat jour » et « conso jour » disparaissent des cases Solaire, Soutirage EDF et Maison. À droite de chaque valeur, une **petite flèche** compare l'énergie du jour avec celle d'hier **à la même heure** : rouge montante = plus haute, verte descendante = plus basse, bleue horizontale = à peu près égale (à 1 kWh près). Elle se met à jour en direct et son infobulle donne l'écart en kWh. Les compteurs du jour de la section « Compteurs d'énergie du jour » de la configuration sont nécessaires ; sans historique de la veille (premier jour), pas de flèche.
+- Sous les valeurs en W des cases Solaire, Soutirage EDF et Maison, les kWh du jour restent affichés (sans les mots « prod. jour », « achat jour », « conso jour »). À leur droite, une **petite flèche** compare l'énergie du jour avec le **total de la journée d'hier** : montante = plus haute, descendante = plus basse, horizontale bleue = à peu près égale (à 1 kWh près). La couleur dit si c'est mieux : pour le solaire, verte quand il y en a plus et rouge quand il y en a moins ; pour l'achat EDF et la maison, rouge quand c'est plus haut et verte quand c'est plus bas. Le matin, tout est logiquement plus bas qu'hier. Elle se met à jour en direct et son infobulle donne l'écart en kWh. Les compteurs de la section « Compteurs d'énergie du jour » de la configuration sont nécessaires ; la veille du premier jour n'étant pas connue, il n'y a pas de flèche ce jour-là.
+- La case **Solaire** se remplit de jaune pâle, comme la case Batterie, selon la puissance solaire actuelle ; le maximum est la limite solaire maximale connue du plugin (sans elle, pas de remplissage).
 - L'épaisseur des flux (solaire, EDF, batterie, maison) varie deux fois plus avec la puissance : de 2,2 à 15,8 au lieu de 2,2 à 9.
-- Le plugin garde un relevé par quart d'heure des compteurs du jour pour comparer à la veille.
+- Le plugin garde en mémoire le dernier relevé de chaque compteur du jour pour pouvoir comparer le lendemain.
 
 ## 0.25.0
 

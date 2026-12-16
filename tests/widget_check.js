@@ -265,7 +265,7 @@ for (const version of ['dashboard', 'mobile']) {
 	delete globalThis.sessionStorage
 	// énergie du jour sur le schéma et encadré Limites en trois lignes
 	w = run(code, Object.assign({}, base, { plan_val: planOk, day_energy_val: JSON.stringify({ pv: 4.844, imp: 5.917, house: 9.99, bin: 1.59, bout: 0.82 }), hoy_limit_val: '7600', charge_limit_val: '999', inv_limit_val: '4000' }), [])
-	check(version + ' W22 énergie du jour : plus de textes « prod. jour / achat jour / conso jour » sous les valeurs', w['pvk-u1'] === undefined && w['gridk-u1'] === undefined && w['housek-u1'] === undefined)
+	check(version + ' W22 énergie du jour sous les valeurs : les kWh seuls, sans les mots « prod. jour / achat jour / conso jour »', w['pvk-u1'].textContent === '4,84 kWh' && w['gridk-u1'].textContent === '5,92 kWh' && w['housek-u1'].textContent === '9,99 kWh')
 	// case batterie : à gauche, flèche rouge + charge du jour, en dessous flèche verte + décharge du jour (le bas de la case reste libre)
 	check(version + ' W22a batterie : charge et décharge du jour, une flèche chacune', w['batk-u1'].textContent === '1,59 kWh' && w['batk2-u1'].textContent === '0,82 kWh'
 		&& w['batka-u1'].style.display !== 'none' && w['batkb-u1'].style.display !== 'none')
@@ -285,23 +285,42 @@ for (const version of ['dashboard', 'mobile']) {
 	}
 	check(version + ' W22b limites : trois valeurs Solaire / Charge / Décharge', w['lim-u1'].textContent === '7600 W' && w['lim2-u1'].textContent === '999 W' && w['lim3-u1'].textContent === '4000 W')
 	w = run(code, Object.assign({}, base, { plan_val: planOk, day_energy_val: JSON.stringify({ pv: null, imp: 5.917, house: null, bin: 0, bout: null }) }), [])
-	check(version + ' W22c compteur non renseigné : rien d\'affiché pour lui (pas de faux 0)', w['batk2-u1'].textContent === '' && w['batk-u1'].textContent === '0,00 kWh'
+	check(version + ' W22c compteur non renseigné : rien d\'affiché pour lui (pas de faux 0)', w['pvk-u1'].textContent === '' && w['housek-u1'].textContent === '' && w['batk2-u1'].textContent === '' && w['gridk-u1'].textContent === '5,92 kWh' && w['batk-u1'].textContent === '0,00 kWh'
 		&& w['batka-u1'].style.display !== 'none' && w['batkb-u1'].style.display === 'none')
 	w = run(code, Object.assign({}, base, { plan_val: planOk, day_energy_val: '' }), [])
 	check(version + ' W22d énergie du jour absente : rien d\'affiché, pas d\'erreur', w['batk-u1'].textContent === '' && w['batka-u1'].style.display === 'none' && w['batkb-u1'].style.display === 'none')
-	// flèches de comparaison avec hier (à la même heure) à droite des valeurs solaire, soutirage EDF et maison
+	// flèches de comparaison avec le total d'hier, à droite des kWh du jour (solaire, achat EDF, maison)
 	const cmpDen = (c) => JSON.stringify({ pv: 4.8, imp: 5.9, house: 9.9, bin: 1, bout: 1, cmp: c })
+	const RED = '#e5484d', GRN = '#3ecf63', BLU = '#4a90d9'
 	w = run(code, Object.assign({}, base, { plan_val: planOk, day_energy_val: cmpDen({ pv: { dir: 1, d: 1.54 }, imp: { dir: -1, d: -2 }, house: { dir: 0, d: 0.2 } }) }), [])
-	check(version + ' WF1 hausse : flèche rouge montante, avec l\'écart en infobulle', w['pva-u1'].style.display !== 'none' && w['pva-u1'].attrs.fill === '#e5484d' && /rotate\(-45\)/.test(w['pva-u1'].attrs.transform) && w['pvat-u1'].textContent.includes('+1,5 kWh') && w['pvat-u1'].textContent.includes('hier'))
-	check(version + ' WF2 baisse : flèche verte descendante', w['gra-u1'].attrs.fill === '#3ecf63' && /rotate\(45\)/.test(w['gra-u1'].attrs.transform) && w['grat-u1'].textContent.includes('-2 kWh'))
-	check(version + ' WF3 égal à 1 kWh près : flèche bleue horizontale', w['hsa-u1'].attrs.fill === '#4a90d9' && /rotate\(0\)/.test(w['hsa-u1'].attrs.transform))
+	check(version + ' WF1 solaire plus haut qu\'hier : flèche VERTE montante, écart en infobulle', w['pva-u1'].style.display !== 'none' && w['pva-u1'].attrs.fill === GRN && /rotate\(-45\)/.test(w['pva-u1'].attrs.transform) && w['pvat-u1'].textContent.includes('+1,5 kWh') && w['pvat-u1'].textContent.includes('hier'))
+	check(version + ' WF2 achat EDF plus bas qu\'hier : flèche VERTE descendante', w['gra-u1'].attrs.fill === GRN && /rotate\(45\)/.test(w['gra-u1'].attrs.transform) && w['grat-u1'].textContent.includes('-2 kWh'))
+	check(version + ' WF3 maison égale à 1 kWh près : flèche bleue horizontale', w['hsa-u1'].attrs.fill === BLU && /rotate\(0\)/.test(w['hsa-u1'].attrs.transform))
+	w = run(code, Object.assign({}, base, { plan_val: planOk, day_energy_val: cmpDen({ pv: { dir: -1, d: -3 }, imp: { dir: 1, d: 2 }, house: { dir: 1, d: 4 } }) }), [])
+	check(version + ' WF3b solaire plus bas : rouge descendante ; achat EDF et maison plus hauts : rouges montantes', w['pva-u1'].attrs.fill === RED && /rotate\(45\)/.test(w['pva-u1'].attrs.transform) && w['gra-u1'].attrs.fill === RED && /rotate\(-45\)/.test(w['gra-u1'].attrs.transform) && w['hsa-u1'].attrs.fill === RED)
 	w = run(code, Object.assign({}, base, { plan_val: planOk, day_energy_val: cmpDen({ pv: { dir: 1, d: 3 } }) }), [])
 	check(version + ' WF4 sans comparaison pour une valeur : flèche cachée', w['pva-u1'].style.display !== 'none' && w['gra-u1'].style.display === 'none' && w['hsa-u1'].style.display === 'none')
 	w = run(code, Object.assign({}, base, { plan_val: planOk, day_energy_val: JSON.stringify({ pv: 4.8 }) }), [])
 	check(version + ' WF5 pas de comparaison du tout : trois flèches cachées, pas d\'erreur', w['pva-u1'].style.display === 'none' && w['gra-u1'].style.display === 'none' && w['hsa-u1'].style.display === 'none')
 	{
 		const html = fs.readFileSync(path.join(__dirname, '..', 'core', 'template', version, 'energyManager.html'), 'utf8')
-		check(version + ' WF6 les trois flèches sont dessinées à droite des valeurs, à l\'intérieur de leur case', ['pva', 'gra', 'hsa'].every((k) => new RegExp('id="' + k + '-#uid#"[^>]*transform="translate\\((\\d+),').test(html) && Number(html.match(new RegExp('id="' + k + '-#uid#"[^>]*transform="translate\\((\\d+),'))[1]) > 85 && Number(html.match(new RegExp('id="' + k + '-#uid#"[^>]*transform="translate\\((\\d+),'))[1]) < 100))
+		const pos = (k) => { const m = html.match(new RegExp('id="' + k + '-#uid#"[^>]*transform="translate\\((\\d+),(\\d+)\\)')); return m ? [Number(m[1]), Number(m[2])] : [0, 0] }
+		check(version + ' WF6 chaque flèche est à droite des kWh (sous la valeur en W), à l\'intérieur de sa case', ['pva', 'gra', 'hsa'].every((k) => pos(k)[0] > 85 && pos(k)[0] < 100 && pos(k)[1] > 44 && pos(k)[1] < 56))
+		check(version + ' WF6b les valeurs en W restent centrées (x = 58), les kWh sont gardés sous elles', /id="pv-#uid#" x="58" y="39"/.test(html) && /id="pvk-#uid#" x="58" y="53"/.test(html))
+	}
+	// case Solaire : se remplit de jaune pâle selon la puissance actuelle, le maximum étant la limite solaire maximale
+	const lm = JSON.stringify({ hoy: 7600, charge: 3680, inv: 4000 })
+	w = run(code, Object.assign({}, base, { pv_val: '3800', limits_max_val: lm }), [])
+	check(version + ' WP1 solaire à la moitié du maximum : la case est remplie à moitié (55 sur 110)', Math.abs(Number(w['pvfill-u1'].attrs.width) - 55) < 0.2)
+	w = run(code, Object.assign({}, base, { pv_val: '9000', limits_max_val: lm }), [])
+	check(version + ' WP2 au-delà du maximum : case pleine, jamais plus', Number(w['pvfill-u1'].attrs.width) === 110)
+	w = run(code, Object.assign({}, base, { pv_val: '3800' }), [])
+	check(version + ' WP3 maximum inconnu : pas de remplissage', Number(w['pvfill-u1'].attrs.width) === 0)
+	w = run(code, Object.assign({}, base, { pv_val: '-50', limits_max_val: lm }), [])
+	check(version + ' WP4 puissance négative ou nulle : vide', Number(w['pvfill-u1'].attrs.width) === 0)
+	{
+		const html = fs.readFileSync(path.join(__dirname, '..', 'core', 'template', version, 'energyManager.html'), 'utf8')
+		check(version + ' WP5 jaune pâle, découpé aux coins arrondis de la case comme la batterie', /id="pvfill-#uid#"[^>]*clip-path="url\(#pvclip-#uid#\)"/.test(html) && /\.pvt \{ fill:#f5a623; opacity:\.\d+ \}/.test(html))
 	}
 	// flux : l'épaisseur du trait suit la puissance, avec une variation double (2,2 à 15,8)
 	w = run(code, Object.assign({}, base, { pv_val: '5000', grid_val: '0' }), [])

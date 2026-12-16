@@ -1716,7 +1716,7 @@ class energyManager extends eqLogic {
 
 	/**
 	 * Énergie du jour pour le schéma (compteurs choisis dans la configuration) et, pour le solaire, l'achat et la maison, sa comparaison avec
-	 * la veille à la même heure (cmp : dir 1 plus haut, -1 plus bas, 0 égal à 1 kWh près ; d = écart). L'historique, un relevé par quart d'heure, est gardé en cache.
+	 * le total d'hier (cmp : dir 1 plus haut, -1 plus bas, 0 égal à 1 kWh près ; d = écart). Le dernier relevé du jour est gardé en cache.
 	 */
 	private static function dayEnergy($_now) {
 		$de = array('pv' => self::kwhCounter('cmd_kwh_pv'), 'imp' => self::kwhCounter('cmd_kwh_grid'), 'house' => self::kwhCounter('cmd_kwh_house'),

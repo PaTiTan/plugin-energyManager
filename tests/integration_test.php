@@ -409,17 +409,15 @@ check('O2 ordre différent : nouvelle ligne info', count(infos('Ordre : Limite o
 $m = setup(array('cmd_hoy_limit' => ''));
 call('applyAction', array('type' => 'hoymiles', 'value' => 3000, 'reason' => 'test'), time());
 check('O3 commande absente : aucune ligne « Ordre »', count(infos('Ordre : ')) === 0);
-// énergie du jour comparée à hier à la même heure (flèches du schéma)
+// énergie du jour comparée au total d'hier (flèches du schéma)
 $m = setup(array('cmd_kwh_pv' => cmd::human('Compteur PV'), 'cmd_kwh_grid' => cmd::human('Compteur achat'), 'cmd_kwh_house' => cmd::human('Compteur maison')));
 cmd::make('Compteur PV', 7.0); cmd::make('Compteur achat', 3.0); cmd::make('Compteur maison', 4.0);
 $tn = time();
-$slot = (int) floor(($tn - strtotime('today', $tn)) / 900);
-cache::set('energyManager::day_hist', json_encode(array('d' => date('Ymd', $tn), 't' => array(), 'y' => array(
-	'pv' => array($slot => 5.0, $slot + 1 => 5.0), 'imp' => array($slot => 3.5, $slot + 1 => 3.5), 'house' => array($slot => 6.0, $slot + 1 => 6.0)))));
+cache::set('energyManager::day_hist', json_encode(array('d' => date('Ymd', $tn), 'last' => array(), 'y' => array('pv' => 5.0, 'imp' => 3.5, 'house' => 6.0))));
 $de = call('dayEnergy', $tn);
-check('DE1 énergie du jour : valeurs inchangées et comparaison avec hier (pv plus haut, achat égal, maison plus bas)', $de['pv'] === 7.0 && $de['cmp']['pv']['dir'] === 1 && $de['cmp']['imp']['dir'] === 0 && $de['cmp']['house']['dir'] === -1);
+check('DE1 énergie du jour : valeurs inchangées et comparaison avec le total d\'hier (pv plus haut, achat égal, maison plus bas)', $de['pv'] === 7.0 && $de['cmp']['pv']['dir'] === 1 && $de['cmp']['imp']['dir'] === 0 && $de['cmp']['house']['dir'] === -1);
 $hq = json_decode((string) cache::byKey('energyManager::day_hist')->getValue(''), true);
-check('DE2 le relevé du moment est gardé pour demain', isset($hq['t']['pv'][$slot]) && (float) $hq['t']['pv'][$slot] === 7.0);
+check('DE2 le dernier relevé du jour est gardé pour demain', (float) $hq['last']['pv'] === 7.0 && (float) $hq['y']['pv'] === 5.0);
 $m = setup();
 $de = call('dayEnergy', time());
 check('DE3 sans compteur ni historique : pas de comparaison, pas d\'erreur', $de['pv'] === null && count($de['cmp']) === 0 && count(errors()) === 0);

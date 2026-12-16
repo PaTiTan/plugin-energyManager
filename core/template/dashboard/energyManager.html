@@ -21,7 +21,7 @@
 		.emw-#uid# .flow { stroke-linejoin:round }
 		.emw-#uid# .hub circle { fill:#14202b; stroke:#4b6a82; stroke-width:2 } .emw-#uid# .hub .core { fill:#e8f3fa; stroke:none }
 		.emw-#uid# .hubl { fill:#8fb0c4; font-size:10px } .emw-#uid# .hubv { fill:#e8f3fa; font-size:11px; font-variant-numeric:tabular-nums }
-		.emw-#uid# .node .tint { fill:#3ecf63; opacity:.09 } .emw-#uid# .node .trk { fill:#243747 } .emw-#uid# .node .bar { fill:#3ecf63 } .emw-#uid# .node .bar.low { fill:#f5a623 }
+		.emw-#uid# .node .tint { fill:#3ecf63; opacity:.09 } .emw-#uid# .node .pvt { fill:#f5a623; opacity:.16 } .emw-#uid# .node .trk { fill:#243747 } .emw-#uid# .node .bar { fill:#3ecf63 } .emw-#uid# .node .bar.low { fill:#f5a623 }
 		.emw-#uid# .node .tk { fill:none; stroke-width:1.6 } .emw-#uid# .node .tk.rsv { stroke:#f5a623 } .emw-#uid# .node .tk.cib { stroke:#e8f3fa }
 		.emw-#uid# .node .soirm { fill:#152331; stroke:#e8f3fa; stroke-width:1.4 }
 		.emw-#uid# .node text.gl { font-size:8.5px; text-anchor:start } .emw-#uid# .node .gl.rsv { fill:#f5a623 } .emw-#uid# .node .gl.cib { fill:#e8f3fa } .emw-#uid# .node .gl.soir { fill:#cfe3ee }
@@ -125,7 +125,7 @@
 			<a class="btn btn-xs btn-default emsg" id="msg-#uid#" title="Messages du plugin"><i class="far fa-comment"></i> Messages<span class="msgn" id="msgn-#uid#" style="display:none"></span></a></div>
 		<div class="sch" id="sch-#uid#">
 		<svg class="schema" id="schema-#uid#" viewBox="0 0 560 338" xmlns="http://www.w3.org/2000/svg">
-			<defs><clipPath id="batclip-#uid#"><rect id="batclipr-#uid#" width="200" height="72" rx="10"/></clipPath><clipPath id="chgclip-#uid#"><rect x="164" y="5" width="30" height="51" rx="6"/></clipPath></defs>
+			<defs><clipPath id="pvclip-#uid#"><rect width="110" height="60" rx="10"/></clipPath><clipPath id="batclip-#uid#"><rect id="batclipr-#uid#" width="200" height="72" rx="10"/></clipPath><clipPath id="chgclip-#uid#"><rect x="164" y="5" width="30" height="51" rx="6"/></clipPath></defs>
 			<g transform="translate(0,30)">
 			<!-- fils : l'épaisseur suit la puissance (voir setFlow) -->
 			<path class="wire" id="wpv-#uid#" d="M120 45 H280 V114"/>
@@ -141,9 +141,9 @@
 			<g class="hub" transform="translate(280,125)"><circle r="11"/><circle class="core" r="4.5"/><title>MultiPlus II</title></g>
 			<text class="hubl" x="296" y="147">MultiPlus II</text><text class="hubv" id="inj-#uid#" x="296" y="161">injection 0 W</text>
 			<!-- noeuds -->
-			<g class="node pv" transform="translate(10,15)"><rect class="bg" width="110" height="60"/><rect class="rail" x="0" y="12" width="4" height="36" rx="2"/><text class="lbl" x="58" y="17"><tspan class="sun">☀</tspan> solaire</text><text class="val" id="pv-#uid#" x="50" y="44">-- W</text><path id="pva-#uid#" d="M0 -1.8 H6.5 V-5 L12 0 L6.5 5 V1.8 H0 Z" fill="#4a90d9" transform="translate(92,37)" style="display:none"><title id="pvat-#uid#"></title></path><title>Production solaire : la flèche compare à hier à la même heure</title></g>
-			<g class="node grid" transform="translate(10,95)"><rect class="bg" width="110" height="60"/><rect class="rail" x="0" y="12" width="4" height="36" rx="2"/><text class="lbl" id="gridl-#uid#" x="58" y="17">⚡ soutirage EDF</text><text class="val" id="grid-#uid#" x="50" y="44">-- W</text><path id="gra-#uid#" d="M0 -1.8 H6.5 V-5 L12 0 L6.5 5 V1.8 H0 Z" fill="#4a90d9" transform="translate(92,37)" style="display:none"><title id="grat-#uid#"></title></path><title>Soutirage EDF : la flèche compare l'énergie achetée à hier à la même heure</title></g>
-			<g class="node house" transform="translate(440,95)"><rect class="bg" width="110" height="60"/><rect class="rail" x="0" y="12" width="4" height="36" rx="2"/><text class="lbl" x="58" y="17">🏠 maison</text><text class="val" id="house-#uid#" x="50" y="44">-- W</text><path id="hsa-#uid#" d="M0 -1.8 H6.5 V-5 L12 0 L6.5 5 V1.8 H0 Z" fill="#4a90d9" transform="translate(92,37)" style="display:none"><title id="hsat-#uid#"></title></path><title>Consommation de la maison : la flèche compare à hier à la même heure</title></g>
+			<g class="node pv" transform="translate(10,15)"><rect class="bg" width="110" height="60"/><rect class="tint pvt" id="pvfill-#uid#" x="0" y="0" width="0" height="60" clip-path="url(#pvclip-#uid#)"/><rect class="rail" x="0" y="12" width="4" height="36" rx="2"/><text class="lbl" x="58" y="17"><tspan class="sun">☀</tspan> solaire</text><text class="val" id="pv-#uid#" x="58" y="39">-- W</text><text class="kwh" id="pvk-#uid#" x="58" y="53"></text><path id="pva-#uid#" d="M0 -1.8 H6.5 V-5 L12 0 L6.5 5 V1.8 H0 Z" fill="#4a90d9" transform="translate(90,50)" style="display:none"><title id="pvat-#uid#"></title></path><title>Production solaire : la flèche compare l'énergie du jour au total d'hier</title></g>
+			<g class="node grid" transform="translate(10,95)"><rect class="bg" width="110" height="60"/><rect class="rail" x="0" y="12" width="4" height="36" rx="2"/><text class="lbl" id="gridl-#uid#" x="58" y="17">⚡ soutirage EDF</text><text class="val" id="grid-#uid#" x="58" y="39">-- W</text><text class="kwh" id="gridk-#uid#" x="58" y="53"></text><path id="gra-#uid#" d="M0 -1.8 H6.5 V-5 L12 0 L6.5 5 V1.8 H0 Z" fill="#4a90d9" transform="translate(90,50)" style="display:none"><title id="grat-#uid#"></title></path><title>Soutirage EDF : la flèche compare l'énergie achetée au total d'hier</title></g>
+			<g class="node house" transform="translate(440,95)"><rect class="bg" width="110" height="60"/><rect class="rail" x="0" y="12" width="4" height="36" rx="2"/><text class="lbl" x="58" y="17">🏠 maison</text><text class="val" id="house-#uid#" x="58" y="39">-- W</text><text class="kwh" id="housek-#uid#" x="58" y="53"></text><path id="hsa-#uid#" d="M0 -1.8 H6.5 V-5 L12 0 L6.5 5 V1.8 H0 Z" fill="#4a90d9" transform="translate(90,50)" style="display:none"><title id="hsat-#uid#"></title></path><title>Consommation de la maison : la flèche compare au total d'hier</title></g>
 			<g class="node bat" transform="translate(10,175)"><rect class="bg" id="batr-#uid#" width="200" height="72"/><rect class="tint" id="batfill-#uid#" x="0" y="0" width="0" height="72" clip-path="url(#batclip-#uid#)"/><title id="chgt-#uid#"></title><rect class="rail" x="0" y="14" width="4" height="44" rx="2"/>
 				<text class="lbl" x="112" y="17">🔋 batterie</text><text class="val" id="bat-#uid#" x="112" y="38">-- % · -- W</text>
 				<g><title>Énergie chargée dans la batterie aujourd'hui</title><text class="arw chg" id="batka-#uid#" x="12" y="27">▲</text><text class="kwh bkv" id="batk-#uid#" x="23" y="27"></text></g>
@@ -643,15 +643,20 @@
 				var den = parseJ(V.den), kwh = function (v) { return (Math.round(num(v) * 100) / 100).toFixed(2).replace('.', ',') + ' kWh' }
 				// compteur non renseigné ou illisible (null) : rien d'affiché, jamais un faux zéro
 				var has = function (k) { return den && den[k] !== null && den[k] !== undefined && den[k] !== '' }
-				// flèche à droite de la valeur : comparaison de l'énergie du jour avec hier à la même heure (rouge montante = plus haut, verte descendante = plus bas, bleue = égal à 1 kWh près)
+				el('pvk').textContent = has('pv') ? kwh(den.pv) : ''
+				el('gridk').textContent = has('imp') ? kwh(den.imp) : ''
+				el('housek').textContent = has('house') ? kwh(den.house) : ''
+				// flèche à droite des kWh du jour : comparaison avec le total d'hier. Direction : plus haut = montante, plus bas = descendante, égal à 1 kWh près = horizontale bleue.
+				// Couleur : verte quand c'est mieux (plus de solaire, moins d'achat EDF, moins de conso maison), rouge quand c'est pire
 				var cmpArrow = function (id, label) {
 					var key = { pva: 'pv', gra: 'imp', hsa: 'house' }[id], c = den && den.cmp && den.cmp[key], a = el(id), t = el(id + 't')
 					if (!c || (c.dir !== 1 && c.dir !== -1 && c.dir !== 0)) { a.style.display = 'none'; t.textContent = ''; return }
 					var d = Math.round(num(c.d) * 10) / 10, rot = (c.dir === 1) ? -45 : (c.dir === -1 ? 45 : 0)
 					a.style.display = ''
-					a.setAttribute('fill', c.dir === 1 ? '#e5484d' : (c.dir === -1 ? '#3ecf63' : '#4a90d9'))
-					a.setAttribute('transform', 'translate(92,37) rotate(' + rot + ')')
-					t.textContent = label + ' : ' + (d > 0 ? '+' : '') + String(d).replace('.', ',') + ' kWh par rapport à hier à la même heure' + (c.dir === 0 ? ' (à peu près égal)' : '')
+					var good = (key === 'pv') ? (c.dir === 1) : (c.dir === -1)
+					a.setAttribute('fill', c.dir === 0 ? '#4a90d9' : (good ? '#3ecf63' : '#e5484d'))
+					a.setAttribute('transform', 'translate(90,50) rotate(' + rot + ')')
+					t.textContent = label + ' : ' + (d > 0 ? '+' : '') + String(d).replace('.', ',') + ' kWh par rapport au total d\'hier' + (c.dir === 0 ? ' (à peu près égal)' : '')
 				}
 				cmpArrow('pva', 'Production solaire'); cmpArrow('gra', 'Achat EDF'); cmpArrow('hsa', 'Consommation de la maison')
 				el('batk').textContent = has('bin') ? kwh(den.bin) : ''; el('batka').style.display = has('bin') ? '' : 'none'
@@ -698,6 +703,8 @@
 				var soc = Math.max(0, Math.min(100, num(V.soc))), pj = parseJ(V.plan), eve = (pj && pj.days && pj.days[0]) ? pj.days[0].evening_soc : null
 				var okp = function (p) { return p !== null && p !== undefined && p !== '' && !isNaN(parseFloat(p)) }
 				var gx = function (p) { return 12 + Math.max(0, Math.min(100, parseFloat(p))) * 1.12 }
+				var hmx = parseFloat((parseJ(V.lmx) || {}).hoy), pvf = (isFinite(hmx) && hmx > 0) ? Math.max(0, Math.min(1, num(V.pv) / hmx)) : 0
+				el('pvfill').setAttribute('width', Math.round(pvf * 1100) / 10)
 				el('batfill').setAttribute('width', soc * 2)
 				el('batbar').setAttribute('width', soc * 1.12)
 				el('batbar').setAttribute('class', 'bar' + (okp(V.rsv) && soc < num(V.rsv) ? ' low' : ''))
