@@ -1807,6 +1807,12 @@ class energyManager extends eqLogic {
 			// seules les commandes INFO sont lues : execCmd() sur une commande ACTION l'EXÉCUTE (priorité, simulation, pilotage...)
 			$replace['#' . $l . '_val#'] = (is_object($c) && $c->getType() === 'info') ? self::jsStr($c->execCmd()) : '';
 		}
+		// commandes sources des mesures (production, réseau, batterie, SOC, maison) : le widget s'y abonne pour afficher les valeurs en direct,
+		// sans attendre le cycle du démon ; 0 = non configurée ou introuvable (pas d'abonnement)
+		foreach (array('pv', 'grid', 'batt', 'soc', 'house') as $k) {
+			$src = self::resolveCmd(self::cfg('cmd_' . $k));
+			$replace['#' . $k . '_src_id#'] = (is_object($src) && $src->getType() === 'info') ? (int) $src->getId() : 0;
+		}
 		$consumers = array();
 		$eqs = self::eqList(true);
 		// premier split du groupe global (plus petit id) : c'est lui qui porte la puissance de l'unité extérieure

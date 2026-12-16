@@ -148,6 +148,19 @@ energyManager::resolveCmd(cmd::human('Réseau'));
 energyManager::resolveCmd(cmd::human('Réseau'));
 check('RC1b hors cycle : chaque résolution relit la base (rien de périmé)', count(cmd::$byStringLog) === 2);
 
+/* ---------- 0e. Widget : identifiants des commandes sources (valeurs en direct) ---------- */
+$m = setup();
+$GLOBALS['TEST_TEMPLATE'] = 'pv=#pv_src_id# grid=#grid_src_id# batt=#batt_src_id# soc=#soc_src_id# house=#house_src_id#';
+$h = $m['main']->toHtml('dashboard');
+unset($GLOBALS['TEST_TEMPLATE']);
+check('WS1 widget : identifiants des commandes sources transmis (production, réseau, batterie, SOC, maison)',
+	$h === 'pv=' . $m['pv']->getId() . ' grid=' . $m['grid']->getId() . ' batt=' . $m['batt']->getId() . ' soc=' . $m['soc']->getId() . ' house=' . $m['house']->getId());
+$m = setup(array('cmd_pv' => '', 'cmd_soc' => '#[Inconnu][Inconnu][Inconnu]#'));
+$GLOBALS['TEST_TEMPLATE'] = 'pv=#pv_src_id# soc=#soc_src_id#';
+$h = $m['main']->toHtml('dashboard');
+unset($GLOBALS['TEST_TEMPLATE']);
+check('WS2 source non configurée ou introuvable : identifiant 0, pas d\'erreur', $h === 'pv=0 soc=0' && count(errors()) === 0);
+
 /* ---------- 0d. Commandes d'un équipement lues en une requête, pas une par commande ---------- */
 $m = setup();
 $e = eqLogic::add(new energyManager(), 'Lot', array('eqType' => 'simple'));

@@ -739,6 +739,16 @@
 				})
 			}
 			bind('#pv_id#', 'pv'); bind('#grid_id#', 'grid'); bind('#batt_id#', 'batt'); bind('#soc_id#', 'soc')
+			// valeurs en direct : abonnement aux commandes sources, en plus de celles du plugin (recopiées toutes les 10 s) ;
+			// seule une valeur numérique est prise, une valeur vide ou illisible est ignorée (la dernière reste)
+			function bindSrc(cmdId, key) {
+				hook(cmdId, function (o) {
+					var v = (o && o.value !== undefined && o.value !== null) ? o.value : null
+					if (v === null || String(v).trim() === '' || !isFinite(parseFloat(v)) || !isFinite(Number(v))) { return }
+					V[key] = String(Number(v)); schedule()
+				})
+			}
+			bindSrc('#pv_src_id#', 'pv'); bindSrc('#grid_src_id#', 'grid'); bindSrc('#batt_src_id#', 'batt'); bindSrc('#soc_src_id#', 'soc'); bindSrc('#house_src_id#', 'house')
 			bind('#house_id#', 'house'); bind('#injection_id#', 'inj'); bind('#hoy_limit_id#', 'hoy'); bind('#inv_limit_id#', 'inv'); bind('#charge_limit_id#', 'chg')
 			bind('#vacation_id#', 'vac'); bind('#active_info_id#', 'act'); bind('#threshold_info_id#', 'thr'); bind('#reserve_info_id#', 'rsv'); bind('#reserve_auto_info_id#', 'rauto'); bind('#reserve_text_id#', 'rtxt'); bind('#decision_id#', 'dec'); bind('#sim_info_id#', 'sim'); bind('#instant_info_id#', 'inst'); bind('#tesla_priority_info_id#', 'prio'); bind('#batt_target_info_id#', 'tgt')
 			bind('#preview_limits_id#', 'plim')

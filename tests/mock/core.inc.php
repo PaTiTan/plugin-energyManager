@@ -11,7 +11,7 @@ function __($_s, $_f = '') {
 
 /** Gabarit du widget réduit à la liste des consommateurs : les tests lisent le JSON passé au widget. */
 function getTemplate($_folder, $_version, $_file, $_plugin = '') {
-	return '#consumers#';
+	return isset($GLOBALS['TEST_TEMPLATE']) ? $GLOBALS['TEST_TEMPLATE'] : '#consumers#'; // gabarit de test : voir integration_test.php
 }
 function template_replace($_replace, $_template) {
 	return str_replace(array_keys($_replace), array_values($_replace), $_template);

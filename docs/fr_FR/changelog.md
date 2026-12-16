@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.28.0
+
+Widget : puissances affichées en direct.
+
+- Les valeurs en W de la production solaire, du réseau (EDF), de la batterie, du SOC et de la maison s'affichent dès que la mesure change, sans attendre le cycle du plugin (10 s par défaut). Le widget s'abonne pour cela directement aux commandes configurées comme sources ; une valeur vide ou illisible est ignorée.
+- Le pilotage ne change pas : le plugin décide toujours à chaque cycle. Les éléments calculés par le plugin (bulles de répartition, décision, plan, kWh du jour et flèches) restent donc mis à jour à chaque cycle, ce qui peut créer un petit décalage de quelques secondes avec les watts affichés.
+
 ## 0.27.0
 
 Revue complète du code : plugin plus léger et plus réactif, sans changement de fonctionnement.
