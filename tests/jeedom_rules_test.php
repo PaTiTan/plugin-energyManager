@@ -16,7 +16,8 @@ function check($name, $cond) {
 }
 
 $file = __DIR__ . '/../core/class/energyManager.class.php';
-$tokens = token_get_all(file_get_contents($file));
+$cycleFile = __DIR__ . '/../core/class/energyManagerCycle.class.php'; // le cycle du démon prolonge la classe eqLogic du plugin
+$tokens = array_merge(token_get_all(file_get_contents($file)), token_get_all(file_get_contents($cycleFile)));
 $bad = array();
 $depth = 0;         // profondeur d'accolades
 $classDepth = -1;   // profondeur du corps de la classe en cours
@@ -59,7 +60,7 @@ foreach ($tokens as $t) {
 check('propriétés des classes eqLogic/cmd préfixées par « _ » (sinon colonnes MySQL inconnues)' . ($bad ? ' : ' . implode(', ', $bad) : ''), $bad === array());
 
 // Jeedom refuse deux commandes de même nom sur un équipement : les noms créés par postSave() du gestionnaire doivent être uniques
-$src = file_get_contents($file);
+$src = file_get_contents($file) . file_get_contents($cycleFile);
 $from = strpos($src, 'public function postSave()');
 $block = substr($src, $from, strpos($src, 'return;', $from) - $from);
 preg_match_all("/array\('([a-z0-9_]+)', '([^']+)'/", $block, $mm, PREG_SET_ORDER);

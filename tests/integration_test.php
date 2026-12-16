@@ -48,9 +48,13 @@ $lazy = array_filter(array('energyManagerEngine', 'energyManagerPreview', 'energ
 $lazyFail = count($lazy);
 
 $R = new ReflectionClass('energyManager');
-function call($_m, ...$_a) {
+/** Méthode de la classe du plugin, ou de son cycle (energyManagerCycle) quand elle y est. */
+function rm($_m) {
 	global $R;
-	$f = $R->getMethod($_m);
+	return $R->hasMethod($_m) ? $R->getMethod($_m) : (new ReflectionClass('energyManagerCycle'))->getMethod($_m);
+}
+function call($_m, ...$_a) {
+	$f = rm($_m);
 	$f->setAccessible(true);
 	return $f->invoke(null, ...$_a);
 }
@@ -93,6 +97,22 @@ function errors() {
 
 check('LZ1 au chargement du plugin, aucune classe d\'aide lue d\'avance (' . $lazyFail . ' lue(s))', $lazyFail === 0);
 check('LZ1b à l\'usage, une classe d\'aide se charge seule', class_exists('energyManagerDayCmp') && energyManagerDayCmp::TOL === 1.0);
+
+// le code du cycle (démon) n'est pas lu par une requête web : affichage du widget, clics sur ses commandes
+$m = setup(array('battery_threshold' => 80, 'night_reserve' => 50));
+$m['main']->toHtml('dashboard');
+foreach (array(array('sim_on', array()), array('prio_tesla', array()), array('threshold_set', array('slider' => 70)), array('reserve_set', array('slider' => 40)),
+	array('vacation_set', array('message' => '')), array('dialog_read', array()), array('charge_low', array())) as $ex) {
+	$c = new energyManagerCmd();
+	$c->setLogicalId($ex[0]);
+	$c->setType('action');
+	$c->setEqLogic($m['main']);
+	$c->execute($ex[1]);
+}
+$mainLines = count(file(__DIR__ . '/../core/class/energyManager.class.php'));
+check('LZ3 le code du démon est à part (energyManagerCycle) : la classe lue par les requêtes web est allégée (' . $mainLines . ' lignes)',
+	is_file(__DIR__ . '/../core/class/energyManagerCycle.class.php') && $mainLines < 2500);
+check('LZ2 widget affiché et commandes cliquées : le code du cycle n\'est pas chargé', !class_exists('energyManagerCycle', false));
 
 /* ---------- 0. Un cycle complet sans erreur ---------- */
 $m = setup();
@@ -600,7 +620,7 @@ check('EQ2 ballon : minimum et seuil de consommation nulle illisibles → 50 °C
 $watch = function ($eqs, $t) use ($R) {
 	$res = array('actions' => array());
 	foreach ($eqs as $k => $e) { if ($e['type'] === 'ecs') { $eqs[$k]['is_on'] = true; } }
-	$f = $R->getMethod('ecsThermostatWatch');
+	$f = rm('ecsThermostatWatch');
 	$f->setAccessible(true);
 	$f->invokeArgs(null, array($eqs, $t, false, &$res));
 	return $res;
@@ -617,9 +637,9 @@ $m = setup();
 $x = fullInstall($m);
 $eid = $x['ecs']->getId();
 $tt = strtotime('today 11:00');
-$ew = $R->getMethod('ecsEnergyWatch');
+$ew = rm('ecsEnergyWatch');
 $ew->setAccessible(true);
-$tw = $R->getMethod('ecsThermostatWatch');
+$tw = rm('ecsThermostatWatch');
 $tw->setAccessible(true);
 $eqsAt = function ($t) {
 	$eqs = energyManager::buildEquips($t, 660, null);
@@ -674,7 +694,7 @@ $x = fullInstall($m);
 $tf = strtotime('today 11:00');
 $x['ecs_p']->value = 2200;
 $x['rad_p']->value = 800;
-$fl = new ReflectionMethod('energyManager', 'flowsList');
+$fl = rm('flowsList');
 $fl->setAccessible(true);
 $eqsF = energyManager::buildEquips($tf, 660, null);
 $resF = array('info' => array('flows' => array(array('id' => $x['rad']->getId(), 'src' => 'soleil'), array('id' => $x['ecs']->getId(), 'src' => 'edf'))));
@@ -757,7 +777,7 @@ foreach (array('0', 0) as $v) {
 
 /* ---------- 14. Étape protégée en échec à chaque cycle : le journal ne se remplit pas ---------- */
 $R = new ReflectionClass('energyManager');
-$guard = $R->getMethod('guard');
+$guard = rm('guard');
 $guard->setAccessible(true);
 $gf = $R->hasProperty('_guardFails') ? $R->getProperty('_guardFails') : null; // état des échecs répétés, par étape
 if ($gf !== null) {
