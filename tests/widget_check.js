@@ -244,6 +244,15 @@ for (const version of ['dashboard', 'mobile']) {
 	w = run(code, Object.assign({}, base, { plan_val: planOk, dialog_val: wp, bilan_val: 'pas du json' }), [])
 	check(version + ' WB7 bilan illisible : pas d\'erreur, texte d\'attente', w['dlist-u1'].innerHTML.indexOf('Pas encore de bilan') !== -1)
 	w['dtab-m-u1'].onclick()
+	// v0.21.1 : une mise à jour de Jeedom dont la valeur est échappée (HTML) ou vide ne vide plus les messages
+	w = run(code, Object.assign({}, base, { plan_val: planOk, dialog_val: wp, dialog_id: '55' }), [])
+	w['dtab-m-u1'].onclick(); w['msg-u1'].onclick()
+	w.__update['55']({ display_value: wp.replace(/"/g, '&quot;') })
+	check(version + ' WD1 valeur échappée (&quot;) : les messages restent affichés', w['dlist-u1'].innerHTML.indexOf('Explication') !== -1)
+	w.__update['55']({ value: '', display_value: '' })
+	check(version + ' WD2 valeur vide : les messages restent affichés', w['dlist-u1'].innerHTML.indexOf('Explication') !== -1)
+	w.__update['55']({ value: JSON.stringify({ v: 1, unread: 0, msgs: [{ id: 9, t: t0, k: 'expl', x: 'Nouveau message', r: 1 }], plans: [] }) })
+	check(version + ' WD3 valeur valide : la liste est remplacée', w['dlist-u1'].innerHTML.indexOf('Nouveau message') !== -1 && w['dlist-u1'].innerHTML.indexOf('Explication') === -1)
 	w['dtab-m-u1'].onclick(); w['msg-u1'].onclick()
 	delete globalThis.sessionStorage
 	// énergie du jour sur le schéma et encadré Limites en trois lignes

@@ -644,7 +644,16 @@
 			}
 			var chDrag = null // glissement du curseur de charge en cours : { saved: choix d'avant }
 			function bind(cmdId, key) {
-				hook(cmdId, function (o) { if (key === 'chl' && chDrag) { return } V[key] = val(o); schedule() }) // choix du curseur : ignoré pendant un glissement
+				hook(cmdId, function (o) {
+					if (key === 'chl' && chDrag) { return } // choix du curseur : ignoré pendant un glissement
+					var v = val(o)
+					if (key === 'dlg' || key === 'bil' || key === 'plan' || key === 'flows') {
+						// Jeedom peut renvoyer la valeur échappée (&quot;) ou vide lors d'un rafraîchissement : on la décode, sinon on garde la dernière valeur lisible
+						if (parseJ(v) === null) { v = String(v).replace(/&quot;/g, '"').replace(/&#0?39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&') }
+						if (parseJ(v) === null) { return }
+					}
+					V[key] = v; schedule()
+				})
 			}
 			bind('#pv_id#', 'pv'); bind('#grid_id#', 'grid'); bind('#batt_id#', 'batt'); bind('#soc_id#', 'soc')
 			bind('#house_id#', 'house'); bind('#injection_id#', 'inj'); bind('#hoy_limit_id#', 'hoy'); bind('#inv_limit_id#', 'inv'); bind('#charge_limit_id#', 'chg')

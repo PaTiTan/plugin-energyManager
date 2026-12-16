@@ -729,7 +729,7 @@ class energyManagerDialog {
 	}
 
 	public static function consTopic(array $_a) {
-		return 'consommation anormale depuis ' . $_a['from'] . ' h';
+		return 'consommation anormale entre ' . $_a['from'] . ' h et ' . $_a['to'] . ' h';
 	}
 
 	/**

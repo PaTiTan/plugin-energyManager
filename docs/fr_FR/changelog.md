@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.21.1
+
+- Correction : les messages du widget ne disparaissent plus au hasard après l'ouverture de la page (une mise à jour échappée ou vide envoyée par Jeedom vidait la liste jusqu'au rechargement ; elle est maintenant décodée, ou ignorée si elle est illisible). Même protection pour les plans et le bilan.
+- Correction : l'alerte de consommation anormale indique la fenêtre mesurée (« entre 9 h et 11 h ») au lieu de « depuis 9 h », qui laissait croire à une anomalie en cours depuis 9 h.
+
 ## 0.21.0
 
 Bilan mesuré et prudence apprise.

@@ -150,7 +150,7 @@ check('A2 écart sous 1 kWh, ou sous 50 % : rien', $D::consAnomaly(array(14 => 0
 	&& $D::consAnomaly(array(14 => 2.6, 15 => 2.6), $h2, 16, $cc) === null);
 check('A3 avant 2 h ou heure non mesurée : rien', $D::consAnomaly(array(0 => 5, 1 => 5), $habit, 1, $cc) === null && $D::consAnomaly(array(14 => 3.0, 15 => null), $habit, 16, $cc) === null);
 check('A4 texte', $D::consText($a) === 'La maison consomme 2,8 kWh de plus que d’habitude entre 14 h et 16 h (4,1 kWh au lieu de 1,3). Un appareil oublié ?');
-check('A5 sujet Discord', $D::consTopic($a) === 'consommation anormale depuis 14 h');
+check('A5 sujet Discord : la fenêtre mesurée, pas un « depuis » qui laisse croire à une durée', $D::consTopic($a) === 'consommation anormale entre 14 h et 16 h');
 
 $si = function ($over) { return array_merge(array('sun_real' => 2.1, 'sun_fc' => 4.5, 'pct' => 60, 'evening_soc' => 38, 'reserve' => 50, 'morning_ok' => true,
 	'ecs_edf_now' => false, 'ecs_edf_morning' => false, 'done' => array()), $over); };
