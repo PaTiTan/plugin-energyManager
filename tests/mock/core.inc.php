@@ -296,7 +296,9 @@ class eqLogic {
 	public function __construct() {
 		$this->id = self::$next++;
 	}
+	public static $byTypeCalls = 0; // nombre de lectures de la liste des équipements (une requête en base chacune)
 	public static function byType($_type, $_onlyEnable = false) {
+		self::$byTypeCalls++;
 		if (self::$byTypeFails) {
 			throw new Exception('base indisponible');
 		}

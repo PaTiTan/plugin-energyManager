@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.26.2
+
+Revue du code : cycle allégé.
+
+- Un cycle de pilotage lit désormais la liste des équipements du plugin une seule fois au lieu de neuf (une requête en base chaque fois), sans changement de comportement.
+- Retrait d'une constante et d'une règle de style du widget qui ne servaient plus.
+
 ## 0.26.1
 
 Ballon : réglages obsolètes retirés.

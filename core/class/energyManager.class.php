@@ -30,12 +30,25 @@ class energyManager extends eqLogic {
 
 	/* *************************** Constantes *************************** */
 
-	const TYPES = array('manager', 'simple', 'ecs', 'tesla', 'clim');
 
 	/* ************************** Configuration ************************* */
 
 	/** Mémo de la configuration du plugin, valable le temps d'un cycle (une seule requête au lieu d'une par paramètre). */
 	private static $_cfgMemo = null; // « _ » obligatoire : sinon Jeedom (DB::save) en fait une colonne MySQL de eqLogic
+	/** Mémo de la liste des équipements du plugin, valable le temps d'un cycle (sinon chaque étape relit toute la table en base). */
+	private static $_eqMemo = array();
+
+	/** Équipements du plugin : lus une seule fois par cycle ; hors cycle, toujours relus (rien de périmé). */
+	private static function eqList($_onlyEnable = false) {
+		if (!is_array(self::$_cfgMemo)) {
+			return eqLogic::byType('energyManager', $_onlyEnable);
+		}
+		$k = $_onlyEnable ? 'on' : 'all';
+		if (!isset(self::$_eqMemo[$k])) {
+			self::$_eqMemo[$k] = eqLogic::byType('energyManager', $_onlyEnable);
+		}
+		return self::$_eqMemo[$k];
+	}
 
 	const GUARD_LOG_EVERY = 600; // une étape qui échoue sans cesse : au plus une ligne d'erreur toutes les 10 minutes
 	/** Échecs répétés des étapes protégées par guard() : étape => array('last' => dernière ligne écrite, 'since' => échecs depuis, 'total' => échecs de suite). */
@@ -62,6 +75,7 @@ class energyManager extends eqLogic {
 	/** Charge toute la configuration du plugin en mémoire pour la durée d'un cycle ; false si la lecture est impossible. */
 	private static function loadCfgMemo() {
 		self::$_cfgMemo = null;
+		self::$_eqMemo = array();
 		try {
 			$rows = DB::Prepare('SELECT `key`, `value` FROM `config` WHERE `plugin` = :plugin', array('plugin' => 'energyManager'), DB::FETCH_TYPE_ALL);
 			if (!is_array($rows)) {
@@ -591,6 +605,7 @@ class energyManager extends eqLogic {
 			return $result;
 		} finally {
 			self::$_cfgMemo = null;
+		self::$_eqMemo = array();
 		}
 	}
 
@@ -625,7 +640,7 @@ class energyManager extends eqLogic {
 
 	private static function vacationEnter() {
 		$ids = array();
-		foreach (eqLogic::byType('energyManager', true) as $eq) {
+		foreach (self::eqList(true) as $eq) {
 			$type = $eq->getConfiguration('eqType', 'simple');
 			if (($type === 'clim' || $type === 'simple' || $type === 'tesla') && (int) $eq->getConfiguration('piloted', 1) === 1) {
 				// un équipement en échec est signalé sans bloquer les autres (sinon l'entrée serait retentée, et le cycle perdu, à chaque tour)
@@ -1347,7 +1362,7 @@ class energyManager extends eqLogic {
 		$others = array();
 		$detail = array();
 		$partial = false;
-		foreach (eqLogic::byType('energyManager') as $eq) {
+		foreach (self::eqList() as $eq) {
 			$type = $eq->getConfiguration('eqType', 'simple');
 			if ($type === 'manager') {
 				continue;
@@ -2174,7 +2189,7 @@ class energyManager extends eqLogic {
 		$list = array();
 		$season = self::season();
 		$climPower = array(); // index dans $list => puissance lue sur le split (W) ou null
-		foreach (eqLogic::byType('energyManager', true) as $eq) {
+		foreach (self::eqList(true) as $eq) {
 			$type = $eq->getConfiguration('eqType', 'simple');
 			if ($type === 'manager') {
 				continue;
@@ -3335,7 +3350,7 @@ class energyManager extends eqLogic {
 			return; // pilotage général désactivé : on n'envoie rien à teslasmartcharge
 		}
 		$wanted = (self::cfg('tesla_priority', 'tesla') === 'tesla') ? 'voiture' : 'maison';
-		foreach (eqLogic::byType('energyManager', true) as $eq) {
+		foreach (self::eqList(true) as $eq) {
 			if ($eq->getConfiguration('eqType') !== 'tesla' || (int) $eq->getConfiguration('piloted', 1) !== 1) {
 				continue;
 			}
@@ -3362,7 +3377,7 @@ class energyManager extends eqLogic {
 			return;
 		}
 		$wanted = (int) round(self::cfgNum('battery_threshold', 80));
-		foreach (eqLogic::byType('energyManager', true) as $eq) {
+		foreach (self::eqList(true) as $eq) {
 			if ($eq->getConfiguration('eqType') !== 'tesla' || (int) $eq->getConfiguration('piloted', 1) !== 1) {
 				continue;
 			}
@@ -3761,7 +3776,7 @@ class energyManager extends eqLogic {
 	}
 
 	public static function mainEq() {
-		foreach (eqLogic::byType('energyManager') as $eq) {
+		foreach (self::eqList() as $eq) {
 			if ($eq->getConfiguration('eqType') === 'manager') {
 				return $eq;
 			}
@@ -3955,7 +3970,7 @@ class energyManager extends eqLogic {
 			$replace['#' . $l . '_val#'] = (is_object($c) && $c->getType() === 'info') ? self::jsStr($c->execCmd()) : '';
 		}
 		$consumers = array();
-		$eqs = eqLogic::byType('energyManager', true);
+		$eqs = self::eqList(true);
 		// premier split du groupe global (plus petit id) : c'est lui qui porte la puissance de l'unité extérieure
 		$firstGlobal = null;
 		foreach ($eqs as $eq) {

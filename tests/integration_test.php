@@ -94,6 +94,18 @@ foreach (errors() as $l) {
 	echo '       ', $l, PHP_EOL;
 }
 
+/* ---------- 0b. Un cycle ne relit la liste des équipements qu'une fois (une requête en base, pas une par étape) ---------- */
+$m = setup();
+energyManager::runCycle(false);
+eqLogic::$byTypeCalls = 0;
+energyManager::runCycle(false);
+check('I0b cycle : liste des équipements lue au plus 2 fois (' . eqLogic::$byTypeCalls . ' lecture(s))', eqLogic::$byTypeCalls <= 2);
+$n1 = eqLogic::$byTypeCalls;
+eqLogic::$byTypeCalls = 0;
+energyManager::mainEq();
+energyManager::mainEq();
+check('I0b hors cycle : chaque appel relit la base (rien de périmé entre deux cycles)', eqLogic::$byTypeCalls === 2);
+
 /* ---------- 1. Configuration mal saisie : valeur par défaut, jamais 0 ---------- */
 $m = setup(array('hoy_max' => 'abc', 'inv_max' => '4 000', 'charge_max' => 'x', 'batt_kwh' => 'seize', 'talon' => '4OO'));
 $c = energyManager::engineConfig();
