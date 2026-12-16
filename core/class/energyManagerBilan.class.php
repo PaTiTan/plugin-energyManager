@@ -189,6 +189,21 @@ class energyManagerBilan {
 		return array('ratio' => $x, 'n' => $n, 'text' => 'Prudence apprise : ' . round($x * 100) . ' % (' . $n . ' jours).');
 	}
 
+	/**
+	 * Remplace le scénario pessimiste de Solcast (aujourd'hui et demain) par « prévision normale × rapport appris ».
+	 * Une prévision inconnue reste inconnue : rien n'est inventé.
+	 */
+	public static function applyRatio(array $_fc, $_ratio) {
+		$r = min(1.0, max(0.0, (float) $_ratio));
+		if (isset($_fc['kwh']) && is_numeric($_fc['kwh'])) {
+			$_fc['low_kwh'] = (float) $_fc['kwh'] * $r;
+		}
+		if (isset($_fc['tomorrow']) && is_array($_fc['tomorrow']) && isset($_fc['tomorrow']['kwh']) && is_numeric($_fc['tomorrow']['kwh'])) {
+			$_fc['tomorrow']['low_kwh'] = (float) $_fc['tomorrow']['kwh'] * $r;
+		}
+		return $_fc;
+	}
+
 	/** Maison = solaire + achat − renvoi + décharge − charge (kWh). */
 	private static function house(array $_r) {
 		return $_r['pv'] + $_r['hp'] + $_r['hc'] - $_r['exp'] + $_r['bout'] - $_r['bin'];
@@ -275,7 +290,7 @@ class energyManagerBilan {
 		if ($todayRow !== null) {
 			$all[] = $todayRow;
 		}
-		$by = function ($key) use ($all, $cap) {
+		$by = function ($key) use ($all) {
 			$g = array();
 			foreach ($all as $r) {
 				$g[$key($r['day'])][] = $r;

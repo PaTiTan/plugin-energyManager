@@ -118,5 +118,12 @@ $h = $mk('20261201', 0, 0, 0, 1.0, 0, 0, null, null, null, 1, 'R', 3.0, 0.5);
 $res = $B::ratio(array_merge(array_fill(0, 10, $h)), $t0);
 check('BL9e le soleil bridé estimé compte dans le soleil atteint', abs($res['ratio'] - 0.5) < 1e-9);
 
+/* BL11 : le rapport appris remplace le scénario pessimiste de Solcast (aujourd'hui et demain), sans dépasser la prévision normale */
+$fc = array('kwh' => 8.0, 'low_kwh' => 2.0, 'hourly' => array(), 'tomorrow' => array('kwh' => 6.0, 'low_kwh' => 1.0, 'hourly' => array()));
+$o = $B::applyRatio($fc, 0.6);
+check('BL11a aujourd\'hui et demain : pessimiste = normal × rapport', abs($o['low_kwh'] - 4.8) < 1e-9 && abs($o['tomorrow']['low_kwh'] - 3.6) < 1e-9 && $o['kwh'] == 8.0);
+$o = $B::applyRatio(array('kwh' => null, 'low_kwh' => null, 'hourly' => null, 'tomorrow' => null), 0.6);
+check('BL11b prévision inconnue : rien d\'inventé', $o['low_kwh'] === null && $o['tomorrow'] === null);
+
 echo PHP_EOL . ($fail === 0 ? 'Tous les tests passent.' : $fail . ' test(s) en échec.') . PHP_EOL;
 exit($fail === 0 ? 0 : 1);

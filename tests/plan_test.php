@@ -68,5 +68,15 @@ check('P11 garde de 1 h à 7 h demain : la batterie ne se vide pas pendant ces h
 	&& $p0['days'][1]['soc'][7] < $p0['days'][1]['soc'][1]);
 check('P11b moins d\'achats en heures pleines, plus en heures creuses', $p1['days'][1]['edf_hp'] < $p0['days'][1]['edf_hp'] && $p1['days'][1]['edf_hc'] > $p0['days'][1]['edf_hc']);
 
+// prudence apprise : phrase ajoutée au texte du jour, étiquette du scénario pessimiste adaptée
+$pl = energyManagerPlan::build($in(array()));
+$ctx = array('weekday_today' => 4, 'weekday_tomorrow' => 5, 'habits' => 'complete', 'sun_n' => array(9.0, 5.0));
+$s0 = energyManagerPlan::summary($pl, $ctx);
+$s1 = energyManagerPlan::summary($pl, array_merge($ctx, array('prudence' => 'Prudence apprise : 72 % (30 jours).')));
+check('P12 prudence apprise : phrase en fin du texte du jour, « si plus de nuages » remplacé', substr($s1['today'], -strlen('Prudence apprise : 72 % (30 jours).')) === 'Prudence apprise : 72 % (30 jours).'
+	&& strpos($s1['today'], 'si plus de nuages') === false && strpos($s1['today'], 'avec la prudence apprise') !== false && strpos($s0['today'], 'si plus de nuages') !== false);
+check('P12b sans prudence : texte inchangé ; demain : étiquette apprise mais sans la phrase', strpos($s0['today'], 'Prudence') === false && strpos($s0['tomorrow'], 'si plus de nuages') !== false
+	&& strpos($s1['tomorrow'], 'avec la prudence apprise') !== false && strpos($s1['tomorrow'], 'Prudence apprise') === false);
+
 echo PHP_EOL . ($fail === 0 ? 'Tous les tests passent.' : $fail . ' test(s) en échec.') . PHP_EOL;
 exit($fail === 0 ? 0 : 1);

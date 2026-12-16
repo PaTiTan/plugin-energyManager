@@ -23,6 +23,7 @@ require_once __DIR__ . '/energyManagerPlan.class.php';
 require_once __DIR__ . '/energyManagerDialog.class.php';
 require_once __DIR__ . '/energyManagerSolar.class.php';
 require_once __DIR__ . '/energyManagerVacation.class.php';
+require_once __DIR__ . '/energyManagerBilan.class.php';
 
 class energyManager extends eqLogic {
 
@@ -453,6 +454,15 @@ class energyManager extends eqLogic {
 			self::guard('Prévision Solcast', function () use (&$fc) {
 				$fc = self::readSolcast();
 			});
+			// v0.21 : bilan du jour et prudence apprise (le soleil réellement atteint remplace le scénario pessimiste de Solcast)
+			$prudence = null;
+			self::guard('Bilan', function () use ($state, $now, $active, $simulation, &$fc, &$prudence) {
+				$prudence = self::recordBilan($state, $now, !$active ? 'D' : ($simulation ? 'S' : 'R'), $fc);
+				if ($prudence['ratio'] !== null) {
+					$fc = energyManagerBilan::applyRatio($fc, $prudence['ratio']);
+				}
+			});
+			$state['prudence'] = (is_array($prudence) && $prudence['ratio'] !== null) ? $prudence['text'] : null;
 			$state['forecast_kwh'] = $fc['kwh'];
 			$state['forecast_low_kwh'] = $fc['low_kwh'];
 			$state['forecast_hourly'] = $fc['hourly'];
@@ -1444,6 +1454,54 @@ class energyManager extends eqLogic {
 		return 'pas encore apprises (' . $h['days'] . ' jour(s) complet(s), il en faut 7)';
 	}
 
+	/**
+	 * Bilan du jour (v0.21) : intègre les mesures du cycle, clôt le jour à minuit (ligne en configuration, au format texte « v;v »)
+	 * et publie le résumé du widget (au plus toutes les 5 min, et à la clôture).
+	 * @return array rapport de prudence apprise (ratio, n, text)
+	 */
+	private static function recordBilan(array $_state, $_now, $_mode, array $_fc) {
+		$rows = energyManagerBilan::parse((string) self::cfg('bilan_days', ''));
+		$sample = array('mode' => $_mode, 'slot' => energyManagerEngine::slotAt(energyManagerEngine::parseSlots((string) self::cfg('hc_slots', '')), (int) $_state['minute']),
+			'fc' => $_fc['kwh'], 'p_hp' => energyManagerBilan::price(self::cfg('price_hp', '')), 'p_hc' => energyManagerBilan::price(self::cfg('price_hc', '')),
+			'pv' => $_state['pv'], 'grid' => $_state['grid'], 'batt' => $_state['batt'], 'soc' => $_state['soc'],
+			'hidden' => (isset($_state['mem']['hoy_hidden']) && is_numeric($_state['mem']['hoy_hidden'])) ? (float) $_state['mem']['hoy_hidden'] : 0.0);
+		$st = energyManagerBilan::step(self::cacheJson('energyManager::bilan_day'), $_now, $sample);
+		cache::set('energyManager::bilan_day', json_encode($st['d']));
+		$main = self::mainEq();
+		$closedNow = false;
+		if ($st['closed'] !== null) {
+			$row = energyManagerBilan::row($st['closed']);
+			$txt = energyManagerBilan::addRow((string) self::cfg('bilan_days', ''), $row);
+			config::save('bilan_days', $txt, 'energyManager');
+			if (is_array(self::$_cfgMemo)) {
+				self::$_cfgMemo['bilan_days'] = $txt;
+			}
+			$rows = energyManagerBilan::parse($txt);
+			$closedNow = true;
+			log::add('energyManager', 'info', 'Bilan du ' . $row['day'] . ' : achat HP ' . $row['hp'] . ' kWh, HC ' . $row['hc'] . ' kWh, renvoi ' . $row['exp'] . ' kWh'
+				. ($row['cost'] !== null ? ', ' . $row['cost'] . ' €' : '') . ($row['ok'] === 1 ? '' : ' (jour incomplet)'));
+			if (is_object($main)) {
+				foreach (array('bilan_cost' => $row['cost'], 'bilan_hp' => $row['hp'], 'bilan_hc' => $row['hc'], 'bilan_exp' => $row['exp'],
+					'bilan_auto' => ($row['pv'] > 0) ? round(100 * ($row['pv'] - $row['exp']) / $row['pv']) : null) as $k => $v) {
+					if ($v !== null) {
+						$main->checkAndUpdateCmd($k, $v);
+					}
+				}
+			}
+		}
+		$pr = energyManagerBilan::ratio($rows, $_now);
+		if (is_object($main) && ($closedNow || $_now - (int) cache::byKey('energyManager::bilan_pub')->getValue(0) >= 300)) {
+			$sum = energyManagerBilan::summary($rows, $st['d'], $_now, self::cfgNum('batt_kwh', 16));
+			$sum['prudence'] = $pr;
+			$json = json_encode($sum, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+			if ($json !== false) {
+				$main->checkAndUpdateCmd('bilan', $json);
+				cache::set('energyManager::bilan_pub', $_now);
+			}
+		}
+		return $pr;
+	}
+
 	/** Journée réelle : soleil et maison hors équipements (moyennes horaires) et SOC au début de chaque heure, en cache. */
 	private static function recordReal(array $_state, $_now) {
 		$day = date('Ymd', $_now);
@@ -1576,7 +1634,7 @@ class energyManager extends eqLogic {
 		$plan['days'][1]['sun_n'] = $sunTomorrowN;
 		$sm = energyManagerPlan::summary($plan, array('weekday_today' => $wd, 'weekday_tomorrow' => ($wd + 1) % 7, 'habits' => self::habitsState()['state'],
 			'sun_n' => array($sunTodayN === null ? null : array_sum($sunTodayN), $sunTomorrowN === null ? null : array_sum($sunTomorrowN)),
-			'sun_why' => self::cacheJson('energyManager::solcast_why')));
+			'sun_why' => self::cacheJson('energyManager::solcast_why'), 'prudence' => isset($_state['prudence']) ? $_state['prudence'] : null));
 		$plan['days'][0]['text'] = $sm['today'];
 		$plan['days'][1]['text'] = $sm['tomorrow'];
 		// journée réelle : moyennes horaires (kW = kWh de l'heure) et SOC au début de chaque heure
@@ -3648,6 +3706,14 @@ class energyManager extends eqLogic {
 			) as $c) {
 				$this->createCmd($c[0], $c[1], 'info', 'numeric', $c[2]);
 			}
+			foreach (array(array('bilan_cost', 'Bilan : coût du jour', '€'), array('bilan_hp', 'Bilan : achat heures pleines', 'kWh'), array('bilan_hc', 'Bilan : achat heures creuses', 'kWh'),
+				array('bilan_exp', 'Bilan : renvoi réseau', 'kWh'), array('bilan_auto', 'Bilan : autoconsommation', '%')) as $c) {
+				$bc = $this->createCmd($c[0], $c[1], 'info', 'numeric', $c[2]);
+				if ((int) $bc->getIsHistorized() !== 1) {
+					$bc->setIsHistorized(1);
+					$bc->save();
+				}
+			}
 			foreach (array(
 				array('decision', 'Décision'), array('slot', 'Créneau tarifaire'), array('season', 'Saison'),
 				array('tesla_priority_info', 'Priorité Tesla/Batterie'), array('batt_target_info', 'Cible batterie'),
@@ -3656,7 +3722,7 @@ class energyManager extends eqLogic {
 				array('charge_level', 'Charge batterie (choix)'), array('charge_level_eff', 'Charge batterie (appliquée)'), array('charge_level_why', 'Charge batterie (raison)'),
 				array('batt_eff_text', 'Rendement batterie (origine)'),
 				array('plan', 'Plan'), array('flows', 'Flux pilotés'), array('habits_text', 'Habitudes'),
-				array('dialog', 'Dialogue'),
+				array('dialog', 'Dialogue'), array('bilan', 'Bilan'),
 			) as $c) {
 				$this->createCmd($c[0], $c[1], 'info', 'string');
 			}
@@ -3774,7 +3840,7 @@ class energyManager extends eqLogic {
 			'tesla_priority_info', 'batt_target_info', 'slot', 'season', 'prio_tesla', 'prio_battery', 'target_95', 'target_100',
 			'sim_on', 'sim_off', 'instant_info', 'mode_forecast', 'mode_instant', 'active_info', 'active_on', 'active_off', 'reserve_info', 'reserve_set', 'reserve_auto_info', 'reserve_text', 'reserve_auto_on', 'reserve_auto_off', 'threshold_info', 'threshold_set', 'preview_limits',
 			'charge_level', 'charge_level_eff', 'charge_level_why', 'charge_low', 'charge_medium', 'charge_high', 'plan', 'flows',
-			'dialog', 'dialog_reply', 'dialog_read', 'dialog_plan', 'day_energy', 'vacation', 'vacation_set', 'limits_max', 'limits_cap', 'limit_set') as $l) {
+			'dialog', 'dialog_reply', 'dialog_read', 'dialog_plan', 'day_energy', 'vacation', 'vacation_set', 'limits_max', 'limits_cap', 'limit_set', 'bilan') as $l) {
 			$c = $this->getCmd(null, $l);
 			$replace['#' . $l . '_id#'] = is_object($c) ? $c->getId() : 0;
 			// seules les commandes INFO sont lues : execCmd() sur une commande ACTION l'EXÉCUTE (priorité, simulation, pilotage...)

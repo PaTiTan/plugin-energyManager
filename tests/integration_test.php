@@ -650,7 +650,7 @@ energyManager::runCycle(false);
 $lmv = json_decode((string) $m['main']->getCmd(null, 'limits_max')->execCmd(), true);
 check('L3 maximums illisibles : valeur par défaut, jamais 0', is_array($lmv) && $lmv['hoy'] == 7600 && $lmv['charge'] == 3680 && $lmv['inv'] == 4000);
 $src = file_get_contents(__DIR__ . '/../core/class/energyManager.class.php');
-check('L4 commande « Limites maximales » créée pour le gestionnaire et transmise au widget', strpos($src, "array('limits_max', 'Limites maximales')") !== false && strpos($src, "'day_energy', 'vacation', 'vacation_set', 'limits_max', 'limits_cap', 'limit_set') as \$l") !== false);
+check('L4 commande « Limites maximales » créée pour le gestionnaire et transmise au widget', strpos($src, "array('limits_max', 'Limites maximales')") !== false && strpos($src, "'day_energy', 'vacation', 'vacation_set', 'limits_max', 'limits_cap', 'limit_set', 'bilan') as \$l") !== false);
 
 /* ---------- Plafonds manuels des limites (curseurs du widget, v0.20) ---------- */
 $ok = method_exists('energyManager', 'setLimitCap');
@@ -687,6 +687,44 @@ if ($ok) {
 	$last = end($m['inv']->calls);
 	check('LC6 retour à l\'état sûr : limite remise au plafond, pas au maximum', $last !== false && $last['slider'] == 1000);
 }
+
+/* ---------- Bilan quotidien et prudence apprise (v0.21) ---------- */
+$bilanDay = function ($over = array()) {
+	return json_encode(array_merge(array('day' => date('Ymd'), 't' => time() - 60, 'hp' => 0.0, 'hc' => 0.0, 'exp' => 0.0, 'pv' => 0.0, 'hid' => 0.0, 'bin' => 0.0, 'bout' => 0.0,
+		'secs' => 0, 'ms' => array('R' => 0, 'S' => 0, 'D' => 0), 'soc0' => null, 'soc1' => null, 'fc' => null, 'p_hp' => null, 'p_hc' => null), $over));
+};
+foreach (array(array(array(), 'R'), array(array('simulation' => 1), 'S'), array(array('pilot_active' => 0), 'D')) as $case) {
+	$m = setup(array_merge($case[0], array('price_hp' => '0,25', 'price_hc' => '0.18')));
+	$m['grid']->value = 1000;
+	cache::$d['energyManager::bilan_day'] = $bilanDay();
+	energyManager::runCycle(false);
+	$bd = json_decode(cache::$d['energyManager::bilan_day'], true);
+	check('LB1 mode ' . $case[1] . ' : achat 1000 W pendant ~60 s intégré, mode compté, prix gardés',
+		abs($bd['hp'] + $bd['hc'] - 60000) <= 2500 && $bd['ms'][$case[1]] >= 58 && $bd['p_hp'] == 0.25 && $bd['p_hc'] == 0.18);
+}
+$m = setup(array('price_hp' => '0.25', 'price_hc' => '0.18'));
+cache::$d['energyManager::bilan_day'] = $bilanDay(array('day' => date('Ymd', time() - 86400), 'secs' => 80000, 'hp' => 3.6e6, 'ms' => array('R' => 80000, 'S' => 0, 'D' => 0),
+	'p_hp' => 0.25, 'p_hc' => 0.18));
+energyManager::runCycle(false);
+$rows = energyManagerBilan::parse((string) config::$d['bilan_days']);
+$bv = json_decode((string) $m['main']->getCmd(null, 'bilan')->execCmd(), true);
+check('LB2 minuit passé : ligne de la veille en configuration (texte sans JSON), coût figé, jour complet', count($rows) === 1 && $rows[0]['hp'] == 1.0 && $rows[0]['cost'] == 0.25 && $rows[0]['ok'] === 1
+	&& strpos((string) config::$d['bilan_days'], '{') === false);
+check('LB2b commande « Bilan » publiée : jours, mois, saisons, prudence', is_array($bv) && isset($bv['days'], $bv['months'], $bv['seasons'], $bv['prudence']) && $bv['days'][0]['today'] === true);
+check('LB2c compteurs du jour publiés (coût de la veille clos)', (float) $m['main']->getCmd(null, 'bilan_cost')->execCmd() == 0.25);
+$lines = array();
+for ($i = 1; $i <= 12; $i++) {
+	$lines[] = energyManagerBilan::format(array('day' => date('Ymd', time() - $i * 86400), 'hp' => 1, 'hc' => 1, 'exp' => 0, 'pv' => 3.0, 'hid' => 0, 'bin' => 0, 'bout' => 0, 'soc0' => null,
+		'soc1' => null, 'cost' => null, 'ok' => 1, 'mode' => 'R', 'fc' => 5.0));
+}
+$m = setup(array('bilan_days' => implode('|', $lines)));
+energyManager::runCycle(false);
+$bv = json_decode((string) $m['main']->getCmd(null, 'bilan')->execCmd(), true);
+check('LB3 12 jours à 60 % de la prévision : prudence apprise 60 %', abs($bv['prudence']['ratio'] - 0.6) < 1e-9 && $bv['prudence']['n'] === 12);
+$m = setup(array('bilan_days' => implode('|', array_slice($lines, 0, 3))));
+energyManager::runCycle(false);
+$bv = json_decode((string) $m['main']->getCmd(null, 'bilan')->execCmd(), true);
+check('LB3b 3 jours : pas encore appris', $bv['prudence']['ratio'] === null && $bv['prudence']['n'] === 3);
 
 echo PHP_EOL . ($fail === 0 ? 'Tous les tests passent.' : $fail . ' test(s) en échec.') . PHP_EOL;
 exit($fail === 0 ? 0 : 1);
