@@ -1,0 +1,122 @@
+<?php
+/**
+ * Tests du bilan quotidien et de la prudence apprise (sans Jeedom).
+ * Lancer :  php tests/bilan_test.php
+ */
+require_once __DIR__ . '/../core/class/energyManagerBilan.class.php';
+date_default_timezone_set('UTC');
+
+$fail = 0;
+function check($name, $cond) {
+	global $fail;
+	echo ($cond ? '[ OK ] ' : '[FAIL] ') . $name . PHP_EOL;
+	if (!$cond) {
+		$fail++;
+	}
+}
+
+$B = 'energyManagerBilan';
+$t0 = gmmktime(12, 0, 0, 12, 16, 2026);
+$s = array('pv' => 0, 'hidden' => 0, 'grid' => 1000, 'batt' => 0, 'soc' => 50, 'mode' => 'R', 'slot' => 'HC', 'fc' => null, 'p_hp' => 0.25, 'p_hc' => 0.18);
+
+/* BL1 : accumulation */
+$r = $B::step(array(), $t0, $s);
+check('BL1a premier échantillon : rien à clore, aucune énergie', $r['closed'] === null && $r['d']['day'] === '20261216' && $r['d']['hc'] == 0);
+$d = $B::step($r['d'], $t0 + 60, $s)['d'];
+check('BL1b 1000 W d\'achat HC pendant 60 s = 60000 Ws, rien en HP', $d['hc'] == 60000 && $d['hp'] == 0 && $d['secs'] == 60 && $d['ms']['R'] == 60);
+$d = $B::step($d, $t0 + 120, array_merge($s, array('grid' => -500, 'slot' => 'HP')))['d'];
+check('BL1c renvoi de 500 W pendant 60 s = 30000 Ws', $d['exp'] == 30000 && $d['hp'] == 0);
+$d = $B::step($d, $t0 + 120 + 3600, $s)['d'];
+check('BL1d intervalle plafonné à 120 s', $d['hc'] == 60000 + 120000 && $d['secs'] == 60 + 60 + 120);
+$d = $B::step($d, $t0 + 120 + 3600 + 60, array_merge($s, array('pv' => 2000, 'hidden' => 500, 'batt' => 800, 'grid' => 0, 'mode' => 'S')))['d'];
+check('BL1e solaire, bridé estimé, charge et mode simulation', $d['pv'] == 120000 && $d['hid'] == 30000 && $d['bin'] == 48000 && $d['ms']['S'] == 60);
+$d = $B::step($d, $t0 + 120 + 3600 + 120, array_merge($s, array('batt' => -300, 'grid' => 0, 'soc' => 47, 'fc' => 6.0)))['d'];
+check('BL1f décharge, SOC début et fin, prévision maximale du jour', $d['bout'] == 18000 && $d['soc0'] == 50 && $d['soc1'] == 47 && $d['fc'] == 6.0);
+
+/* BL2 : ligne de jour */
+$acc = array('day' => '20261216', 't' => 0, 'hp' => 3.6e6, 'hc' => 1.8e6, 'exp' => 0.0, 'pv' => 7.2e6, 'hid' => 0.0, 'bin' => 0.0, 'bout' => 0.0, 'secs' => 86400,
+	'ms' => array('R' => 86400, 'S' => 0, 'D' => 0), 'soc0' => 40.0, 'soc1' => 35.0, 'fc' => 5.0, 'p_hp' => 0.25, 'p_hc' => 0.1);
+$row = $B::row($acc);
+check('BL2 kWh, coût figé au prix du jour, jour complet, mode, prévision', $row['hp'] == 1.0 && $row['hc'] == 0.5 && $row['pv'] == 2.0 && $row['cost'] == 0.30 && $row['ok'] === 1 && $row['mode'] === 'R' && $row['fc'] == 5.0);
+
+/* BL3 : changement de jour */
+$r = $B::step($acc, $t0 + 86400, $s);
+check('BL3 le jour change : l\'ancien est clos avec ses mesures, le nouveau repart à zéro', $r['closed']['day'] === '20261216' && $r['closed']['hp'] == 3.6e6 && $r['d']['day'] === '20261217' && $r['d']['hp'] == 0);
+
+/* BL4 : prix */
+$noPrice = $acc;
+$noPrice['p_hp'] = null;
+check('BL4a prix absent : pas de coût (null, jamais 0)', $B::row($noPrice)['cost'] === null);
+check('BL4b prix saisi avec virgule ou illisible', $B::price('0,25') == 0.25 && $B::price(' 0.1 ') == 0.1 && $B::price('') === null && $B::price('abc') === null && $B::price('0') === null);
+
+/* BL5 : jour complet = au moins 80 % mesuré */
+$z = $acc;
+$z['secs'] = 0;
+check('BL5a jour sans mesure : incomplet, aucune division par zéro', $B::row($z)['ok'] === 0);
+$z['secs'] = 69119;
+check('BL5b 69119 s : incomplet', $B::row($z)['ok'] === 0);
+$z['secs'] = 69120;
+check('BL5c 69120 s (80 %) : complet', $B::row($z)['ok'] === 1);
+
+/* BL6 : texte de configuration */
+$mk = function ($day, $hp, $hc, $exp, $pv, $bin, $bout, $s0, $s1, $cost, $ok, $mode, $fc, $hid = 0.0) {
+	return array('day' => $day, 'hp' => $hp, 'hc' => $hc, 'exp' => $exp, 'pv' => $pv, 'hid' => $hid, 'bin' => $bin, 'bout' => $bout, 'soc0' => $s0, 'soc1' => $s1,
+		'cost' => $cost, 'ok' => $ok, 'mode' => $mode, 'fc' => $fc);
+};
+$a = $mk('20261201', 4.0, 2.0, 0.0, 5.0, 3.0, 2.0, 40.0, 42.0, 1.5, 1, 'R', 8.0);
+$line = $B::format($a);
+check('BL6a format sans JSON, 14 champs', strpos($line, '{') === false && count(explode(';', $line)) === 14);
+check('BL6b aller-retour', $B::parse($line) == array($a));
+$bad = $line . '|garbage|20261202;x;1;1;1;1;1;1;1;1;;1;R;|' . $B::format($mk('20261203', 1, 1, 0, 1, 0, 0, null, null, null, 0, 'S', null));
+$p = $B::parse($bad);
+check('BL6c lignes illisibles ignorées, les autres lues', count($p) === 2 && $p[1]['day'] === '20261203' && $p[1]['cost'] === null && $p[1]['soc0'] === null);
+$t = $B::addRow($line, $mk('20261201', 9.0, 0, 0, 0, 0, 0, null, null, null, 1, 'R', null));
+check('BL6d même jour : remplacé', count($B::parse($t)) === 1 && $B::parse($t)[0]['hp'] == 9.0);
+$t = '';
+for ($i = 0; $i < 405; $i++) {
+	$t = $B::addRow($t, $mk(gmdate('Ymd', $t0 - (405 - $i) * 86400), 1, 1, 0, 0, 0, 0, null, null, null, 1, 'R', null));
+}
+$all = $B::parse($t);
+check('BL6e 400 jours au plus, les plus anciens perdus, ordre croissant', count($all) === 400 && $all[0]['day'] < $all[399]['day'] && $all[399]['day'] === gmdate('Ymd', $t0 - 86400));
+
+/* BL7 : résumé, mois, saison, pertes de batterie */
+$b = $mk('20270105', 2.0, 0.0, 1.0, 3.0, 0.0, 0.0, null, null, 2.0, 1, 'R', 6.0);
+$sum = $B::summary(array($a, $b), array(), $t0, 10.0);
+$m = null;
+foreach ($sum['months'] as $x) { if ($x['k'] === '202612') { $m = $x; } }
+check('BL7a mois : autoconsommation, autonomie (maison = pv + achat − renvoi + décharge − charge), pertes estimées',
+	$m !== null && $m['n'] === 1 && $m['auto'] == 100 && $m['auton'] == 40 && abs($m['loss'] - 0.8) < 1e-9 && $m['cost'] == 1.5);
+check('BL7b décembre et janvier : même saison', count($sum['seasons']) === 1 && $sum['seasons'][0]['k'] === '2026H' && $sum['seasons'][0]['n'] === 2 && $sum['seasons'][0]['cost'] == 3.5);
+$sum = $B::summary(array($a), $acc, $t0, 10.0);
+check('BL7c aujourd\'hui en tête des jours, puis les jours clos du plus récent au plus ancien', $sum['days'][0]['today'] === true && $sum['days'][0]['k'] === '20261216' && $sum['days'][1]['k'] === '20261201');
+
+/* BL8 : comparaison piloté / référence */
+$rows = array($mk('20261201', 1, 1, 0, 1, 0, 0, null, null, 1.0, 1, 'R', null), $mk('20261202', 1, 1, 0, 1, 0, 0, null, null, 3.0, 1, 'R', null),
+	$mk('20261203', 1, 1, 0, 1, 0, 0, null, null, 4.0, 1, 'S', null), $mk('20261204', 1, 1, 0, 1, 0, 0, null, null, 9.0, 0, 'D', null));
+$sum = $B::summary($rows, array(), $t0, 10.0);
+check('BL8a coût moyen d\'un jour complet : piloté et référence, jour incomplet exclu', $sum['months'][0]['cp'] == 2.0 && $sum['months'][0]['cr'] == 4.0);
+$sum = $B::summary(array_slice($rows, 0, 2), array(), $t0, 10.0);
+check('BL8b sans jour de référence : null', $sum['months'][0]['cp'] == 2.0 && $sum['months'][0]['cr'] === null);
+
+/* BL9 : prudence apprise */
+$ratios = function ($rs, $fc = 5.0, $ok = 1, $from = 1) use ($mk) {
+	$out = array();
+	foreach ($rs as $i => $r) {
+		$out[] = $mk(gmdate('Ymd', gmmktime(12, 0, 0, 12, $from + $i, 2026)), 0, 0, 0, $fc * $r, 0, 0, null, null, null, $ok, 'R', $fc);
+	}
+	return $out;
+};
+$res = $B::ratio($ratios(array_fill(0, 9, 0.5)), $t0);
+check('BL9a moins de 10 jours : pas de rapport appris, le texte dit où on en est', $res['ratio'] === null && $res['n'] === 9 && strpos($res['text'], '9') !== false);
+$res = $B::ratio($ratios(array(0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.1, 1.2, 1.3, 1.4)), $t0);
+check('BL9b 10 jours : 20e centile (atteint ou dépassé 8 jours sur 10)', abs($res['ratio'] - 0.7) < 1e-9 && $res['n'] === 10 && strpos($res['text'], '70 %') !== false);
+$more = array_merge($ratios(array(0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.1, 1.2, 1.3, 1.4)), $ratios(array(0.01), 0.5, 1, 11), $ratios(array(0.01), 5.0, 0, 12),
+	array($mk('20261101', 0, 0, 0, 0.1, 0, 0, null, null, null, 1, 'R', 5.0)));
+check('BL9c exclus : prévision < 1 kWh, jour incomplet, plus de 30 jours', abs($B::ratio($more, $t0)['ratio'] - 0.7) < 1e-9 && $B::ratio($more, $t0)['n'] === 10);
+check('BL9d jamais plus que la prévision normale', $B::ratio($ratios(array_fill(0, 10, 1.5)), $t0)['ratio'] == 1.0);
+$h = $mk('20261201', 0, 0, 0, 1.0, 0, 0, null, null, null, 1, 'R', 3.0, 0.5);
+$res = $B::ratio(array_merge(array_fill(0, 10, $h)), $t0);
+check('BL9e le soleil bridé estimé compte dans le soleil atteint', abs($res['ratio'] - 0.5) < 1e-9);
+
+echo PHP_EOL . ($fail === 0 ? 'Tous les tests passent.' : $fail . ' test(s) en échec.') . PHP_EOL;
+exit($fail === 0 ? 0 : 1);
