@@ -68,5 +68,10 @@ $en['unk'] = 2.0;
 check('ES3e répartition trop incomplète (> 10 % inconnu) : total seul', strpos($D::ecsStopText('Ballon', $t0 + 5880, 58.0, $en), '{sol}') === false && strpos($D::ecsStopText('Ballon', $t0 + 5880, 58.0, $en), '4,3 kWh au total') !== false);
 check('ES3f température d\'arrêt inconnue : phrase sans température', strpos($D::ecsStopText('Ballon', $t0 + 600, null, array('kwh' => 1.0, 'sol' => 1.0, 'edf' => 0.0, 'bat' => 0.0, 'unk' => 0.0, 'ts' => $t0, 't0' => null)), 'eau à') === false);
 
+/* HY : message de chaque ordre de limite Hoymiles, avec la raison */
+check('HY1 limite connue avant : « de X à Y » et la raison', $D::hoyText(7600, 1800, 'injection 450 W : aucune charge ne peut l\'absorber, limitation à 1800 W') === 'Limite Hoymiles : 7600 W → 1800 W. Raison : injection 450 W : aucune charge ne peut l\'absorber, limitation à 1800 W.');
+check('HY2 limite d\'avant inconnue : seulement la nouvelle valeur', $D::hoyText(null, 3200, 'plus de soleil : limite remise au maximum') === 'Limite Hoymiles : 3200 W. Raison : plus de soleil : limite remise au maximum.');
+check('HY3 raison vide : pas de « Raison »', $D::hoyText(1000, 0, '') === 'Limite Hoymiles : 1000 W → 0 W.');
+
 echo PHP_EOL . ($fail === 0 ? 'Tous les tests passent.' : $fail . ' test(s) en échec.') . PHP_EOL;
 exit($fail === 0 ? 0 : 1);

@@ -409,6 +409,26 @@ check('O2 ordre différent : nouvelle ligne info', count(infos('Ordre : Limite o
 $m = setup(array('cmd_hoy_limit' => ''));
 call('applyAction', array('type' => 'hoymiles', 'value' => 3000, 'reason' => 'test'), time());
 check('O3 commande absente : aucune ligne « Ordre »', count(infos('Ordre : ')) === 0);
+// message de chaque ordre Hoymiles dans la file des messages (onglet Messages), avec la raison ; un ordre répété n'en refait pas
+$m = setup();
+cache::set('energyManager::ecs_events', '');
+call('applyAction', array('type' => 'hoymiles', 'value' => 1800, 'reason' => 'injection 450 W : limitation à 1800 W'), time());
+$hq = json_decode((string) cache::byKey('energyManager::ecs_events')->getValue(''), true);
+check('HX1 ordre Hoymiles : un message avec la valeur et la raison', is_array($hq) && count($hq) === 1 && strpos($hq[0]['s'], 'hoy_') === 0 && strpos($hq[0]['x'], 'Limite Hoymiles : 1800 W') !== false && strpos($hq[0]['x'], 'Raison : injection 450 W') !== false);
+call('applyAction', array('type' => 'hoymiles', 'value' => 1800, 'reason' => 'injection 450 W : limitation à 1800 W'), time() + 20);
+$hq = json_decode((string) cache::byKey('energyManager::ecs_events')->getValue(''), true);
+check('HX2 même ordre répété : pas de second message', count($hq) === 1);
+call('applyAction', array('type' => 'hoymiles', 'value' => 7600, 'reason' => 'soutirage EDF de 300 W : limite remise au maximum'), time() + 40);
+$hq = json_decode((string) cache::byKey('energyManager::ecs_events')->getValue(''), true);
+check('HX3 ordre suivant : « 1800 W → 7600 W » et sa raison', count($hq) === 2 && strpos($hq[1]['x'], '1800 W → 7600 W') !== false && strpos($hq[1]['x'], 'Raison : soutirage EDF de 300 W') !== false);
+$m = setup();
+cache::set('energyManager::ecs_events', '');
+call('applyAction', array('type' => 'inv_limit', 'value' => 0, 'reason' => 'x'), time());
+check('HX4 autre limite que Hoymiles : pas de message', (string) cache::byKey('energyManager::ecs_events')->getValue('') === '');
+$m = setup(array('cmd_hoy_limit' => ''));
+cache::set('energyManager::ecs_events', '');
+call('applyAction', array('type' => 'hoymiles', 'value' => 3000, 'reason' => 'test'), time());
+check('HX5 ordre impossible (commande absente) : pas de message', (string) cache::byKey('energyManager::ecs_events')->getValue('') === '');
 // remise des limites : une ligne, pas deux
 $m = setup();
 $m['inv_fb']->value = 0;

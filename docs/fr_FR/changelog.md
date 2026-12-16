@@ -8,6 +8,7 @@ Les équipements pilotés affichent leurs sources d'énergie au-dessus de la mai
 - Le **ballon** a un rectangle deux fois plus large avec la même barre (deux fois plus haute que dans sa case) et son **voyant** : vert = le plugin décide, un clic passe en manuel et un trait rouge apparaît dans la barre, à glisser de 0 à 2 000 W par pas de 100 (plafond de décharge de la batterie) ; un clic sur le voyant rouge rend la main au plugin.
 - Le haut du schéma est agrandi pour faire de la place aux bulles.
 - Les flux pilotés publiés portent l'identifiant de l'équipement et ses parts par source.
+- **Messages** : chaque ordre de limite Hoymiles envoyé (réduction, remise au maximum, retour à l'état sûr) laisse un message dans l'onglet Messages, de la forme « Limite Hoymiles : 7600 W → 1800 W. Raison : … ». Un même ordre répété n'est pas redit.
 
 ## 0.24.0
 

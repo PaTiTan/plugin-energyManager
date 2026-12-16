@@ -857,6 +857,13 @@ class energyManagerDialog {
 	/* ---------- Chauffe du ballon : démarrage et thermostat atteint ---------- */
 	// Les balises {sol}…{/sol}, {edf}…{/edf} et {bat}…{/bat} entourent les parts par source : le widget les colore (jaune, bleu, vert).
 
+	/** Message de chaque ordre de limite Hoymiles : de l'ancienne valeur (si connue) à la nouvelle, puis la raison donnée par le calcul. */
+	public static function hoyText($_from, $_to, $_reason) {
+		$t = 'Limite Hoymiles : ' . (is_numeric($_from) ? (int) round((float) $_from) . ' W → ' : '') . (int) round((float) $_to) . ' W';
+		$r = trim((string) $_reason);
+		return $t . ($r !== '' ? '. Raison : ' . $r : '') . '.';
+	}
+
 	private static function ecsPower($_w) {
 		return ((float) $_w >= 1000) ? self::kwh((float) $_w / 1000) . ' kW' : (string) (int) round((float) $_w) . ' W';
 	}

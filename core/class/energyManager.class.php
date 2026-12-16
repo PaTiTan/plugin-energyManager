@@ -3191,6 +3191,13 @@ class energyManager extends eqLogic {
 		}
 		cache::set('energyManager::order_log', json_encode($seen));
 		log::add('energyManager', 'info', 'Ordre : ' . self::describeAction($a));
+		// limite Hoymiles : un message dans l'onglet Messages avec la raison (le dialogue le publie au prochain cycle)
+		if ($a['type'] === 'hoymiles' && isset($a['value'])) {
+			$to = max(0.0, min(self::capped('hoy', self::cfgNum('hoy_max', 7600)), (float) $a['value']));
+			$prevHoy = cache::byKey('energyManager::hoy_msg_last')->getValue('');
+			self::ecsEvent('hoy_' . (int) $_now, energyManagerDialog::hoyText(is_numeric($prevHoy) ? (float) $prevHoy : null, $to, isset($a['reason']) ? $a['reason'] : ''), $_now);
+			cache::set('energyManager::hoy_msg_last', $to);
+		}
 	}
 
 	private static function sendOrder(array $a, $_now) {
