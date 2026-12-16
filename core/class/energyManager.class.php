@@ -1674,6 +1674,10 @@ class energyManager extends eqLogic {
 			cache::set('energyManager::plan_renew', 0);
 			unset($st['done']['plan']);
 		}
+		// onglet Plan : chaque plan demandé, et chaque plan automatique qui change nettement
+		if ($plan !== null) {
+			$st = energyManagerDialog::addPlan($st, $_now, $plan['days'][0], $renewed);
+		}
 		if ($plan !== null && !energyManagerDialog::doneToday($st, 'plan', $_now) && ($renewed || ($minute >= 300 && ($pvOk || $minute >= 540)))) {
 			$d0 = $plan['days'][0];
 			$st = energyManagerDialog::add($st, $_now, 'plan', 'plan', (string) $d0['text']);

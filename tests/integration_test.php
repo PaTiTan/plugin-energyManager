@@ -333,6 +333,13 @@ foreach (array(0, 1) as $sim) {
 	}
 	$plan = json_decode((string) $m['main']->getCmd(null, 'plan')->execCmd(), true);
 	check('I9 installation complète (' . $lab . ') : plan publié sur 2 jours', is_array($plan) && count($plan['days']) === 2);
+	$dv = json_decode((string) $m['main']->getCmd(null, 'dialog')->execCmd(), true);
+	check('I9 installation complète (' . $lab . ') : plan automatique dans l\'onglet Plan', isset($dv['plans'][0]) && $dv['plans'][0]['a'] === 0);
+	energyManager::renewDailyPlan();
+	cache::$d['energyManager::plan_at'] = time() - 1; // demande postérieure au dernier plan
+	energyManager::runCycle(false);
+	$dv = json_decode((string) $m['main']->getCmd(null, 'dialog')->execCmd(), true);
+	check('I9 installation complète (' . $lab . ') : plan demandé en tête de l\'onglet Plan', isset($dv['plans'][0]) && $dv['plans'][0]['a'] === 1);
 	$sent = count($x['rad_on']->calls) + count($x['ecs_on']->calls) + count($x['tesla_set']->calls) + count($x['clim_heat']->calls) + count($x['clim_sp']->calls)
 		+ count($m['hoy']->calls) + count($m['inv']->calls) + count($m['charge']->calls);
 	check('I9 installation complète (' . $lab . ') : ' . ($sim ? 'aucun ordre envoyé' : 'des ordres envoyés'), $sim ? $sent === 0 : $sent > 0);
