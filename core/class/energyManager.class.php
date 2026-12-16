@@ -1110,7 +1110,7 @@ class energyManager extends eqLogic {
 	/** Valeur bornée par le plafond manuel de la limite (s'il y en a un). */
 	private static function capped($_name, $_value) {
 		$c = self::limitCaps();
-		return (isset($c[$_name]) && $c[$_name] !== null) ? min((float) $_value, (float) $c[$_name]) : (float) $_value;
+		return isset($c[$_name]) ? min((float) $_value, (float) $c[$_name]) : (float) $_value;
 	}
 
 	/**
