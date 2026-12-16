@@ -205,6 +205,23 @@ for (const version of ['dashboard', 'mobile']) {
 	w['msg-u1'].onclick()
 	w = run(code, Object.assign({}, base, { plan_val: planOk, dialog_val: two }), [])
 	check(version + ' W21b volet fermé par l\'utilisateur : reste fermé après redessin', w['dlg-u1'].style.display === 'none')
+	// v0.20 : onglet Plan (plans des dernières 24 h, ne compte pas dans la pastille)
+	const wp = JSON.stringify({ v: 1, unread: 0, msgs: [{ id: 1, t: t0 - 60, k: 'expl', x: 'Explication', r: 1 }],
+		plans: [{ t: t0 - 60, a: 1, x: 'Plan récent a < b & c' }, { t: t0 - 1800, a: 0, x: 'Plan ancien' }] })
+	w = run(code, Object.assign({}, base, { plan_val: planOk, dialog_val: wp }), [])
+	w['msg-u1'].onclick()
+	check(version + ' W-P1 onglet Messages par défaut', / active/.test(w['dtab-m-u1'].className) && !/ active/.test(w['dtab-p-u1'].className) && w['dlist-u1'].innerHTML.indexOf('Explication') !== -1 && w['dlist-u1'].innerHTML.indexOf('Plan ancien') === -1)
+	w['dtab-p-u1'].onclick()
+	const lp = w['dlist-u1'].innerHTML
+	check(version + ' W-P2 onglet Plan : plans, plus récent en tête, demandé / auto', / active/.test(w['dtab-p-u1'].className) && lp.indexOf('Explication') === -1
+		&& lp.indexOf('Plan récent') !== -1 && lp.indexOf('Plan récent') < lp.indexOf('Plan ancien') && lp.indexOf('demandé') !== -1 && lp.indexOf('auto') !== -1)
+	check(version + ' W-P3 les plans n\'allument pas la pastille', w['msgn-u1'].style.display === 'none')
+	check(version + ' W-P4 texte du plan échappé', lp.indexOf('a &lt; b &amp; c') !== -1 && lp.indexOf('a < b') === -1)
+	w = run(code, Object.assign({}, base, { plan_val: planOk, dialog_val: wp }), [])
+	check(version + ' W-P5 widget redessiné : l\'onglet Plan reste choisi', w['dlg-u1'].style.display !== 'none' && / active/.test(w['dtab-p-u1'].className) && w['dlist-u1'].innerHTML.indexOf('Plan récent') !== -1)
+	w = run(code, Object.assign({}, base, { plan_val: planOk, dialog_val: dlg([]) }), [])
+	check(version + ' W-P6 aucun plan : texte d\'attente', w['dlist-u1'].innerHTML.indexOf('Aucun plan dans les dernières 24 h.') !== -1)
+	w['dtab-m-u1'].onclick(); w['msg-u1'].onclick()
 	delete globalThis.sessionStorage
 	// énergie du jour sur le schéma et encadré Limites en trois lignes
 	w = run(code, Object.assign({}, base, { plan_val: planOk, day_energy_val: JSON.stringify({ pv: 4.844, imp: 5.917, house: 9.99, bin: 1.59, bout: 0.82 }), hoy_limit_val: '7600', charge_limit_val: '999', inv_limit_val: '4000' }), [])

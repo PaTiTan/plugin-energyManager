@@ -150,7 +150,7 @@
 			<div class="dtxt" id="dtxt-#uid#"></div>
 		</div>
 		<div class="ovl msgs" id="dlg-#uid#" style="display:none">
-			<div class="dlgh"><span class="dlgt">Messages du plugin</span><a class="btn btn-xs btn-default" id="dread-#uid#" title="Éteint la pastille : ne supprime aucun message">Tout lu</a><a class="btn btn-xs btn-default" id="dplan-#uid#" title="Recalcule le plan et publie un nouveau message « plan du jour »">Nouveau plan</a><a class="btn btn-xs btn-default" id="dclose-#uid#">Fermer</a></div>
+			<div class="dlgh"><span class="dlgt"><a class="btn btn-xs btn-default" id="dtab-m-#uid#" title="Messages du plugin">Messages</a> <a class="btn btn-xs btn-default" id="dtab-p-#uid#" title="Plans calculés ces dernières 24 h">Plan</a></span><a class="btn btn-xs btn-default" id="dread-#uid#" title="Éteint la pastille : ne supprime aucun message">Tout lu</a><a class="btn btn-xs btn-default" id="dplan-#uid#" title="Recalcule le plan et publie un nouveau message « plan du jour »">Nouveau plan</a><a class="btn btn-xs btn-default" id="dclose-#uid#">Fermer</a></div>
 			<div class="dlist" id="dlist-#uid#"></div>
 		</div>
 		<div class="ovl vacp" id="vacp-#uid#" style="display:none">
@@ -398,7 +398,7 @@
 			// ---- v0.18 : fenêtre de dialogue ----
 			var DK = { plan: ['PLAN DU JOUR', '#4ec9b0'], expl: ['EXPLICATION', '#8fb0c4'], imprevu: ['IMPRÉVU', '#f5a623'], bilan: ['BILAN', '#4a90d9'], question: ['QUESTION', '#e8f3fa'], conseil: ['CONSEIL', '#3ecf63'] }
 			// lu (fenêtre ouverte) et réponses : affichés tout de suite, le démon les enregistre au cycle suivant
-			var readAt = 0, answered = {}, lastDlg = null
+			var readAt = 0, answered = {}, lastDlg = null, dtab = 'm'
 
 			// Jeedom peut redessiner le widget (nouveau HTML, état perdu) : le volet ouvert et l'heure de lecture sont gardés dans la session du navigateur
 			var memKey = 'emw-state-#id#'
@@ -406,12 +406,13 @@
 				var mem = (typeof sessionStorage !== 'undefined') ? JSON.parse(sessionStorage.getItem(memKey)) : null
 				if (mem && typeof mem === 'object') {
 					if (mem.panel === 'msgs' || mem.panel === 'day') { panel = mem.panel }
+					if (mem.dtab === 'p') { dtab = 'p' }
 					readAt = num(mem.readAt)
 					if (mem.answered && typeof mem.answered === 'object') { answered = mem.answered }
 				}
 			} catch (e) {}
 			function memSave() {
-				try { if (typeof sessionStorage !== 'undefined') { sessionStorage.setItem(memKey, JSON.stringify({ panel: panel, readAt: readAt, answered: answered })) } } catch (e) {}
+				try { if (typeof sessionStorage !== 'undefined') { sessionStorage.setItem(memKey, JSON.stringify({ panel: panel, readAt: readAt, answered: answered, dtab: dtab })) } } catch (e) {}
 			}			var p2 = function (x) { return (x < 10 ? '0' : '') + x }
 			function tlabel(t) {
 				var d = new Date(t * 1000), n = new Date(), y = new Date(n.getFullYear(), n.getMonth(), n.getDate() - 1), hm = p2(d.getHours()) + ':' + p2(d.getMinutes())
@@ -420,6 +421,15 @@
 				return p2(d.getDate()) + '/' + p2(d.getMonth() + 1) + ' ' + hm
 			}
 			function dlgMsgs() { var o = parseJ(V.dlg); return (o && Array.isArray(o.msgs)) ? o.msgs : [] }
+			function dlgPlans() { var o = parseJ(V.dlg); return (o && Array.isArray(o.plans)) ? o.plans : [] }
+			function plansHtml() {
+				var h = ''
+				dlgPlans().forEach(function (p) {
+					h += '<div class="dm"><div class="dh"><span class="dk" style="color:#4ec9b0">PLAN</span><span class="dtm">' + esc(tlabel(num(p.t))) + ' · ' + (num(p.a) === 1 ? 'demandé' : 'auto') + '</span></div>'
+						+ '<div class="dx">' + esc(p.x || '') + '</div></div>'
+				})
+				return (h === '') ? '<div class="dempty">Aucun plan dans les dernières 24 h.</div>' : h
+			}
 			function qState(m, now) {
 				if (!m.q || typeof m.q !== 'object') { return '' }
 				var a = m.q.a || answered[m.id] || null
@@ -448,6 +458,9 @@
 					h += '</div>'
 				})
 				if (msgs.length === 0) { h = '<div class="dempty">Pas encore de message : le plan du jour arrive avec le soleil.</div>' }
+				if (dtab === 'p') { h = plansHtml() }
+				el('dtab-m').className = 'btn btn-xs btn-default' + (dtab === 'm' ? ' active' : '')
+				el('dtab-p').className = 'btn btn-xs btn-default' + (dtab === 'p' ? ' active' : '')
 				if (h !== lastDlg) { el('dlist').innerHTML = h; lastDlg = h }
 				var n = unreadOf(msgs, now), b = el('msgn')
 				b.textContent = (n > 0) ? String(n) : ''
@@ -657,6 +670,8 @@
 			el('dread').onclick = function () { markRead(); render() }
 			el('dplan').onclick = function () { jeedom.cmd.execute({ id: '#dialog_plan_id#' }); this.blur() }
 			el('dclose').onclick = function () { panel = null; render() }
+			el('dtab-m').onclick = function () { dtab = 'm'; memSave(); render() }
+			el('dtab-p').onclick = function () { dtab = 'p'; memSave(); render() }
 			el('dlist').onclick = function (ev) {
 				var t = ev.target
 				if (!t || !t.getAttribute || t.getAttribute('data-q') === null) { return }
