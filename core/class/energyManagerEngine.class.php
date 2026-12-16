@@ -1186,17 +1186,43 @@ class energyManagerEngine {
 	}
 
 	/**
+	 * Parts de la puissance du ballon par source à cet instant : le ballon est servi en dernier, donc l'achat réseau (puissance > 0 au compteur)
+	 * est compté d'abord, puis la décharge de la batterie, le reste est du solaire. Estimation par attribution, pas une mesure.
+	 * @param mixed $power puissance du ballon (W), $grid réseau (W, > 0 = achat), $batt batterie (W, > 0 = charge ; inconnue = 0)
+	 * @return array|null edf, bat (parts de 0 à 1, le solaire est le reste) ; null si le ballon ne chauffe pas ou si le réseau est inconnu
+	 */
+	public static function ecsSplit($power, $grid, $batt) {
+		if (!is_numeric($power) || (float) $power <= 0 || $grid === null || !is_numeric($grid)) {
+			return null;
+		}
+		$p = (float) $power;
+		$edf = min($p, max(0.0, (float) $grid));
+		$bat = min($p - $edf, (is_numeric($batt) && (float) $batt < 0) ? -(float) $batt : 0.0);
+		return array('edf' => $edf / $p, 'bat' => $bat / $p);
+	}
+
+	/**
 	 * Énergie fournie au ballon aujourd'hui, cumulée cycle après cycle pendant qu'il chauffe (puissance > seuil de consommation nulle),
 	 * quelle que soit la source ; une chauffe interrompue (délestage) puis reprise s'additionne. Un trou entre deux relevés compte
-	 * 120 s au plus. t0 = température de l'eau au début de la première chauffe du jour. Nouveau jour : repart de zéro.
-	 * @param array $prev état précédent (d = jour Ymd, kwh, t0, t = horodatage du relevé)
-	 * @return array nouvel état (d, kwh, t0, t)
+	 * 120 s au plus. t0 = température de l'eau au début de la première chauffe du jour, ts = heure de ce début.
+	 * Chaque ajout est réparti entre sol, edf et bat selon $split (voir ecsSplit) ; sans répartition il va dans unk. Nouveau jour : repart de zéro.
+	 * @param array $prev état précédent (d = jour Ymd, kwh, t0, ts, sol, edf, bat, unk, t = horodatage du relevé)
+	 * @param array|null $split edf, bat : parts de la puissance de ce relevé
+	 * @return array nouvel état (d, kwh, t0, ts, sol, edf, bat, unk, t)
 	 */
-	public static function ecsEnergyStep(array $prev, $now, $date, $power, $zero, $water, $counter = null) {
+	public static function ecsEnergyStep(array $prev, $now, $date, $power, $zero, $water, $counter = null, $split = null) {
 		$same = isset($prev['d'], $prev['kwh'], $prev['t']) && (string) $prev['d'] === (string) $date;
+		$num = function ($k) use ($prev, $same) {
+			return ($same && isset($prev[$k]) && is_numeric($prev[$k])) ? (float) $prev[$k] : 0.0;
+		};
 		$st = $same
 			? array('d' => (string) $date, 'kwh' => (float) $prev['kwh'], 't0' => (isset($prev['t0']) && is_numeric($prev['t0'])) ? (float) $prev['t0'] : null, 't' => (int) $prev['t'])
 			: array('d' => (string) $date, 'kwh' => 0.0, 't0' => null, 't' => (int) $now);
+		$st['ts'] = ($same && isset($prev['ts']) && is_numeric($prev['ts'])) ? (int) $prev['ts'] : null;
+		foreach (array('sol', 'edf', 'bat', 'unk') as $k) {
+			$st[$k] = $num($k);
+		}
+		$before = $st['kwh'];
 		$hasCounter = ($counter !== null && is_numeric($counter));
 		// dernier relevé du compteur gardé d'un cycle à l'autre (même d'un jour à l'autre : c'est le point de départ du jour)
 		if (isset($prev['c']) && is_numeric($prev['c'])) {
@@ -1217,6 +1243,21 @@ class energyManagerEngine {
 		}
 		if (($heating || $delta > 0) && $st['t0'] === null && is_numeric($water)) {
 			$st['t0'] = (float) $water;
+		}
+		if (($heating || $delta > 0) && $st['ts'] === null) {
+			$st['ts'] = (int) $now;
+		}
+		$added = $st['kwh'] - $before;
+		if ($added > 0) {
+			if (is_array($split) && isset($split['edf'], $split['bat'])) {
+				$e = min(1.0, max(0.0, (float) $split['edf']));
+				$b = min(1.0 - $e, max(0.0, (float) $split['bat']));
+				$st['edf'] += $added * $e;
+				$st['bat'] += $added * $b;
+				$st['sol'] += $added * (1.0 - $e - $b);
+			} else {
+				$st['unk'] += $added;
+			}
 		}
 		$st['t'] = (int) $now;
 		return $st;

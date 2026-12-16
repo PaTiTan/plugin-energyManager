@@ -486,12 +486,16 @@
 				msgs.forEach(function (m) { if ((num(m.r) === 0 && num(m.t) > readAt) || qState(m, now) === 'wait') { n++ } })
 				return n
 			}
+			// parts par source d'un message : {sol} jaune, {edf} bleu, {bat} vert (le texte est déjà échappé)
+			function tint(t) {
+				return String(t).replace(/\{(sol|edf|bat)\}([\s\S]*?)\{\/\1\}/g, function (a, k, x) { return '<span style="color:' + SRC[k === 'sol' ? 'soleil' : (k === 'edf' ? 'edf' : 'batterie')][0] + '">' + x + '</span>' })
+			}
 			function drawDialog() {
 				var msgs = dlgMsgs(), now = Date.now() / 1000, h = ''
 				msgs.forEach(function (m) {
 					var qs = qState(m, now), unread = (num(m.r) === 0 && num(m.t) > readAt) || qs === 'wait', k = DK[m.k] || DK.expl
 					h += '<div class="dm' + (qs === 'wait' ? ' ask' : '') + '"><div class="dh"><span class="dk" style="color:' + k[1] + '">' + k[0] + '</span><span class="dtm">' + esc(tlabel(num(m.t))) + '</span>'
-						+ (unread ? '<span class="dn" title="non lu"></span>' : '') + '</div><div class="dx' + (qs === 'exp' ? ' old' : '') + '">' + esc(m.x || '') + '</div>'
+						+ (unread ? '<span class="dn" title="non lu"></span>' : '') + '</div><div class="dx' + (qs === 'exp' ? ' old' : '') + '">' + tint(esc(m.x || '')) + '</div>'
 					if (qs === 'wait') {
 						h += '<div class="dq"><a class="btn btn-xs dyes" data-q="' + num(m.id) + '" data-a="OUI">OUI</a><a class="btn btn-xs dno" data-q="' + num(m.id) + '" data-a="NON">NON</a>'
 							+ '<span class="du">Réponse avant ' + esc(tlabel(num(m.q.until)).replace(/^hier /, '')) + ' ; sinon ' + esc(m.q.def || 'je garde ma règle') + '.</span></div>'

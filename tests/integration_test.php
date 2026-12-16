@@ -557,6 +557,48 @@ $x['ecs_p']->value = 0;
 $res = $watch(energyManager::buildEquips($t0 + 30, 720, null), $t0 + 30);
 check('EQ3 délai illisible : pas de « thermostat atteint » au bout de 30 s', count($res['actions']) === 0 && (string) cache::byKey('energyManager::ecs_done::' . $x['ecs']->getId())->getValue('') !== date('Ymd'));
 
+/* ---------- Ballon : messages de démarrage et de thermostat atteint, avec la répartition solaire / EDF (v0.22) ---------- */
+$m = setup();
+$x = fullInstall($m);
+$eid = $x['ecs']->getId();
+$tt = strtotime('today 11:00');
+$ew = $R->getMethod('ecsEnergyWatch');
+$ew->setAccessible(true);
+$tw = $R->getMethod('ecsThermostatWatch');
+$tw->setAccessible(true);
+$eqsAt = function ($t) {
+	$eqs = energyManager::buildEquips($t, 660, null);
+	foreach ($eqs as $k => $e) { if ($e['type'] === 'ecs') { $eqs[$k]['is_on'] = true; $eqs[$k]['water_temp'] = 38.0 + ($t - strtotime('today 11:00')) / 60 * 0.5; } }
+	return $eqs;
+};
+$x['ecs_p']->value = 2000;
+$resW = array('actions' => array());
+$ew->invokeArgs(null, array($eqsAt($tt), $tt, 500.0, 0.0));
+$tw->invokeArgs(null, array($eqsAt($tt), $tt, false, &$resW));
+$ev = json_decode((string) cache::byKey('energyManager::ecs_events')->getValue(''), true);
+check('EM1 démarrage : un message avec l\'heure, la puissance et la part EDF', is_array($ev) && count($ev) === 1 && $ev[0]['s'] === 'ecs_start_' . $eid
+	&& strpos($ev[0]['x'], 'chauffe démarrée à 11:00') !== false && strpos($ev[0]['x'], '2 kW') !== false && strpos($ev[0]['x'], '{edf}EDF 500 W{/edf}') !== false);
+for ($i = 1; $i <= 30; $i++) {
+	$ew->invokeArgs(null, array($eqsAt($tt + 120 * $i), $tt + 120 * $i, ($i <= 20) ? 500.0 : 0.0, 0.0));
+}
+$ev = json_decode((string) cache::byKey('energyManager::ecs_events')->getValue(''), true);
+check('EM2 pas de second message de démarrage pendant la même chauffe', count($ev) === 1);
+$x['ecs_p']->value = 0;
+$res = array('actions' => array());
+$tw->invokeArgs(null, array($eqsAt($tt + 3780), $tt + 3780, false, &$res));
+$tw->invokeArgs(null, array($eqsAt($tt + 4000), $tt + 4000, false, &$res));
+$ev = json_decode((string) cache::byKey('energyManager::ecs_events')->getValue(''), true);
+$stop = null;
+foreach ($ev as $e) { if ($e['s'] === 'ecs_stop_' . $eid) { $stop = $e; } }
+check('EM3 thermostat atteint : message avec température d\'arrêt, total et parts', $stop !== null && strpos($stop['x'], 'thermostat atteint à') !== false && strpos($stop['x'], 'eau à ') !== false
+	&& strpos($stop['x'], 'kWh au total') !== false && strpos($stop['x'], '{sol}solaire') !== false && strpos($stop['x'], '{edf}EDF') !== false);
+energyManager::runCycle(false);
+$dl = json_decode((string) cache::byKey('energyManager::dialog')->getValue(''), true);
+$subs = array();
+foreach ((isset($dl['msgs']) ? $dl['msgs'] : array()) as $mm) { $subs[] = $mm['s']; }
+check('EM4 un cycle publie les deux messages du ballon dans l\'onglet Messages (type explication) et vide la file', in_array('ecs_start_' . $eid, $subs, true) && in_array('ecs_stop_' . $eid, $subs, true)
+	&& (string) cache::byKey('energyManager::ecs_events')->getValue('') === '' && $dl['msgs'][count($dl['msgs']) - 1]['k'] === 'expl');
+
 /* ---------- 13. Mode simulation : seule la valeur « 0 » exacte donne le mode réel ---------- */
 // toute autre valeur (illisible, vide de sens, « 2 », « oui »...) est une simulation : par sécurité, aucun ordre n'est envoyé
 foreach (array('abc', 'oui', '2', '00', ' 0', 'false', 'off') as $v) {

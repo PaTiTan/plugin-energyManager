@@ -444,7 +444,7 @@ class energyManager extends eqLogic {
 				self::learnBattEff($state, $now); // mesure du rendement par les compteurs du jour (indépendante du pilotage)
 			});
 			self::guard('Énergie du ballon', function () use ($state, $now) {
-				self::ecsEnergyWatch($state['all_equips'], $now); // mesure des chauffes (indépendante du pilotage)
+				self::ecsEnergyWatch($state['all_equips'], $now, $state['grid'], $state['batt']); // mesure des chauffes (indépendante du pilotage)
 			});
 			self::guard('Maximum du jour du ballon', function () use ($state, $now) {
 				self::ecsDayMaxWatch($state['all_equips'], $now); // voyant vert / rouge du widget (indépendant du pilotage)
@@ -1752,6 +1752,16 @@ class energyManager extends eqLogic {
 				log::add('energyManager', 'info', 'Règle apprise oubliée : ' . $sit . '.');
 			}
 		}
+		// chauffes du ballon (démarrage, thermostat atteint) mises en attente par la surveillance
+		$evq = self::cacheJson('energyManager::ecs_events');
+		if (count($evq) > 0) {
+			cache::set('energyManager::ecs_events', '');
+			foreach ($evq as $q) {
+				if (is_array($q) && isset($q['s'], $q['x'], $q['t'])) {
+					$st = energyManagerDialog::add($st, (int) $q['t'], 'expl', (string) $q['s'], (string) $q['x']);
+				}
+			}
+		}
 		// réponses aux questions de la garde de nuit et de l'absence
 		$st = energyManagerDialog::nightFromAnswers($st);
 		$st = energyManagerDialog::absenceFromAnswers($st, $_now);
@@ -2916,6 +2926,10 @@ class energyManager extends eqLogic {
 			if ($e['is_on'] && $since > 0 && ($_now - $since) >= (int) self::eqNum($eq, 'zero_delay', 120, 0)) {
 				// la résistance a tourné puis ne consomme plus : le thermostat a coupé
 				cache::set('energyManager::ecs_done::' . $e['id'], date('Ymd'));
+				$en = self::cacheJson('energyManager::ecs_energy::' . $e['id']);
+				if (isset($en['d'], $en['kwh']) && (string) $en['d'] === date('Ymd', $_now) && (float) $en['kwh'] > 0) {
+					self::ecsEvent('ecs_stop_' . $e['id'], energyManagerDialog::ecsStopText($e['name'], $_now, isset($e['water_temp']) ? $e['water_temp'] : null, $en), $_now);
+				}
 				self::ecsRecordSample($e, $_now);
 				cache::set($key, 0);
 				if ($eq->getConfiguration('cut_on_zero', 1)) {
@@ -2973,15 +2987,28 @@ class energyManager extends eqLogic {
 	}
 
 	/** Cumule l'énergie fournie aujourd'hui à chaque ballon (voir energyManagerEngine::ecsEnergyStep). */
-	private static function ecsEnergyWatch(array $_equips, $_now) {
+	private static function ecsEnergyWatch(array $_equips, $_now, $_grid = null, $_batt = null) {
 		foreach ($_equips as $e) {
 			if ($e['type'] !== 'ecs') {
 				continue;
 			}
 			$k = 'energyManager::ecs_energy::' . $e['id'];
-			$st = energyManagerEngine::ecsEnergyStep(self::cacheJson($k), $_now, date('Ymd', $_now), $e['power_real'], $e['zero_threshold'], $e['water_temp'], isset($e['energy_counter']) ? $e['energy_counter'] : null);
+			$prev = self::cacheJson($k);
+			$split = energyManagerEngine::ecsSplit($e['power_real'], $_grid, $_batt);
+			$st = energyManagerEngine::ecsEnergyStep($prev, $_now, date('Ymd', $_now), $e['power_real'], $e['zero_threshold'], $e['water_temp'], isset($e['energy_counter']) ? $e['energy_counter'] : null, $split);
 			cache::set($k, json_encode($st));
+			// début de chauffe vu pour la première fois : message (pas au passage de minuit pendant une chauffe déjà commencée)
+			if ($st['ts'] !== null && empty($prev['ts'])) {
+				self::ecsEvent('ecs_start_' . $e['id'], energyManagerDialog::ecsStartText($e['name'], $st['ts'], $e['water_temp'], $e['power_real'], $split), $_now);
+			}
 		}
+	}
+
+	/** Met un message de ballon en attente : le dialogue le publie au prochain cycle (onglet Messages). */
+	private static function ecsEvent($_subject, $_text, $_now) {
+		$q = self::cacheJson('energyManager::ecs_events');
+		$q[] = array('s' => (string) $_subject, 'x' => (string) $_text, 't' => (int) $_now);
+		cache::set('energyManager::ecs_events', json_encode(array_slice($q, -20)));
 	}
 
 	/**

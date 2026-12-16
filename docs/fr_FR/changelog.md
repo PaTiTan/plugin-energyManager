@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.22.0
+
+Messages de chauffe du ballon.
+
+- Dans l'onglet Messages, le **démarrage** de la chauffe du ballon est noté (heure, température de l'eau, puissance, parts solaire / EDF au démarrage), ainsi que le **thermostat atteint** : heure, température d'arrêt, température de départ, durée, énergie totale puis parts **solaire** (jaune), **EDF** (bleu) et batterie (vert, seulement si elle a servi).
+- Les parts sont une estimation : le ballon est considéré comme servi en dernier, donc l'achat sur le réseau est compté d'abord, puis la décharge de la batterie, le reste est du solaire. Si la mesure du réseau manque trop souvent pendant la chauffe, seul le total est donné.
+- Pas de message de démarrage au passage de minuit pendant une chauffe déjà commencée.
+
 ## 0.21.1
 
 - Correction : les messages du widget ne disparaissent plus au hasard après l'ouverture de la page (une mise à jour échappée ou vide envoyée par Jeedom vidait la liste jusqu'au rechargement ; elle est maintenant décodée, ou ignorée si elle est illisible). Même protection pour les plans et le bilan.

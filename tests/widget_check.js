@@ -253,6 +253,14 @@ for (const version of ['dashboard', 'mobile']) {
 	check(version + ' WD2 valeur vide : les messages restent affichés', w['dlist-u1'].innerHTML.indexOf('Explication') !== -1)
 	w.__update['55']({ value: JSON.stringify({ v: 1, unread: 0, msgs: [{ id: 9, t: t0, k: 'expl', x: 'Nouveau message', r: 1 }], plans: [] }) })
 	check(version + ' WD3 valeur valide : la liste est remplacée', w['dlist-u1'].innerHTML.indexOf('Nouveau message') !== -1 && w['dlist-u1'].innerHTML.indexOf('Explication') === -1)
+	// v0.22 : parts du ballon colorées dans les messages (jaune solaire, bleu EDF, vert batterie) ; le texte reste échappé
+	const tm = JSON.stringify({ v: 1, unread: 0, plans: [], msgs: [{ id: 5, t: t0, k: 'expl', x: 'Ballon : thermostat atteint, 4,3 kWh au total ({sol}solaire 3,1 kWh{/sol}, {edf}EDF 1,2 kWh{/edf}, {bat}batterie 0,1 kWh{/bat}) <b>x</b>.', r: 1 }] })
+	w = run(code, Object.assign({}, base, { plan_val: planOk, dialog_val: tm }), [])
+	w['dtab-m-u1'].onclick(); w['msg-u1'].onclick()
+	const tj = w['dlist-u1'].innerHTML
+	check(version + ' WT1 parts colorées : jaune solaire, bleu EDF, vert batterie', tj.indexOf('<span style="color:#f5a623">solaire 3,1 kWh</span>') !== -1 && tj.indexOf('<span style="color:#4a90d9">EDF 1,2 kWh</span>') !== -1
+		&& tj.indexOf('<span style="color:#3ecf63">batterie 0,1 kWh</span>') !== -1 && tj.indexOf('{sol}') === -1 && tj.indexOf('{/edf}') === -1)
+	check(version + ' WT2 le reste du texte est toujours échappé', tj.indexOf('<b>x</b>') === -1 && tj.indexOf('&lt;b&gt;x&lt;/b&gt;') !== -1)
 	w['dtab-m-u1'].onclick(); w['msg-u1'].onclick()
 	delete globalThis.sessionStorage
 	// énergie du jour sur le schéma et encadré Limites en trois lignes

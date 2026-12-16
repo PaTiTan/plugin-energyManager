@@ -854,4 +854,68 @@ class energyManagerDialog {
 		$r = round((float) $_v, 1);
 		return (abs($r - round($r)) < 0.001) ? (string) (int) round($r) : str_replace('.', ',', sprintf('%.1f', $r));
 	}
+	/* ---------- Chauffe du ballon : démarrage et thermostat atteint ---------- */
+	// Les balises {sol}…{/sol}, {edf}…{/edf} et {bat}…{/bat} entourent les parts par source : le widget les colore (jaune, bleu, vert).
+
+	private static function ecsPower($_w) {
+		return ((float) $_w >= 1000) ? self::kwh((float) $_w / 1000) . ' kW' : (string) (int) round((float) $_w) . ' W';
+	}
+
+	/** Message de démarrage : heure, eau, puissance et parts de la puissance au démarrage (null : répartition inconnue). */
+	public static function ecsStartText($_name, $_ts, $_water, $_power, $_split) {
+		$t = $_name . ' : chauffe démarrée à ' . date('H:i', (int) $_ts);
+		if ($_water !== null && is_numeric($_water)) {
+			$t .= ', eau à ' . self::kwh($_water) . ' °C';
+		}
+		$t .= ', ' . self::ecsPower($_power);
+		if (is_array($_split) && isset($_split['edf'], $_split['bat'])) {
+			$p = (float) $_power;
+			$parts = array(array('sol', 'solaire', $p * (1 - $_split['edf'] - $_split['bat'])), array('edf', 'EDF', $p * $_split['edf']), array('bat', 'batterie', $p * $_split['bat']));
+			$out = array();
+			foreach ($parts as $x) {
+				if ($x[2] >= 50) {
+					$out[] = '{' . $x[0] . '}' . $x[1] . ' ' . self::ecsPower($x[2]) . '{/' . $x[0] . '}';
+				}
+			}
+			if (count($out) > 0) {
+				$t .= ' (' . implode(', ', $out) . ')';
+			}
+		}
+		return $t . '.';
+	}
+
+	/**
+	 * Message du thermostat atteint : heure, température d'arrêt, départ, durée, énergie totale puis parts par source.
+	 * @param array $_en état de la chauffe (kwh, sol, edf, bat, unk, ts, t0)
+	 */
+	public static function ecsStopText($_name, $_now, $_water, array $_en) {
+		$t = $_name . ' : thermostat atteint à ' . date('H:i', (int) $_now);
+		$hasW = ($_water !== null && is_numeric($_water));
+		if ($hasW) {
+			$t .= ', eau à ' . self::kwh($_water) . ' °C';
+			if (isset($_en['t0']) && is_numeric($_en['t0'])) {
+				$t .= ' (' . self::kwh($_en['t0']) . ' °C au départ)';
+			}
+		}
+		$t .= '. Chauffe';
+		if (isset($_en['ts']) && is_numeric($_en['ts']) && $_now > $_en['ts']) {
+			$min = (int) round(($_now - (int) $_en['ts']) / 60);
+			$t .= ' de ' . (($min >= 60) ? intdiv($min, 60) . ' h ' . sprintf('%02d', $min % 60) : $min . ' min');
+		}
+		$kwh = (float) $_en['kwh'];
+		$t .= ' : ' . self::kwh($kwh) . ' kWh au total';
+		$sum = (float) $_en['sol'] + (float) $_en['edf'] + (float) $_en['bat'];
+		if ($kwh > 0 && $sum > 0 && (float) $_en['unk'] <= 0.1 * $kwh) {
+			$out = array();
+			foreach (array(array('sol', 'solaire'), array('edf', 'EDF'), array('bat', 'batterie')) as $x) {
+				if ((float) $_en[$x[0]] >= 0.05) {
+					$out[] = '{' . $x[0] . '}' . $x[1] . ' ' . self::kwh($_en[$x[0]]) . ' kWh{/' . $x[0] . '}';
+				}
+			}
+			if (count($out) > 0) {
+				$t .= ' (' . implode(', ', $out) . ')';
+			}
+		}
+		return $t . '.';
+	}
 }

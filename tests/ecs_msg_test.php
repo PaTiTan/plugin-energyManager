@@ -1,0 +1,68 @@
+<?php
+/**
+ * Tests des messages de chauffe du ballon (démarrage, thermostat atteint) : répartition solaire / EDF / batterie (sans Jeedom).
+ * Lancer :  php tests/ecs_msg_test.php
+ */
+require_once __DIR__ . '/../core/class/energyManagerEngine.class.php';
+require_once __DIR__ . '/../core/class/energyManagerDialog.class.php';
+date_default_timezone_set('UTC');
+
+$fail = 0;
+function check($name, $cond) {
+	global $fail;
+	echo ($cond ? '[ OK ] ' : '[FAIL] ') . $name . PHP_EOL;
+	if (!$cond) {
+		$fail++;
+	}
+}
+$E = 'energyManagerEngine';
+$D = 'energyManagerDialog';
+
+/* ES1 : le ballon est le dernier consommateur servi : l'achat réseau d'abord, puis la décharge de la batterie, le reste est du solaire */
+$s = $E::ecsSplit(2000, 500, 0);
+check('ES1a achat réseau 500 W sur 2000 W : EDF 25 %, solaire 75 %', abs($s['edf'] - 0.25) < 1e-9 && abs($s['bat']) < 1e-9);
+$s = $E::ecsSplit(2000, 0, -800);
+check('ES1b décharge 800 W de la batterie : batterie 40 %', abs($s['bat'] - 0.4) < 1e-9 && abs($s['edf']) < 1e-9);
+$s = $E::ecsSplit(2000, 3000, 0);
+check('ES1c achat supérieur à la puissance du ballon : tout EDF (jamais plus de 100 %)', abs($s['edf'] - 1.0) < 1e-9 && abs($s['bat']) < 1e-9);
+$s = $E::ecsSplit(2000, -400, 600);
+check('ES1d renvoi et charge de la batterie : tout solaire', abs($s['edf']) < 1e-9 && abs($s['bat']) < 1e-9);
+check('ES1e mesure du réseau inconnue ou ballon à l\'arrêt : pas de répartition', $E::ecsSplit(2000, null, 0) === null && $E::ecsSplit(0, 500, 0) === null && $E::ecsSplit('x', 500, 0) === null);
+check('ES1f batterie inconnue : comptée à 0', abs($E::ecsSplit(2000, 500, null)['bat']) < 1e-9);
+
+/* ES2 : cumul par source pendant la chauffe, heure de départ et températures */
+$t = 1000000;
+$st = $E::ecsEnergyStep(array(), $t, '20261216', 2000, 20, 38.0, null, array('edf' => 0.25, 'bat' => 0.0));
+check('ES2a premier relevé : heure de départ et température de départ gardées, rien d\'énergie encore', $st['ts'] === $t && $st['t0'] == 38.0 && $st['kwh'] == 0.0);
+$st = $E::ecsEnergyStep($st, $t + 60, '20261216', 2000, 20, 38.5, null, array('edf' => 0.25, 'bat' => 0.0));
+$st = $E::ecsEnergyStep($st, $t + 120, '20261216', 2000, 20, 39.0, null, array('edf' => 1.0, 'bat' => 0.0));
+$kwh = 2000 * 120 / 3600000;
+check('ES2b énergie totale = somme des parts', abs($st['kwh'] - $kwh) < 1e-9 && abs($st['sol'] + $st['edf'] + $st['bat'] - $kwh) < 1e-9);
+check('ES2c parts : 60 s à 25 % EDF puis 60 s à 100 % EDF', abs($st['edf'] - (2000 * 60 / 3600000 * 0.25 + 2000 * 60 / 3600000)) < 1e-9 && abs($st['sol'] - 2000 * 60 / 3600000 * 0.75) < 1e-9);
+$st2 = $E::ecsEnergyStep($st, $t + 180, '20261216', 2000, 20, 39.5, null, null);
+check('ES2d répartition inconnue sur un relevé : énergie comptée « inconnue », totaux cohérents', abs($st2['unk'] - 2000 * 60 / 3600000) < 1e-9 && abs($st2['kwh'] - 2000 * 180 / 3600000) < 1e-9);
+$st3 = $E::ecsEnergyStep($st, $t + 180, '20261216', 0, 20, 40.0, null, null);
+check('ES2e ballon à l\'arrêt : rien ajouté, départ conservé', abs($st3['kwh'] - $st['kwh']) < 1e-12 && $st3['ts'] === $t);
+$st4 = $E::ecsEnergyStep($st, $t + 86400, '20261217', 0, 20, 40.0, null, null);
+check('ES2f nouveau jour : tout repart de zéro', $st4['kwh'] == 0.0 && $st4['ts'] === null && $st4['sol'] == 0.0);
+// compteur en kWh : la variation est répartie selon la part courante
+$c = $E::ecsEnergyStep(array(), $t, '20261216', 2000, 20, 38.0, 10.0, array('edf' => 0.5, 'bat' => 0.0));
+$c = $E::ecsEnergyStep($c, $t + 60, '20261216', 2000, 20, 38.0, 10.4, array('edf' => 0.5, 'bat' => 0.0));
+check('ES2g compteur kWh : variation 0,4 répartie 50 / 50', abs($c['kwh'] - 0.4) < 1e-9 && abs($c['edf'] - 0.2) < 1e-9 && abs($c['sol'] - 0.2) < 1e-9);
+
+/* ES3 : textes (les balises {sol} {edf} {bat} sont colorées par le widget) */
+$t0 = strtotime('2026-12-16 11:10:00 UTC');
+$sx = $D::ecsStartText('Ballon', $t0, 38.0, 2200, array('edf' => 0.25, 'bat' => 0.0));
+check('ES3a démarrage : heure, eau, puissance, parts du démarrage', $sx === 'Ballon : chauffe démarrée à 11:10, eau à 38 °C, 2,2 kW ({sol}solaire 1,7 kW{/sol}, {edf}EDF 550 W{/edf}).');
+check('ES3b démarrage sans répartition : pas de parenthèse', $D::ecsStartText('Ballon', $t0, null, 2200, null) === 'Ballon : chauffe démarrée à 11:10, 2,2 kW.');
+$en = array('kwh' => 4.3, 'sol' => 3.1, 'edf' => 1.2, 'bat' => 0.0, 'unk' => 0.0, 'ts' => $t0, 't0' => 38.0);
+$tx = $D::ecsStopText('Ballon', $t0 + 5880, 58.0, $en);
+check('ES3c arrêt : heure, température d\'arrêt, départ, durée, total puis parts', $tx === 'Ballon : thermostat atteint à 12:48, eau à 58 °C (38 °C au départ). Chauffe de 1 h 38 : 4,3 kWh au total ({sol}solaire 3,1 kWh{/sol}, {edf}EDF 1,2 kWh{/edf}).');
+$en['bat'] = 0.5; $en['sol'] = 2.6;
+check('ES3d batterie ≥ 0,05 kWh : part ajoutée', strpos($D::ecsStopText('Ballon', $t0 + 5880, 58.0, $en), '{bat}batterie 0,5 kWh{/bat}') !== false);
+$en['unk'] = 2.0;
+check('ES3e répartition trop incomplète (> 10 % inconnu) : total seul', strpos($D::ecsStopText('Ballon', $t0 + 5880, 58.0, $en), '{sol}') === false && strpos($D::ecsStopText('Ballon', $t0 + 5880, 58.0, $en), '4,3 kWh au total') !== false);
+check('ES3f température d\'arrêt inconnue : phrase sans température', strpos($D::ecsStopText('Ballon', $t0 + 600, null, array('kwh' => 1.0, 'sol' => 1.0, 'edf' => 0.0, 'bat' => 0.0, 'unk' => 0.0, 'ts' => $t0, 't0' => null)), 'eau à') === false);
+
+echo PHP_EOL . ($fail === 0 ? 'Tous les tests passent.' : $fail . ' test(s) en échec.') . PHP_EOL;
+exit($fail === 0 ? 0 : 1);
