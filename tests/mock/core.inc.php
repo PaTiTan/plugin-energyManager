@@ -163,7 +163,9 @@ class cmd {
 		$this->id = self::$next++;
 		self::$byIds[$this->id] = $this;
 	}
+	public static $byStringLog = array(); // chaînes résolues (une requête en base chacune dans Jeedom)
 	public static function byString($_s) {
+		self::$byStringLog[] = $_s;
 		if (!isset(self::$map[$_s])) {
 			throw new Exception('Commande introuvable : ' . $_s);
 		}

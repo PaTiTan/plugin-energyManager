@@ -16,15 +16,15 @@
  */
 
 require_once __DIR__ . '/../../../../core/php/core.inc.php';
-require_once __DIR__ . '/energyManagerEngine.class.php';
-require_once __DIR__ . '/energyManagerPreview.class.php';
-require_once __DIR__ . '/energyManagerHabits.class.php';
-require_once __DIR__ . '/energyManagerPlan.class.php';
-require_once __DIR__ . '/energyManagerDialog.class.php';
-require_once __DIR__ . '/energyManagerSolar.class.php';
-require_once __DIR__ . '/energyManagerVacation.class.php';
-require_once __DIR__ . '/energyManagerBilan.class.php';
-require_once __DIR__ . '/energyManagerDayCmp.class.php';
+// classes d'aide du plugin chargées à la demande : une requête web (clic du widget, page) ne lit que ce dont elle se sert
+spl_autoload_register(function ($_class) {
+	if (strncmp($_class, 'energyManager', 13) === 0 && preg_match('/^energyManager[A-Z][A-Za-z]*$/', $_class) === 1 && $_class !== 'energyManagerCmd') {
+		$f = __DIR__ . '/' . $_class . '.class.php';
+		if (is_file($f)) {
+			require_once $f;
+		}
+	}
+});
 
 class energyManager extends eqLogic {
 
@@ -37,6 +37,8 @@ class energyManager extends eqLogic {
 	private static $_cfgMemo = null; // « _ » obligatoire : sinon Jeedom (DB::save) en fait une colonne MySQL de eqLogic
 	/** Mémo de la liste des équipements du plugin, valable le temps d'un cycle (sinon chaque étape relit toute la table en base). */
 	private static $_eqMemo = array();
+	/** Mémo des commandes résolues (forme humaine => objet ou null), valable le temps d'un cycle. */
+	private static $_cmdMemo = array();
 
 	/** Équipements du plugin : lus une seule fois par cycle ; hors cycle, toujours relus (rien de périmé). */
 	private static function eqList($_onlyEnable = false) {
@@ -76,6 +78,7 @@ class energyManager extends eqLogic {
 	private static function loadCfgMemo() {
 		self::$_cfgMemo = null;
 		self::$_eqMemo = array();
+		self::$_cmdMemo = array();
 		try {
 			$rows = DB::Prepare('SELECT `key`, `value` FROM `config` WHERE `plugin` = :plugin', array('plugin' => 'energyManager'), DB::FETCH_TYPE_ALL);
 			if (!is_array($rows)) {
@@ -223,12 +226,20 @@ class energyManager extends eqLogic {
 		if (!is_string($_human) || trim($_human) === '') {
 			return null;
 		}
+		$memo = is_array(self::$_cfgMemo); // pendant un cycle : une commande n'est cherchée en base qu'une fois
+		if ($memo && array_key_exists($_human, self::$_cmdMemo)) {
+			return self::$_cmdMemo[$_human];
+		}
 		try {
 			$cmd = cmd::byString($_human);
 		} catch (Throwable $e) {
-			return null;
+			$cmd = null;
 		}
-		return is_object($cmd) ? $cmd : null;
+		$cmd = is_object($cmd) ? $cmd : null;
+		if ($memo) {
+			self::$_cmdMemo[$_human] = $cmd;
+		}
+		return $cmd;
 	}
 
 	/**
@@ -606,6 +617,7 @@ class energyManager extends eqLogic {
 		} finally {
 			self::$_cfgMemo = null;
 		self::$_eqMemo = array();
+		self::$_cmdMemo = array();
 		}
 	}
 

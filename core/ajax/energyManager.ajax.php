@@ -24,6 +24,7 @@ try {
 	}
 
 	ajax::init();
+	class_exists('energyManager'); // charge la classe du plugin et son chargeur des classes d'aide (energyManagerEngine...)
 
 	if (init('action') == 'forget_rule') {
 		// règle apprise à oublier : passe par la file du dialogue, appliquée par le démon au cycle suivant

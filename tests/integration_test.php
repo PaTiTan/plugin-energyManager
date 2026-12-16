@@ -40,6 +40,12 @@ register_shutdown_function(function () use ($root) {
 	rmdir($root);
 });
 require $cls . '/energyManager.class.php';
+// chargement à la demande : les classes d'aide ne sont lues que lorsqu'on s'en sert (requêtes web plus légères)
+$lazy = array_filter(array('energyManagerEngine', 'energyManagerPreview', 'energyManagerHabits', 'energyManagerPlan', 'energyManagerDialog',
+	'energyManagerSolar', 'energyManagerVacation', 'energyManagerBilan', 'energyManagerDayCmp', 'energyManagerClim'), function ($c) {
+	return class_exists($c, false);
+});
+$lazyFail = count($lazy);
 
 $R = new ReflectionClass('energyManager');
 function call($_m, ...$_a) {
@@ -85,6 +91,9 @@ function errors() {
 	}));
 }
 
+check('LZ1 au chargement du plugin, aucune classe d\'aide lue d\'avance (' . $lazyFail . ' lue(s))', $lazyFail === 0);
+check('LZ1b à l\'usage, une classe d\'aide se charge seule', class_exists('energyManagerDayCmp') && energyManagerDayCmp::TOL === 1.0);
+
 /* ---------- 0. Un cycle complet sans erreur ---------- */
 $m = setup();
 $r = energyManager::runCycle(false);
@@ -105,6 +114,19 @@ eqLogic::$byTypeCalls = 0;
 energyManager::mainEq();
 energyManager::mainEq();
 check('I0b hors cycle : chaque appel relit la base (rien de périmé entre deux cycles)', eqLogic::$byTypeCalls === 2);
+
+/* ---------- 0c. Une commande n'est résolue qu'une fois par cycle (une requête en base chacune) ---------- */
+$m = setup();
+$x0 = fullInstall($m);
+energyManager::runCycle(false);
+cmd::$byStringLog = array();
+energyManager::runCycle(false);
+$dup = count(cmd::$byStringLog) - count(array_unique(cmd::$byStringLog));
+check('RC1 cycle : aucune commande résolue deux fois (' . count(cmd::$byStringLog) . ' résolutions, ' . $dup . ' en double)', $dup === 0);
+cmd::$byStringLog = array();
+energyManager::resolveCmd(cmd::human('Réseau'));
+energyManager::resolveCmd(cmd::human('Réseau'));
+check('RC1b hors cycle : chaque résolution relit la base (rien de périmé)', count(cmd::$byStringLog) === 2);
 
 /* ---------- 1. Configuration mal saisie : valeur par défaut, jamais 0 ---------- */
 $m = setup(array('hoy_max' => 'abc', 'inv_max' => '4 000', 'charge_max' => 'x', 'batt_kwh' => 'seize', 'talon' => '4OO'));

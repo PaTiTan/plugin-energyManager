@@ -74,17 +74,24 @@ foreach ($mm as $m) {
 }
 check('commandes du gestionnaire : aucun nom en double' . ($dups ? ' : ' . implode(', ', $dups) : ''), count($seen) > 30 && !$dups);
 
-// Jeedom ne charge pas seul les classes pures du plugin : chaque classe energyManagerXxx:: utilisée doit être chargée par un require_once
-// (dans energyManager.class.php, ou dans un fichier lui-même chargé : le moteur charge le module des clims)
-$loaded = $src . file_get_contents(__DIR__ . '/../core/class/energyManagerEngine.class.php');
+// Jeedom ne charge pas seul les classes pures du plugin : energyManager.class.php enregistre un chargeur à la demande ; chaque classe
+// energyManagerXxx:: utilisée doit donc exister sous core/class/energyManagerXxx.class.php
 preg_match_all('/\b(energyManager[A-Z][A-Za-z]*)::/', $src, $cm);
 $missingReq = array();
 foreach (array_unique($cm[1]) as $cls) {
-	if (!preg_match('/require_once[^;]*' . $cls . '\.class\.php/', $loaded) || !is_file(__DIR__ . '/../core/class/' . $cls . '.class.php')) {
+	if ($cls !== 'energyManagerCmd' && !is_file(__DIR__ . '/../core/class/' . $cls . '.class.php')) {
 		$missingReq[] = $cls;
 	}
 }
-check('classes utilisées par energyManager.class.php : toutes chargées par require_once' . ($missingReq ? ' (manque : ' . implode(', ', $missingReq) . ')' : ''), count($cm[1]) > 5 && !$missingReq);
+check('classes utilisées par energyManager.class.php : chargeur à la demande enregistré et fichiers présents' . ($missingReq ? ' (manque : ' . implode(', ', $missingReq) . ')' : ''),
+	count($missingReq) === 0 && strpos($src, 'spl_autoload_register(') !== false);
+// hors de la classe du plugin (ajax, page de configuration), elle doit être chargée avant toute classe d'aide : sinon le chargeur n'existe pas encore
+foreach (array('core/ajax/energyManager.ajax.php', 'plugin_info/configuration.php') as $f) {
+	$t = (string) file_get_contents(__DIR__ . '/../' . $f);
+	$first = preg_match('/\benergyManager[A-Z][A-Za-z]*::/', $t, $mm2, PREG_OFFSET_CAPTURE) ? $mm2[0][1] : -1;
+	$load = strpos($t, "class_exists('energyManager')");
+	check('R-LOAD ' . $f . ' : la classe du plugin est chargée avant ses classes d\'aide', $first < 0 || ($load !== false && $load < $first));
+}
 
 $info = json_decode((string) file_get_contents(__DIR__ . '/../plugin_info/info.json'), true);
 check('R-INFO plugin_info/info.json est un JSON valide avec id et version', is_array($info) && ($info['id'] ?? '') === 'energyManager' && preg_match('/^\d+\.\d+\.\d+$/', (string) ($info['version'] ?? '')) === 1);
