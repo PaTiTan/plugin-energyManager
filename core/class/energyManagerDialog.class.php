@@ -26,12 +26,16 @@ class energyManagerDialog {
 
 	const KEEP_DAYS = 7;   // un message est gardé 7 jours...
 	const KEEP_MAX = 50;   // ... et 50 messages au plus
+	const PLAN_KEEP_S = 86400;  // onglet Plan : 24 h d'historique...
+	const PLAN_KEEP_MAX = 40;   // ... et 40 plans au plus
+	const PLAN_EDF_KWH = 0.5;   // changement net : EDF prévu du jour qui bouge d'au moins 0,5 kWh...
+	const PLAN_SOC_PTS = 5;     // ... ou SOC du soir qui bouge d'au moins 5 points
 	const KINDS = array('plan', 'bilan', 'expl', 'imprevu', 'question', 'conseil');
 
 	/* ---------- Magasin ---------- */
 
 	public static function emptyStore() {
-		return array('seq' => 0, 'msgs' => array(), 'last' => array(), 'done' => array(), 'prev' => array(), 'morning' => array(), 'imp_eval' => 0, 'learn' => array(),
+		return array('seq' => 0, 'msgs' => array(), 'plans' => array(), 'last' => array(), 'done' => array(), 'prev' => array(), 'morning' => array(), 'imp_eval' => 0, 'learn' => array(),
 			'hours' => array(), 'absence' => array(), 'absence_no' => 0, 'night' => array(),
 			'discord' => array('day' => '', 'n' => 0, 'subj' => array(), 'queue' => array()));
 	}
@@ -44,7 +48,7 @@ class energyManagerDialog {
 			return $e;
 		}
 		$out = array_merge($e, array_intersect_key($d, $e));
-		foreach (array('msgs', 'last', 'done', 'prev', 'morning', 'learn', 'hours', 'absence', 'night') as $k) {
+		foreach (array('msgs', 'plans', 'last', 'done', 'prev', 'morning', 'learn', 'hours', 'absence', 'night') as $k) {
 			if (!is_array($out[$k])) {
 				$out[$k] = array();
 			}
@@ -93,6 +97,34 @@ class energyManagerDialog {
 		array_unshift($_st['msgs'], $m);
 		$_st['last'][$s] = (int) $_now;
 		return self::prune($_st, $_now);
+	}
+
+	/**
+	 * Onglet Plan : ajoute le plan du jour ($_day = days[0] du plan) s'il est demandé, si la liste est vide, ou s'il change
+	 * nettement (EDF prévu du jour, SOC du soir) par rapport au dernier plan de la liste ; garde 24 h et 40 plans au plus.
+	 */
+	public static function addPlan(array $_st, $_now, array $_day, $_asked) {
+		$e = round((isset($_day['edf_hc']) ? (float) $_day['edf_hc'] : 0.0) + (isset($_day['edf_hp']) ? (float) $_day['edf_hp'] : 0.0), 1);
+		$s = (isset($_day['evening_soc']) && is_numeric($_day['evening_soc'])) ? (float) $_day['evening_soc'] : null;
+		$add = $_asked || count($_st['plans']) === 0;
+		if (!$add) {
+			$last = $_st['plans'][0];
+			$ls = (isset($last['s']) && is_numeric($last['s'])) ? (float) $last['s'] : null;
+			$add = abs($e - (float) $last['e']) >= self::PLAN_EDF_KWH - 1e-9
+				|| (($s === null) !== ($ls === null))
+				|| ($s !== null && $ls !== null && abs($s - $ls) >= self::PLAN_SOC_PTS);
+		}
+		if ($add) {
+			array_unshift($_st['plans'], array('t' => (int) $_now, 'a' => $_asked ? 1 : 0, 'x' => isset($_day['text']) ? (string) $_day['text'] : '', 'e' => $e, 's' => $s));
+		}
+		$keep = array();
+		foreach ($_st['plans'] as $p) {
+			if (($_now - (int) $p['t']) <= self::PLAN_KEEP_S) {
+				$keep[] = $p;
+			}
+		}
+		$_st['plans'] = array_slice($keep, 0, self::PLAN_KEEP_MAX);
+		return $_st;
 	}
 
 	/** Messages de plus de 7 jours supprimés, 50 au plus (les plus récents). */
@@ -562,7 +594,11 @@ class energyManagerDialog {
 			}
 			$msgs[] = $o;
 		}
-		return array('v' => 1, 'unread' => self::unread($_st, $_now), 'msgs' => $msgs);
+		$plans = array();
+		foreach ($_st['plans'] as $p) {
+			$plans[] = array('t' => (int) $p['t'], 'a' => (int) $p['a'], 'x' => (string) $p['x']);
+		}
+		return array('v' => 1, 'unread' => self::unread($_st, $_now), 'msgs' => $msgs, 'plans' => $plans);
 	}
 
 	/* ---------- Explications des décisions notables ---------- */

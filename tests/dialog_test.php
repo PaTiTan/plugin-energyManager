@@ -376,5 +376,36 @@ if ($ok) {
 	check('WH4 UTF-8 invalide : encodable', $D::webhookPayload("abc \xff", '') !== false);
 }
 
+/* ---------- Liste des plans (onglet Plan) ---------- */
+$ok = method_exists($D, 'addPlan');
+check('DP0 addPlan existe', $ok);
+if ($ok) {
+	$day = function ($edf, $soc, $x) { return array('text' => $x, 'edf_hc' => $edf, 'edf_hp' => 0.0, 'evening_soc' => $soc); };
+	$st = $D::addPlan($D::emptyStore(), $now, $day(2.0, 40, 'P1'), false);
+	check('DP1 liste vide : premier plan auto ajouté', count($st['plans']) === 1 && $st['plans'][0]['a'] === 0 && $st['plans'][0]['x'] === 'P1');
+	$st2 = $D::addPlan($st, $now + 900, $day(2.4, 44, 'P2'), false);
+	$st3 = $D::addPlan($st, $now + 900, $day(2.5, 40, 'P3'), false);
+	$st4 = $D::addPlan($st, $now + 900, $day(2.0, 35, 'P4'), false);
+	check('DP2 écart faible ignoré, 0,5 kWh ou 5 points ajoutés', count($st2['plans']) === 1 && count($st3['plans']) === 2 && $st3['plans'][0]['x'] === 'P3' && count($st4['plans']) === 2);
+	$st5 = $D::addPlan($st, $now + 60, $day(2.0, 40, 'P1'), true);
+	check('DP3 plan demandé identique : ajouté, étiquette demandé', count($st5['plans']) === 2 && $st5['plans'][0]['a'] === 1);
+	$sn = $D::addPlan($D::emptyStore(), $now, $day(2.0, null, 'N1'), false);
+	$sn2 = $D::addPlan($sn, $now + 900, $day(2.0, null, 'N2'), false);
+	$sn3 = $D::addPlan($sn, $now + 900, $day(2.0, 40, 'N3'), false);
+	check('DP4 SOC null : null→null ignoré, null→40 ajouté', count($sn2['plans']) === 1 && count($sn3['plans']) === 2 && $sn['plans'][0]['s'] === null);
+	$old = $D::addPlan($D::emptyStore(), $now - 86401, $day(1.0, 10, 'vieux'), false);
+	$old = $D::addPlan($old, $now, $day(1.0, 10, 'neuf'), true);
+	$many = $D::emptyStore();
+	for ($i = 0; $i < 45; $i++) {
+		$many = $D::addPlan($many, $now + $i, $day(1.0, 10, 'M' . $i), true);
+	}
+	check('DP5 purge : plus de 24 h retiré, 40 au plus, le plus récent en tête', count($old['plans']) === 1 && $old['plans'][0]['x'] === 'neuf'
+		&& count($many['plans']) === 40 && $many['plans'][0]['x'] === 'M44');
+	check('DP6 magasin ancien ou abîmé : liste vide', $D::load('{"seq":3,"msgs":[]}')['plans'] === array() && $D::load('{"seq":3,"plans":"x"}')['plans'] === array());
+	$v = $D::view($st5, $now + 60);
+	check('DP7 view : plans avec t, a, x seulement ; pastille inchangée', isset($v['plans'][0]) && array_keys($v['plans'][0]) === array('t', 'a', 'x')
+		&& $v['plans'][0]['a'] === 1 && $v['unread'] === $D::view($D::emptyStore(), $now)['unread']);
+}
+
 echo PHP_EOL . ($fail === 0 ? 'Tous les tests passent.' : $fail . ' test(s) en échec.') . PHP_EOL;
 exit($fail === 0 ? 0 : 1);
