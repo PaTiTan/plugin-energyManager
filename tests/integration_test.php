@@ -622,6 +622,20 @@ check('EC6 « auto » : le plugin décide de nouveau, commande vidée', $loanCap
 energyManager::setEcsCap($x['rad']->getId(), '800');
 check('EC7 équipement qui n\'est pas un ballon : ignoré', !isset(config::$d['ecs_cap_' . $x['rad']->getId()]) || (string) config::$d['ecs_cap_' . $x['rad']->getId()] === '');
 
+/* ---------- Ballon : voyant de la case = thermostat atteint aujourd'hui (commande « thermostat_done ») ---------- */
+$m = setup();
+$x = fullInstall($m);
+$eid = $x['ecs']->getId();
+$td = function ($t) use ($x) {
+	call('ecsDayMaxWatch', energyManager::buildEquips($t, 660, null), $t);
+	return (string) $x['ecs']->getCmd(null, 'thermostat_done')->execCmd();
+};
+$tn = time();
+check('TD1 thermostat pas encore atteint aujourd\'hui : 0', $td($tn) === '0');
+cache::set('energyManager::ecs_done::' . $eid, date('Ymd', $tn));
+check('TD2 thermostat atteint aujourd\'hui : 1', $td($tn) === '1');
+check('TD3 le lendemain : de nouveau 0', $td($tn + 86400) === '0');
+
 /* ---------- 13. Mode simulation : seule la valeur « 0 » exacte donne le mode réel ---------- */
 // toute autre valeur (illisible, vide de sens, « 2 », « oui »...) est une simulation : par sécurité, aucun ordre n'est envoyé
 foreach (array('abc', 'oui', '2', '00', ' 0', 'false', 'off') as $v) {

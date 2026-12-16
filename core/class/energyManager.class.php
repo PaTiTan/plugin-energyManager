@@ -2996,6 +2996,11 @@ class energyManager extends eqLogic {
 				continue;
 			}
 			$key = 'energyManager::ecs_tmax::' . $e['id'];
+			// thermostat atteint aujourd'hui (voir ecsThermostatWatch) : voyant de la case du ballon, remis à 0 chaque nouveau jour
+			$eqd = eqLogic::byId($e['id']);
+			if (is_object($eqd)) {
+				$eqd->checkAndUpdateCmd('thermostat_done', ((string) cache::byKey('energyManager::ecs_done::' . $e['id'])->getValue('') === date('Ymd', $_now)) ? 1 : 0);
+			}
 			$prev = (string) cache::byKey($key)->getValue('');
 			$heating = !empty($e['is_on']) && (float) $e['power_real'] > (float) $e['zero_threshold'];
 			// une chauffe a eu lieu aujourd'hui : coupée avant le thermostat, elle pourra reprendre (voir energyManagerEngine::wants)
@@ -3862,6 +3867,7 @@ class energyManager extends eqLogic {
 		if ($type === 'ecs') {
 			$this->createCmd('force_edf', 'Compléter avec EDF', 'action', 'other');
 			$this->createCmd('water_max', 'Eau : maximum du jour', 'info', 'numeric', '°C');
+			$this->createCmd('thermostat_done', 'Thermostat atteint aujourd\'hui', 'info', 'numeric'); // 1 = chauffe terminée aujourd'hui : voyant vert de la case du ballon
 			$this->createCmd('ecs_cap', 'Prêt batterie : plafond manuel', 'info', 'numeric', 'W');
 			$this->createCmd('ecs_cap_set', 'Prêt batterie : régler le plafond', 'action', 'message'); // « 1000 » ou « auto »
 		}
@@ -3961,6 +3967,7 @@ class energyManager extends eqLogic {
 				$entry['ecs'] = array('water' => is_numeric($wv) ? round((float) $wv, 1) : null, 'water_id' => $cid($wc),
 					'min' => $cfgT('min_temp', 50),
 					'max' => is_numeric($mx) ? (float) $mx : null, 'max_id' => $cid($wm), 'ok' => $cfgT('ok_temp', 52), 'ko' => $cfgT('ko_temp', 50),
+					'done' => ((string) cache::byKey('energyManager::ecs_done::' . $eq->getId())->getValue('') === date('Ymd')) ? 1 : 0, 'done_id' => $cid($eq->getCmd(null, 'thermostat_done')),
 					'cap' => is_numeric(self::cfg('ecs_cap_' . $eq->getId(), '')) ? (float) self::cfg('ecs_cap_' . $eq->getId(), '') : null, 'cap_id' => $cid($eq->getCmd(null, 'ecs_cap')), 'cap_set_id' => $cid($eq->getCmd(null, 'ecs_cap_set')));
 			}
 			if ($eq->getConfiguration('eqType') === 'clim') {

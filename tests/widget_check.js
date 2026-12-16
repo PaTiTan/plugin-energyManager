@@ -477,21 +477,22 @@ for (const v of ['dashboard', 'mobile']) {
 	w.__update['88']({ value: '' })
 	check(v + ' WE6b valeur vide : retour à auto', /class="led g" data-ecled/.test(w['cons-u1'].innerHTML))
 }
-// voyant du ballon dans un coin de sa case : vert si l'eau est montée à « ok » aujourd'hui, rouge si elle n'a pas atteint « ko »
-const ecsV = (max) => Object.assign({}, ecsT, { ecs: Object.assign({}, ecsT.ecs, { max, max_id: 78, ok: 52, ko: 50 }) })
+// voyant du ballon dans un coin de sa case : vert quand la chauffe thermostatique est atteinte aujourd'hui, rouge sinon
+const ecsV = (done) => Object.assign({}, ecsT, { ecs: Object.assign({}, ecsT.ecs, { done, done_id: 78 }) })
 for (const v of ['dashboard', 'mobile']) {
-	const g = run(scriptOf(v), {}, [ecsV(53.4)])['cons-u1'].innerHTML
-	check(v + ' : ballon monté à 53,4 °C : voyant vert', g.includes('ecs_ok.png') && !g.includes('ecs_ko.png') && g.includes('53,4 °C'))
-	const r = run(scriptOf(v), {}, [ecsV(47)])['cons-u1'].innerHTML
-	check(v + ' : ballon resté à 47 °C : voyant rouge', r.includes('ecs_ko.png') && !r.includes('ecs_ok.png'))
-	const n = run(scriptOf(v), {}, [ecsV(51)])['cons-u1'].innerHTML
-	check(v + ' : ballon à 51 °C (entre les deux) : pas de voyant', !n.includes('ecs_ok.png') && !n.includes('ecs_ko.png'))
+	const g = run(scriptOf(v), {}, [ecsV(1)])['cons-u1'].innerHTML
+	check(v + ' : thermostat atteint aujourd\'hui : voyant vert', g.includes('ecs_ok.png') && !g.includes('ecs_ko.png') && g.includes('hermostat atteint'))
+	const r = run(scriptOf(v), {}, [ecsV(0)])['cons-u1'].innerHTML
+	check(v + ' : thermostat pas atteint : voyant rouge', r.includes('ecs_ko.png') && !r.includes('ecs_ok.png'))
 	const u = run(scriptOf(v), {}, [ecsV(null)])['cons-u1'].innerHTML
-	check(v + ' : rien relevé aujourd\'hui : voyant rouge', u.includes('ecs_ko.png'))
-	const k = run(scriptOf(v), {}, [ecsV(52)])['cons-u1'].innerHTML
-	check(v + ' : exactement 52 °C : vert', k.includes('ecs_ok.png'))
+	check(v + ' : état inconnu : voyant rouge (pas atteint)', u.includes('ecs_ko.png') && !u.includes('ecs_ok.png'))
+	const w = run(scriptOf(v), {}, [ecsV(0)])
+	w.__update['78']({ value: '1' })
+	check(v + ' : suivi en direct : le voyant passe au vert quand le thermostat est atteint', w['cons-u1'].innerHTML.includes('ecs_ok.png') && !w['cons-u1'].innerHTML.includes('ecs_ko.png'))
+	w.__update['78']({ value: '0' })
+	check(v + ' : et repasse au rouge (nouveau jour)', w['cons-u1'].innerHTML.includes('ecs_ko.png'))
 	check(v + ' : radiateur : pas de voyant', !run(scriptOf(v), {}, [tile({})])['cons-u1'].innerHTML.includes('ecsm'))
-	check(v + ' : maximum du jour suivi en direct', /c\.ecs\.max_id/.test(scriptOf(v)))
+	check(v + ' : voyant suivi en direct', /c\.ecs\.done_id/.test(scriptOf(v)))
 }
 check('icônes du voyant livrées', fs.existsSync(path.join(__dirname, '..', 'core', 'img', 'ecs_ok.png')) && fs.existsSync(path.join(__dirname, '..', 'core', 'img', 'ecs_ko.png')))
 check('aperçu : MONTERAIT et BAISSERAIT colorés', /'MONTERAIT'\s*:\s*'on'/.test(scriptOf('dashboard')) && /'BAISSERAIT'\s*:\s*'off'/.test(scriptOf('dashboard')))

@@ -275,19 +275,15 @@
 					+ '<input type="range" class="ecin" data-e="' + i + '" min="0" max="2000" step="100" value="' + w + '" title="Puissance maximale que la batterie peut ajouter au solaire et à EDF pour ce ballon"></div>'
 					+ '<span class="led ' + (man ? 'r' : 'g') + '" data-ecled="' + i + '" title="' + (man ? 'Plafond manuel ' + w + ' W : clic pour rendre la main au plugin' : 'Le plugin décide de ce que la batterie prête au ballon') + '"></span></div>'
 			}
-			// voyant du ballon (coin de la case) : vert si l'eau est montée à « ok » dans la journée, rouge si elle n'a pas atteint « ko »,
-			// rien entre les deux ; « max » = maximum du jour de l'eau (commande « Eau : maximum du jour »)
+			// voyant du ballon (coin de la case) : vert quand la chauffe thermostatique est atteinte aujourd'hui (commande « Thermostat atteint »), rouge sinon
 			function ecsMark(c) {
-				var e = c.ecs, img = 'plugins/energyManager/core/img/'
-				var mx = (e.max === null || e.max === undefined || e.max === '' || isNaN(parseFloat(e.max))) ? null : parseFloat(e.max)
-				if (mx !== null && mx >= num(e.ok)) {
-					return '<img class="ecsm" src="' + img + 'ecs_ok.png" alt="" title="Eau montée à ' + deg(mx) + ' aujourd\'hui (au moins ' + Math.round(num(e.ok)) + ' °C)">'
+				var img = 'plugins/energyManager/core/img/'
+				if (String(c.ecs.done) === '1') {
+					return '<img class="ecsm" src="' + img + 'ecs_ok.png" alt="" title="Thermostat atteint aujourd\'hui : la chauffe est terminée">'
 				}
-				if (mx === null || mx < num(e.ko)) {
-					return '<img class="ecsm" src="' + img + 'ecs_ko.png" alt="" title="Eau pas montée à ' + Math.round(num(e.ko)) + ' °C aujourd\'hui' + (mx !== null ? ' (maximum ' + deg(mx) + ')' : '') + '">'
-				}
-				return ''
+				return '<img class="ecsm" src="' + img + 'ecs_ko.png" alt="" title="Thermostat pas encore atteint aujourd\'hui">'
 			}
+
 			// encadré « Si piloté » : verdict en gras puis raison ; small = version réduite de la case Batterie
 			function previewHtml(t, small) {
 				var i = t.indexOf(' — '), w = (i >= 0) ? t.slice(0, i) : t, r = (i >= 0) ? t.slice(i + 3) : ''
@@ -685,6 +681,7 @@
 				if (c.ecs) {
 					hook(c.ecs.water_id, function (o) { consumers[i].ecs.water = val(o); schedule() })
 					hook(c.ecs.max_id, function (o) { consumers[i].ecs.max = val(o); schedule() })
+					hook(c.ecs.done_id, function (o) { consumers[i].ecs.done = val(o); schedule() })
 					hook(c.ecs.cap_id, function (o) { var v = val(o); consumers[i].ecs.cap = (v === '' || v === null || isNaN(parseFloat(v))) ? null : parseFloat(v); schedule() })
 				}
 				if (c.clim) {
