@@ -1521,6 +1521,14 @@ class energyManagerEngine {
 			}
 		}
 		$power = ($ecs !== null) ? max(1.0, (float) $ecs['power_theo']) : 2000.0;
+		if ($ecs !== null && isset($ecs['loan_cap']) && is_numeric($ecs['loan_cap'])) {
+			// réglage manuel (curseur de la case du ballon, voyant rouge) : la décharge totale de la batterie est bornée à cette valeur,
+			// quels que soient le SOC, la prévision et le mode ; au-delà, le ballon est coupé comme pour toute limite de prêt
+			$cap = max(0.0, (float) $ecs['loan_cap']);
+			return ((float) $drawW <= $cap)
+				? array('ok' => true, 'why' => 'prêt au ballon réglé à la main : maximum ' . round($cap) . ' W (décharge ' . round((float) $drawW) . ' W)', 'min_soc' => 0.0, 'max_w' => $cap)
+				: array('ok' => false, 'why' => 'prêt au ballon réglé à la main : ' . round((float) $drawW) . ' W > ' . round($cap) . ' W', 'min_soc' => 0.0, 'max_w' => $cap);
+		}
 		if (!empty($s['instant'])) {
 			// mode instantané : la batterie complète le ballon tant que son SOC dépasse la jauge (réserve de nuit, ou le plancher manuel s'il est plus haut)
 			$jauge = max($reserve, isset($cfg['ecs_loan_min_soc']) ? (float) $cfg['ecs_loan_min_soc'] : 0.0);

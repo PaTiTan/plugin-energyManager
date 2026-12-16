@@ -312,6 +312,19 @@ $lo = energyManagerEngine::ecsLoan(array_merge($sL, array('soc' => 30, 'forecast
 check('U3 ecsLoan : prévision grise, SOC 30 % sous la réserve : refusé', !$lo['ok'] && $lo['min_soc'] == 50 && strpos($lo['why'], 'SOC') !== false);
 $lo = energyManagerEngine::ecsLoan(array_merge($sL, array('soc' => 30)), array_merge($cfgL, array('night_reserve' => 50)), array($onEcs), 100);
 check('U4 ecsLoan : prévision généreuse, SOC 30 % : la nuit est couverte, prêt accordé', $lo['ok'] && $lo['min_soc'] < 30);
+// plafond manuel du prêt (curseur de la case du ballon) : remplace les limites automatiques, SOC compris
+$manE = array_merge($onEcs, array('loan_cap' => 1000));
+$sNo = array_merge($sL, array('forecast_hourly' => null, 'forecast_kwh' => null, 'soc' => 5));
+$lo = energyManagerEngine::ecsLoan($sNo, $cfgL, array($manE), 900);
+check('U5 prêt réglé à la main : 900 W sous 1000 W accordés malgré SOC 5 % et sans prévision', $lo['ok'] && $lo['max_w'] == 1000 && strpos($lo['why'], 'à la main') !== false);
+$lo = energyManagerEngine::ecsLoan($sNo, $cfgL, array($manE), 1100);
+check('U6 prêt réglé à la main : 1100 W au-dessus de 1000 W refusés', !$lo['ok'] && $lo['max_w'] == 1000);
+$lo = energyManagerEngine::ecsLoan(array_merge($sNo, array('instant' => true)), $cfgL, array($manE), 900);
+check('U7 prêt réglé à la main : même en mode instantané', $lo['ok'] && $lo['max_w'] == 1000);
+$lo = energyManagerEngine::ecsLoan($sNo, $cfgL, array(array_merge($onEcs, array('loan_cap' => 0))), 50);
+check('U8 prêt réglé à 0 W : la moindre décharge est refusée', !$lo['ok'] && $lo['max_w'] == 0);
+$lo = energyManagerEngine::ecsLoan($sL, $cfgL, array(array_merge($onEcs, array('loan_cap' => null))), 800);
+check('U9 sans plafond manuel (null) : calcul automatique inchangé', $lo['ok'] && strpos($lo['why'], 'à la main') === false);
 
 // 26g. SOC suffisant : la batterie peut compenser (pas de coupure)
 $r = energyManagerEngine::decide(base(array('soc' => 80, 'pv' => 1500, 'grid' => 0, 'batt' => -800,

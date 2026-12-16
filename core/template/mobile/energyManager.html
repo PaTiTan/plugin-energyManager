@@ -53,6 +53,9 @@
 		.emw-#uid# .pvb.sm { margin-top:0; padding:1px 4px; font-size:9px; line-height:1.2 } .emw-#uid# .pvb.sm .pvh { font-size:8px } .emw-#uid# .pvb.sm .pvt { -webkit-line-clamp:2 }
 		.emw-#uid# .v-on { color:#3ecf63 } .emw-#uid# .v-off { color:#d9534f } .emw-#uid# .v-wait { color:#f5a623 } .emw-#uid# .v-keep { color:#8fb0c4 } .emw-#uid# .v-tesla { color:#4a90d9 }
 		.emw-#uid# .tile .led { width:12px; height:12px; float:right }
+		.emw-#uid# .tile .ecap { display:flex; align-items:center; gap:6px; margin-top:5px } .emw-#uid# .tile .ecap .led { float:none; flex:0 0 auto }
+		.emw-#uid# .tile .ecap .ltk { position:relative; flex:1 1 auto; height:16px; border-radius:8px; background:rgba(11,22,32,.55); overflow:hidden } .emw-#uid# .tile .ecap .lf { position:absolute; left:0; top:0; bottom:0; border-radius:8px; opacity:.62; background:#4ec9b0 }
+		.emw-#uid# .tile .ecap .lv { position:absolute; left:0; right:0; text-align:center; line-height:16px; font-size:11px; font-weight:700; color:#fff; pointer-events:none; text-shadow:0 0 3px #0b1620; font-variant-numeric:tabular-nums } .emw-#uid# .tile .ecap .ecin { position:absolute; left:0; top:0; width:100%; height:100%; margin:0; opacity:0; cursor:pointer }
 		.emw-#uid# .tile .ecsm { float:left; width:16px; height:16px }
 		.emw-#uid# .tile .clm { font-size:11px; color:#8fb0c4 }
 		.emw-#uid# .tile .mid { margin-top:3px } .emw-#uid# .tile .mid .btn { padding:0 6px }
@@ -231,7 +234,7 @@
 					wrapped(o)
 				}
 			}
-			var pendingR = null, lastHtml = ''
+			var pendingR = null, lastHtml = '', ecDrag = false
 			// aperçu « si piloté » : affiché seulement là où le plugin ne commande pas réellement
 			var head = { 'ALLUMERAIT': 'on', 'COUPERAIT': 'off', 'ATTENDRAIT': 'wait', 'RESTERAIT': 'keep', 'TESLA': 'tesla', 'MONTERAIT': 'on', 'BAISSERAIT': 'off', 'RÉGLÉE': 'keep', 'RÉGLERAIT': 'on', 'INCHANGÉES': 'keep' }
 			// température « 21,5 °C » (virgule, une décimale) ; vide si inconnue
@@ -262,7 +265,15 @@
 			// case ballon : température de l'eau lue par sa sonde (« eau ? » si inconnue, pas un faux 0,0 °C) et minimum du jour
 			function ecsLine(c) {
 				var e = c.ecs
-				return '<div class="clm">eau ' + (deg(e.water) !== '' ? deg(e.water) : '?') + (e.min !== null && e.min !== undefined && e.min !== '' ? ' · mini ' + Math.round(num(e.min)) + ' °C' : '') + '</div>'
+				return '<div class="clm">eau ' + (deg(e.water) !== '' ? deg(e.water) : '?') + '</div>'
+			}
+			// plafond manuel de ce que la batterie peut ajouter au solaire et à EDF pour le ballon : 0 à 2000 W par pas de 100 ; voyant vert = le plugin décide, rouge = valeur choisie
+			function ecsCapBox(c, i) {
+				var cap = c.ecs.cap, man = (cap !== null && cap !== undefined && cap !== '' && isFinite(parseFloat(cap)))
+				var w = man ? Math.max(0, Math.min(2000, Math.round(parseFloat(cap)))) : 0
+				return '<div class="ecap"><div class="ltk"><div class="lf" style="width:' + (w / 20) + '%"></div><span class="lv">' + (man ? w + ' W' : 'auto') + '</span>'
+					+ '<input type="range" class="ecin" data-e="' + i + '" min="0" max="2000" step="100" value="' + w + '" title="Puissance maximale que la batterie peut ajouter au solaire et à EDF pour ce ballon"></div>'
+					+ '<span class="led ' + (man ? 'r' : 'g') + '" data-ecled="' + i + '" title="' + (man ? 'Plafond manuel ' + w + ' W : clic pour rendre la main au plugin' : 'Le plugin décide de ce que la batterie prête au ballon') + '"></span></div>'
 			}
 			// voyant du ballon (coin de la case) : vert si l'eau est montée à « ok » dans la journée, rouge si elle n'a pas atteint « ko »,
 			// rien entre les deux ; « max » = maximum du jour de l'eau (commande « Eau : maximum du jour »)
@@ -641,9 +652,9 @@
 					var on = isClim ? (String(c.clim.mode || '') !== '' && c.clim.mode !== 'Arrêt') : (c.status === 'ON')
 					html += '<div class="tile ' + (on ? 'on' : '') + (c.piloted ? '' : ' unpiloted') + '">'
 						+ '<span class="led ' + (c.piloted ? 'g' : 'r') + '" data-i="' + i + '" title="Piloté par energyManager : cliquer pour changer"></span>'
-						+ (c.ecs ? ecsMark(c) : '') + esc(c.name) + (isClim ? climBox(c, i) : '<b>' + Math.round(c.power) + ' W</b>' + esc(c.status) + (c.ecs ? ecsLine(c) : '')) + previewBox(c, real) + '</div>'
+						+ (c.ecs ? ecsMark(c) : '') + esc(c.name) + (isClim ? climBox(c, i) : '<b>' + Math.round(c.power) + ' W</b>' + esc(c.status) + (c.ecs ? ecsLine(c) + ecsCapBox(c, i) : '')) + previewBox(c, real) + '</div>'
 				})
-				if (html !== lastHtml) { document.getElementById('cons-' + uid).innerHTML = html; lastHtml = html }
+				if (html !== lastHtml && !ecDrag) { document.getElementById('cons-' + uid).innerHTML = html; lastHtml = html }
 				fit()
 			}
 			var chDrag = null // glissement du curseur de charge en cours : { saved: choix d'avant }
@@ -674,6 +685,7 @@
 				if (c.ecs) {
 					hook(c.ecs.water_id, function (o) { consumers[i].ecs.water = val(o); schedule() })
 					hook(c.ecs.max_id, function (o) { consumers[i].ecs.max = val(o); schedule() })
+					hook(c.ecs.cap_id, function (o) { var v = val(o); consumers[i].ecs.cap = (v === '' || v === null || isNaN(parseFloat(v))) ? null : parseFloat(v); schedule() })
 				}
 				if (c.clim) {
 					hook(c.clim.mode_id, function (o) { consumers[i].clim.mode = String(val(o)); schedule() })
@@ -784,9 +796,35 @@
 					if (k && k.clim) { jeedom.cmd.execute({ id: (t.getAttribute('data-mid') === 'cool') ? k.clim.mid_cool_id : k.clim.mid_heat_id }) }
 					return
 				}
+				// voyant du curseur du ballon : rend la main au plugin (sans effet s'il l'a déjà)
+				if (t.getAttribute('data-ecled') !== null) {
+					var e1 = consumers[parseInt(t.getAttribute('data-ecled'), 10)]
+					if (e1 && e1.ecs && e1.ecs.cap !== null && e1.ecs.cap !== undefined) {
+						if (e1.ecs.cap_set_id) { jeedom.cmd.execute({ id: e1.ecs.cap_set_id, value: { message: 'auto' } }) }
+						e1.ecs.cap = null; render()
+					}
+					return
+				}
 				if (t.getAttribute('data-i') === null) { return }
 				var c = consumers[parseInt(t.getAttribute('data-i'), 10)]
 				jeedom.cmd.execute({ id: c.piloted ? c.pilot_off_id : c.pilot_on_id })
+			}
+			// curseur du ballon : pendant le glissement la case n'est pas redessinée ; au relâchement l'ordre part et le voyant passe au rouge
+			document.getElementById('cons-' + uid).oninput = function (ev) {
+				var t = ev.target
+				if (!t || !t.getAttribute || t.getAttribute('data-e') === null) { return }
+				ecDrag = true
+				try { var lv = t.parentNode.querySelector('.lv'), lf = t.parentNode.querySelector('.lf'), w0 = Math.round(num(t.value)); lv.textContent = w0 + ' W'; lf.style.width = (w0 / 20) + '%' } catch (e) {}
+			}
+			document.getElementById('cons-' + uid).onchange = function (ev) {
+				var t = ev.target
+				if (!t || !t.getAttribute || t.getAttribute('data-e') === null) { return }
+				ecDrag = false
+				var c = consumers[parseInt(t.getAttribute('data-e'), 10)]
+				if (!c || !c.ecs) { return }
+				var w = Math.max(0, Math.min(2000, Math.round(num(t.value) / 100) * 100))
+				if (c.ecs.cap_set_id) { jeedom.cmd.execute({ id: c.ecs.cap_set_id, value: { message: String(w) } }) }
+				c.ecs.cap = w; render()
 			}
 			render()
 		})()

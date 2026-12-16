@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.23.0
+
+Prêt de la batterie au ballon réglable à la main.
+
+- Dans la case du ballon d'eau chaude, « mini 50 °C » disparaît et un **curseur de 0 à 2000 W (par pas de 100)** apparaît en bas, avec un voyant à sa droite : **vert** = le plugin décide du prêt de la batterie (comme avant), **rouge** = valeur choisie à la main. Un clic sur le voyant rouge rend la main au plugin.
+- En rouge, la valeur est la décharge totale de la batterie à ne pas dépasser (talon de la maison compris) : le SOC, la prévision et le mode instantané ne comptent plus pour ce prêt. Au-delà, le ballon est coupé comme pour toute limite de prêt. Le plugin ne règle pas la puissance de la batterie, il coupe le ballon (tout ou rien) si la limite est dépassée plus longtemps que le délai de maintien.
+- Deux nouvelles commandes sur le ballon : « Prêt batterie : plafond manuel » (info) et « Prêt batterie : régler le plafond » (action, message « 1000 » ou « auto »).
+
 ## 0.22.0
 
 Messages de chauffe du ballon.

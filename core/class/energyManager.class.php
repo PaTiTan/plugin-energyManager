@@ -1150,6 +1150,34 @@ class energyManager extends eqLogic {
 		}
 	}
 
+	/**
+	 * Curseur de la case du ballon : « auto » rend la main au plugin (voyant vert) ; un nombre de W (0 à 2000) devient le plafond de ce que
+	 * la batterie peut ajouter au solaire et à EDF pour ce ballon (voyant rouge ; voir energyManagerEngine::ecsLoan).
+	 */
+	public static function setEcsCap($_eqId, $_value) {
+		$eq = eqLogic::byId($_eqId);
+		if (!is_object($eq) || $eq->getEqType_name() !== 'energyManager' || $eq->getConfiguration('eqType') !== 'ecs') {
+			return;
+		}
+		$v = trim((string) $_value);
+		if ($v === 'auto') {
+			config::save('ecs_cap_' . $eq->getId(), '', 'energyManager');
+			log::add('energyManager', 'info', $eq->getName() . ' : prêt de la batterie au ballon : le plugin décide de nouveau.');
+			$shown = '';
+		} elseif (is_numeric($v) && (float) $v >= 0) {
+			$w = (int) round(min(2000.0, (float) $v));
+			config::save('ecs_cap_' . $eq->getId(), (string) $w, 'energyManager');
+			log::add('energyManager', 'info', $eq->getName() . ' : prêt de la batterie au ballon réglé à la main à ' . $w . ' W (curseur du widget).');
+			$shown = $w;
+		} else {
+			return;
+		}
+		if (is_array(self::$_cfgMemo)) {
+			self::$_cfgMemo['ecs_cap_' . $eq->getId()] = (string) $shown;
+		}
+		$eq->checkAndUpdateCmd('ecs_cap', $shown);
+	}
+
 	public static function engineConfig() {
 		// valeurs numériques lues par cfgNum : une saisie illisible (« 4 000 », « abc ») donne le défaut, jamais 0
 		// (un maximum Hoymiles ou onduleur à 0 couperait la production ou ferait croire à des mesures incohérentes)
@@ -2180,6 +2208,8 @@ class energyManager extends eqLogic {
 				$t = self::readCmd($eq->getConfiguration('cmd_water_temp'));
 				$e['water_temp'] = ($t !== null && is_numeric($t['value'])) ? (float) $t['value'] : null;
 				$e['min_temp'] = self::eqNum($eq, 'min_temp', 50);
+				$cv = trim((string) self::cfg('ecs_cap_' . $eq->getId(), ''));
+				$e['loan_cap'] = is_numeric($cv) ? max(0.0, min(2000.0, (float) $cv)) : null; // curseur de la case du ballon (null : le plugin décide)
 				$e['done_today'] = ((string) cache::byKey('energyManager::ecs_done::' . $eq->getId())->getValue('') === date('Ymd'));
 				// température minimale atteinte à un moment de la journée (voir ecsThermostatWatch) : une seule chauffe par jour
 				$e['hot_today'] = ((string) cache::byKey('energyManager::ecs_hot::' . $eq->getId())->getValue('') === date('Ymd'));
@@ -3832,6 +3862,8 @@ class energyManager extends eqLogic {
 		if ($type === 'ecs') {
 			$this->createCmd('force_edf', 'Compléter avec EDF', 'action', 'other');
 			$this->createCmd('water_max', 'Eau : maximum du jour', 'info', 'numeric', '°C');
+			$this->createCmd('ecs_cap', 'Prêt batterie : plafond manuel', 'info', 'numeric', 'W');
+			$this->createCmd('ecs_cap_set', 'Prêt batterie : régler le plafond', 'action', 'message'); // « 1000 » ou « auto »
 		}
 	}
 
@@ -3928,7 +3960,8 @@ class energyManager extends eqLogic {
 				};
 				$entry['ecs'] = array('water' => is_numeric($wv) ? round((float) $wv, 1) : null, 'water_id' => $cid($wc),
 					'min' => $cfgT('min_temp', 50),
-					'max' => is_numeric($mx) ? (float) $mx : null, 'max_id' => $cid($wm), 'ok' => $cfgT('ok_temp', 52), 'ko' => $cfgT('ko_temp', 50));
+					'max' => is_numeric($mx) ? (float) $mx : null, 'max_id' => $cid($wm), 'ok' => $cfgT('ok_temp', 52), 'ko' => $cfgT('ko_temp', 50),
+					'cap' => is_numeric(self::cfg('ecs_cap_' . $eq->getId(), '')) ? (float) self::cfg('ecs_cap_' . $eq->getId(), '') : null, 'cap_id' => $cid($eq->getCmd(null, 'ecs_cap')), 'cap_set_id' => $cid($eq->getCmd(null, 'ecs_cap_set')));
 			}
 			if ($eq->getConfiguration('eqType') === 'clim') {
 				$global = self::climIsGlobal($eq);
@@ -4127,6 +4160,10 @@ class energyManagerCmd extends cmd {
 			} else {
 				energyManager::engageEquipment($eq);
 			}
+			return;
+		}
+		if ($id === 'ecs_cap_set') {
+			energyManager::setEcsCap($eq->getId(), isset($_options['message']) ? (string) $_options['message'] : '');
 			return;
 		}
 		if ($id === 'force_edf') {

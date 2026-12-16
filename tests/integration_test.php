@@ -599,6 +599,29 @@ foreach ((isset($dl['msgs']) ? $dl['msgs'] : array()) as $mm) { $subs[] = $mm['s
 check('EM4 un cycle publie les deux messages du ballon dans l\'onglet Messages (type explication) et vide la file', in_array('ecs_start_' . $eid, $subs, true) && in_array('ecs_stop_' . $eid, $subs, true)
 	&& (string) cache::byKey('energyManager::ecs_events')->getValue('') === '' && $dl['msgs'][count($dl['msgs']) - 1]['k'] === 'expl');
 
+/* ---------- Ballon : plafond manuel du prêt de la batterie (curseur de la case, v0.23) ---------- */
+$m = setup();
+$x = fullInstall($m);
+$eid = $x['ecs']->getId();
+$loanCap = function () use ($eid) {
+	foreach (energyManager::buildEquips(time(), 720, null) as $e) { if ($e['id'] == $eid) { return $e['loan_cap']; } }
+	return 'absent';
+};
+check('EC1 sans réglage : pas de plafond (automatique)', $loanCap() === null);
+energyManager::setEcsCap($eid, '1000');
+check('EC2 réglé à 1000 W : mémorisé, lu par l\'équipement, publié sur sa commande', $loanCap() === 1000.0 && (string) config::$d['ecs_cap_' . $eid] === '1000' && (float) $x['ecs']->getCmd(null, 'ecs_cap')->execCmd() === 1000.0);
+energyManager::setEcsCap($eid, '3500');
+check('EC3 valeur trop haute : bornée à 2000 W', $loanCap() === 2000.0);
+energyManager::setEcsCap($eid, 'abc');
+energyManager::setEcsCap($eid, '-50');
+check('EC4 valeur illisible ou négative : ignorée, le réglage précédent reste', $loanCap() === 2000.0);
+energyManager::setEcsCap($eid, '0');
+check('EC5 réglé à 0 W : plafond de 0 (la batterie ne prête rien), pas « automatique »', $loanCap() === 0.0);
+energyManager::setEcsCap($eid, 'auto');
+check('EC6 « auto » : le plugin décide de nouveau, commande vidée', $loanCap() === null && (string) $x['ecs']->getCmd(null, 'ecs_cap')->execCmd() === '');
+energyManager::setEcsCap($x['rad']->getId(), '800');
+check('EC7 équipement qui n\'est pas un ballon : ignoré', !isset(config::$d['ecs_cap_' . $x['rad']->getId()]) || (string) config::$d['ecs_cap_' . $x['rad']->getId()] === '');
+
 /* ---------- 13. Mode simulation : seule la valeur « 0 » exacte donne le mode réel ---------- */
 // toute autre valeur (illisible, vide de sens, « 2 », « oui »...) est une simulation : par sécurité, aucun ordre n'est envoyé
 foreach (array('abc', 'oui', '2', '00', ' 0', 'false', 'off') as $v) {

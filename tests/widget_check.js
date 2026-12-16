@@ -450,12 +450,32 @@ for (const v of ['dashboard', 'mobile']) {
 const ecsT = { eq: 9, name: 'Ballon', type: 'ecs', piloted: 1, power: 0, status: 'OFF', preview: '', ecs: { water: 44.2, water_id: 77, min: 50 } }
 for (const v of ['dashboard', 'mobile']) {
 	const h = run(scriptOf(v), {}, [ecsT])['cons-u1'].innerHTML
-	check(v + ' : ballon, eau et minimum affichés', h.includes('eau 44,2 °C · mini 50 °C'))
+	check(v + ' : ballon, eau affichée sans « mini »', h.includes('eau 44,2 °C') && !h.includes('mini'))
 	const h2 = run(scriptOf(v), {}, [Object.assign({}, ecsT, { ecs: { water: null, water_id: 0, min: 50 } })])['cons-u1'].innerHTML
-	check(v + ' : ballon, sonde inconnue : « eau ? », pas de faux 0,0 °C', h2.includes('eau ? · mini 50 °C') && !h2.includes('0,0 °C'))
+	check(v + ' : ballon, sonde inconnue : « eau ? », pas de faux 0,0 °C', h2.includes('eau ?') && !h2.includes('0,0 °C') && !h2.includes('mini'))
 	const h3 = run(scriptOf(v), {}, [tile({})])['cons-u1'].innerHTML
 	check(v + ' : radiateur : pas de ligne « eau »', !h3.includes('eau '))
 	check(v + ' : sonde du ballon suivie en direct', /c\.ecs\.water_id/.test(scriptOf(v)))
+}
+// curseur du prêt de la batterie au ballon : 0 à 2000 W par pas de 100, voyant vert (plugin) / rouge (manuel)
+const ecsC = (cap) => Object.assign({}, ecsT, { ecs: Object.assign({}, ecsT.ecs, { cap, cap_id: 88, cap_set_id: 89 }) })
+for (const v of ['dashboard', 'mobile']) {
+	const hc = run(scriptOf(v), {}, [ecsC(null)])['cons-u1'].innerHTML
+	check(v + ' WE1 curseur du ballon : 0-2000 W par 100, voyant vert, « auto »', /<input[^>]*type="range"[^>]*data-e="0"[^>]*max="2000"[^>]*step="100"|<input[^>]*data-e="0"[^>]*max="2000"[^>]*step="100"/.test(hc) && hc.includes('data-ecled="0"') && /led g"[^>]*data-ecled|data-ecled="0"[^>]*>/.test(hc) && /class="led g" data-ecled/.test(hc) && hc.includes('auto'))
+	const hm = run(scriptOf(v), {}, [ecsC(1000)])['cons-u1'].innerHTML
+	check(v + ' WE2 plafond manuel 1000 W : voyant rouge, valeur et barre à moitié', /class="led r" data-ecled/.test(hm) && hm.includes('1000 W') && hm.includes('width:50%'))
+	const w = run(scriptOf(v), {}, [ecsC(null)])
+	w['cons-u1'].onchange({ target: { getAttribute: (k) => (k === 'data-e' ? '0' : null), value: '1200' } })
+	check(v + ' WE3 déplacement du curseur : ordre « 1200 » au bon bouton, voyant rouge', w.__calls.filter((c) => String(c.id) === '89' && c.value.message === '1200').length === 1 && /class="led r" data-ecled/.test(w['cons-u1'].innerHTML) && w['cons-u1'].innerHTML.includes('1200 W'))
+	w['cons-u1'].onclick({ target: { getAttribute: (k) => (k === 'data-ecled' ? '0' : null) } })
+	check(v + ' WE4 clic sur le voyant rouge : retour « auto », voyant vert', w.__calls.filter((c) => String(c.id) === '89' && c.value.message === 'auto').length === 1 && /class="led g" data-ecled/.test(w['cons-u1'].innerHTML))
+	const n0 = w.__calls.length
+	w['cons-u1'].onclick({ target: { getAttribute: (k) => (k === 'data-ecled' ? '0' : null) } })
+	check(v + ' WE5 clic sur le voyant déjà vert : rien n\'est envoyé', w.__calls.length === n0)
+	w.__update['88']({ value: '500' })
+	check(v + ' WE6 mise à jour en direct du plafond (500 W puis vide = auto)', w['cons-u1'].innerHTML.includes('500 W'))
+	w.__update['88']({ value: '' })
+	check(v + ' WE6b valeur vide : retour à auto', /class="led g" data-ecled/.test(w['cons-u1'].innerHTML))
 }
 // voyant du ballon dans un coin de sa case : vert si l'eau est montée à « ok » aujourd'hui, rouge si elle n'a pas atteint « ko »
 const ecsV = (max) => Object.assign({}, ecsT, { ecs: Object.assign({}, ecsT.ecs, { max, max_id: 78, ok: 52, ko: 50 }) })
