@@ -86,5 +86,8 @@ foreach (array_unique($cm[1]) as $cls) {
 }
 check('classes utilisées par energyManager.class.php : toutes chargées par require_once' . ($missingReq ? ' (manque : ' . implode(', ', $missingReq) . ')' : ''), count($cm[1]) > 5 && !$missingReq);
 
+$info = json_decode((string) file_get_contents(__DIR__ . '/../plugin_info/info.json'), true);
+check('R-INFO plugin_info/info.json est un JSON valide avec id et version', is_array($info) && ($info['id'] ?? '') === 'energyManager' && preg_match('/^\d+\.\d+\.\d+$/', (string) ($info['version'] ?? '')) === 1);
+
 echo PHP_EOL . ($fail === 0 ? 'Tous les tests passent.' : $fail . ' test(s) en échec.') . PHP_EOL;
 exit($fail === 0 ? 0 : 1);

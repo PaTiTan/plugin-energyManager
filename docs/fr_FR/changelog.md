@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.20.2
+
+- Correction : le fichier de description du plugin (`info.json`) était vide en 0.20.1, Jeedom affichait « Plugin introuvable (json invalide) ». Il est restauré, et un test vérifie désormais qu'il reste valide.
+
 ## 0.20.1
 
 - Quand le cadre du widget est fixé, la hauteur des cases d'équipements est réservée : le schéma et l'encadré des limites ne changent plus de taille ni de place quand le pilotage passe du rouge au vert (les encadrés « Si piloté » disparaissent sans faire bouger le reste).
