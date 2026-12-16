@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.19.8
+
+Nouvel onglet **Plan** dans la fenêtre de messages.
+
+- En haut du panneau « Messages », deux onglets : **Messages** (comme avant) et **Plan**.
+- L'onglet Plan montre ce que le plugin prévoit : les plans des **24 dernières heures** (40 au plus), du plus récent au plus ancien, avec leur heure et l'étiquette **demandé** (bouton « Nouveau plan ») ou **auto**.
+- Un plan automatique n'y apparaît que s'il change nettement : EDF prévu du jour qui bouge d'au moins 0,5 kWh, ou batterie prévue le soir qui bouge d'au moins 5 points. Un plan demandé apparaît toujours.
+- Les plans ont leur propre liste : ils ne repoussent pas les autres messages et n'allument pas la pastille. L'onglet choisi reste ouvert quand le widget se redessine.
+
 ## 0.19.7
 
 Refonte du schéma du widget.
