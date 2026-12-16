@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.21.0
+
+Bilan mesuré et prudence apprise.
+
+- Nouvel onglet **Bilan** dans la fenêtre des messages : pour chaque jour, mois et saison, l'énergie achetée en heures pleines et en heures creuses, le renvoi au réseau, le solaire produit, l'autoconsommation, l'autonomie et la facture en euros, calculée avec les prix du kWh saisis dans les paramètres du plugin (figés au prix du jour). Les valeurs estimées (production bridée, pertes de la batterie) sont marquées « estimé ».
+- Le bilan compare le coût moyen d'un jour complet **piloté** à celui d'un jour de **référence** (simulation ou pilotage désactivé) pour chiffrer ce que le pilotage change. Un jour n'est « complet » que s'il est mesuré à 80 % au moins.
+- Cinq nouvelles commandes historisées : coût du jour, achat HP, achat HC, renvoi, autoconsommation (valeurs du dernier jour clos).
+- **Prudence apprise** : le plan compte le soleil que Solcast a réellement atteint 4 jours sur 5 sur les 30 derniers jours, au lieu du scénario « plus de nuages » de Solcast. Elle s'active à partir de 10 jours mesurés ; la phrase « Prudence apprise : … % » apparaît dans le plan du jour. Avant cela, le scénario de Solcast reste utilisé.
+- Les journées sont conservées 400 jours au format texte dans les paramètres du plugin.
+
 ## 0.20.2
 
 - Correction : le fichier de description du plugin (`info.json`) était vide en 0.20.1, Jeedom affichait « Plugin introuvable (json invalide) ». Il est restauré, et un test vérifie désormais qu'il reste valide.
