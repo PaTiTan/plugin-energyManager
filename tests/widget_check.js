@@ -221,6 +221,29 @@ for (const version of ['dashboard', 'mobile']) {
 	check(version + ' W-P5 widget redessiné : l\'onglet Plan reste choisi', w['dlg-u1'].style.display !== 'none' && / active/.test(w['dtab-p-u1'].className) && w['dlist-u1'].innerHTML.indexOf('Plan récent') !== -1)
 	w = run(code, Object.assign({}, base, { plan_val: planOk, dialog_val: dlg([]) }), [])
 	check(version + ' W-P6 aucun plan : texte d\'attente', w['dlist-u1'].innerHTML.indexOf('Aucun plan dans les dernières 24 h.') !== -1)
+	// v0.21 : onglet Bilan (jour / mois / saison, piloté contre référence, prudence apprise)
+	const grp = (k, over) => Object.assign({ k: k, m: 'R', ok: 1, today: false, n: 1, nok: 1, hp: 3, hc: 1, exp: 0.8, pv: 6, hid: 0.5, cost: 1.23, auto: 87, auton: 72, loss: null, cp: null, cr: null }, over)
+	const bil = JSON.stringify({ days: [grp('20261216', { today: true, ok: 0, nok: 0, hp: 1.5, hc: 2.25, cost: 0.7, loss: 0.4 }), grp('20261215')],
+		months: [grp('202612', { n: 2, nok: 1, cost: 1.93, cp: 1.23, cr: 2.4 })], seasons: [grp('2026H', { n: 2, nok: 1, cost: 1.93, cp: 1.23, cr: 2.4 })],
+		last30: grp('', {}), prudence: { ratio: 0.72, n: 30, text: 'Prudence apprise : 72 % (30 jours).' } })
+	const bclick = (w, per) => w['dlist-u1'].onclick({ target: { getAttribute: (k) => (k === 'data-b' ? per : null) } })
+	w = run(code, Object.assign({}, base, { plan_val: planOk, dialog_val: wp, bilan_val: bil }), [])
+	w['msg-u1'].onclick(); w['dtab-b-u1'].onclick()
+	const bj = w['dlist-u1'].innerHTML
+	check(version + ' WB1 onglet Bilan : jours, aujourd\'hui en tête, coût en euros', / active/.test(w['dtab-b-u1'].className) && !/ active/.test(w['dtab-m-u1'].className)
+		&& bj.indexOf('aujourd’hui') !== -1 && bj.indexOf('0,70 €') !== -1 && bj.indexOf('1,23 €') !== -1 && bj.indexOf('aujourd’hui') < bj.indexOf('15/12') && bj.indexOf('Explication') === -1)
+	check(version + ' WB2 prudence apprise affichée, estimations et jour incomplet signalés', bj.indexOf('Prudence apprise : 72 % (30 jours).') !== -1 && bj.indexOf('estimé') !== -1 && bj.indexOf('en cours') !== -1)
+	bclick(w, 'm')
+	const bm = w['dlist-u1'].innerHTML
+	check(version + ' WB3 période Mois : mois, coût et comparaison piloté / référence', bm.indexOf('12/2026') !== -1 && bm.indexOf('1,93 €') !== -1 && bm.indexOf('2,40 €') !== -1 && bm.indexOf('1,17') !== -1 && bm.indexOf('aujourd’hui') === -1)
+	bclick(w, 's')
+	check(version + ' WB4 période Saison : « Hiver 2026-2027 »', w['dlist-u1'].innerHTML.indexOf('Hiver 2026-2027') !== -1)
+	check(version + ' WB5 le bilan n\'allume pas la pastille', w['msgn-u1'].style.display === 'none')
+	w = run(code, Object.assign({}, base, { plan_val: planOk, dialog_val: wp, bilan_val: bil }), [])
+	check(version + ' WB6 widget redessiné : onglet Bilan et période Saison gardés', / active/.test(w['dtab-b-u1'].className) && w['dlist-u1'].innerHTML.indexOf('Hiver 2026-2027') !== -1)
+	w = run(code, Object.assign({}, base, { plan_val: planOk, dialog_val: wp, bilan_val: 'pas du json' }), [])
+	check(version + ' WB7 bilan illisible : pas d\'erreur, texte d\'attente', w['dlist-u1'].innerHTML.indexOf('Pas encore de bilan') !== -1)
+	w['dtab-m-u1'].onclick()
 	w['dtab-m-u1'].onclick(); w['msg-u1'].onclick()
 	delete globalThis.sessionStorage
 	// énergie du jour sur le schéma et encadré Limites en trois lignes

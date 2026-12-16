@@ -159,7 +159,7 @@
 			<div class="dtxt" id="dtxt-#uid#"></div>
 		</div>
 		<div class="ovl msgs" id="dlg-#uid#" style="display:none">
-			<div class="dlgh"><span class="dlgt"><a class="btn btn-xs btn-default" id="dtab-m-#uid#" title="Messages du plugin">Messages</a> <a class="btn btn-xs btn-default" id="dtab-p-#uid#" title="Plans calculés ces dernières 24 h">Plan</a> <a class="btn btn-xs btn-default" id="dplan-#uid#" title="Recalcule le plan et publie un nouveau message « plan du jour »">Nouveau plan</a></span><a class="btn btn-xs btn-default" id="dread-#uid#" title="Éteint la pastille : ne supprime aucun message">Tout lu</a><a class="btn btn-xs btn-default" id="dclose-#uid#">Fermer</a></div>
+			<div class="dlgh"><span class="dlgt"><a class="btn btn-xs btn-default" id="dtab-m-#uid#" title="Messages du plugin">Messages</a> <a class="btn btn-xs btn-default" id="dtab-p-#uid#" title="Plans calculés ces dernières 24 h">Plan</a> <a class="btn btn-xs btn-default" id="dtab-b-#uid#" title="Bilan mesuré : euros et kWh par jour, mois et saison">Bilan</a> <a class="btn btn-xs btn-default" id="dplan-#uid#" title="Recalcule le plan et publie un nouveau message « plan du jour »">Nouveau plan</a></span><a class="btn btn-xs btn-default" id="dread-#uid#" title="Éteint la pastille : ne supprime aucun message">Tout lu</a><a class="btn btn-xs btn-default" id="dclose-#uid#">Fermer</a></div>
 			<div class="dlist" id="dlist-#uid#"></div>
 		</div>
 		<div class="ovl vacp" id="vacp-#uid#" style="display:none">
@@ -210,7 +210,7 @@
 			var V = { pv: '#pv_val#', grid: '#grid_val#', batt: '#batt_val#', soc: '#soc_val#', house: '#house_val#', inj: '#injection_val#',
 				hoy: '#hoy_limit_val#', chg: '#charge_limit_val#', inv: '#inv_limit_val#', dec: '#decision_val#', sim: '#sim_info_val#', inst: '#instant_info_val#', prio: '#tesla_priority_info_val#', tgt: '#batt_target_info_val#', act: '#active_info_val#', thr: '#threshold_info_val#', rsv: '#reserve_info_val#', rauto: '#reserve_auto_info_val#', rtxt: '#reserve_text_val#', plim: '#preview_limits_val#',
 				lmx: '#limits_max_val#', cap: '#limits_cap_val#', chl: '#charge_level_val#', che: '#charge_level_eff_val#', chw: '#charge_level_why_val#', season: '#season_val#',
-				plan: '#plan_val#', flows: '#flows_val#', dlg: '#dialog_val#', den: '#day_energy_val#', vac: '#vacation_val#' }
+				plan: '#plan_val#', flows: '#flows_val#', dlg: '#dialog_val#', bil: '#bilan_val#', den: '#day_energy_val#', vac: '#vacation_val#' }
 			var consumers = #consumers#
 			var el = function (id) { return document.getElementById(id + '-' + uid) }
 			var num = function (v) { var n = parseFloat(v); return isNaN(n) ? 0 : n }
@@ -407,7 +407,7 @@
 			// ---- v0.18 : fenêtre de dialogue ----
 			var DK = { plan: ['PLAN DU JOUR', '#4ec9b0'], expl: ['EXPLICATION', '#8fb0c4'], imprevu: ['IMPRÉVU', '#f5a623'], bilan: ['BILAN', '#4a90d9'], question: ['QUESTION', '#e8f3fa'], conseil: ['CONSEIL', '#3ecf63'] }
 			// lu (fenêtre ouverte) et réponses : affichés tout de suite, le démon les enregistre au cycle suivant
-			var readAt = 0, answered = {}, lastDlg = null, dtab = 'm'
+			var readAt = 0, answered = {}, lastDlg = null, dtab = 'm', bper = 'j'
 
 			// Jeedom peut redessiner le widget (nouveau HTML, état perdu) : le volet ouvert et l'heure de lecture sont gardés dans la session du navigateur
 			var memKey = 'emw-state-#id#'
@@ -415,13 +415,14 @@
 				var mem = (typeof sessionStorage !== 'undefined') ? JSON.parse(sessionStorage.getItem(memKey)) : null
 				if (mem && typeof mem === 'object') {
 					if (mem.panel === 'msgs' || mem.panel === 'day') { panel = mem.panel }
-					if (mem.dtab === 'p') { dtab = 'p' }
+					if (mem.dtab === 'p' || mem.dtab === 'b') { dtab = mem.dtab }
+					if (mem.bper === 'm' || mem.bper === 's') { bper = mem.bper }
 					readAt = num(mem.readAt)
 					if (mem.answered && typeof mem.answered === 'object') { answered = mem.answered }
 				}
 			} catch (e) {}
 			function memSave() {
-				try { if (typeof sessionStorage !== 'undefined') { sessionStorage.setItem(memKey, JSON.stringify({ panel: panel, readAt: readAt, answered: answered, dtab: dtab })) } } catch (e) {}
+				try { if (typeof sessionStorage !== 'undefined') { sessionStorage.setItem(memKey, JSON.stringify({ panel: panel, readAt: readAt, answered: answered, dtab: dtab, bper: bper })) } } catch (e) {}
 			}			var p2 = function (x) { return (x < 10 ? '0' : '') + x }
 			function tlabel(t) {
 				var d = new Date(t * 1000), n = new Date(), y = new Date(n.getFullYear(), n.getMonth(), n.getDate() - 1), hm = p2(d.getHours()) + ':' + p2(d.getMinutes())
@@ -438,6 +439,41 @@
 						+ '<div class="dx">' + esc(p.x || '') + '</div></div>'
 				})
 				return (h === '') ? '<div class="dempty">Aucun plan dans les dernières 24 h.</div>' : h
+			}
+			function bilanOf() { return parseJ(V.bil) }
+			function fm(v, d) { return (v === null || v === undefined || isNaN(parseFloat(v))) ? '—' : parseFloat(v).toFixed(d).replace('.', ',') }
+			function bLabel(per, g) {
+				var k = String(g.k || '')
+				if (per === 'j') { return g.today ? 'aujourd’hui' : k.substr(6, 2) + '/' + k.substr(4, 2) }
+				if (per === 'm') { return k.substr(4, 2) + '/' + k.substr(0, 4) }
+				var y = parseInt(k, 10), s = k.slice(-1)
+				return (s === 'H') ? 'Hiver ' + y + '-' + (y + 1) : (s === 'P' ? 'Printemps ' : (s === 'E' ? 'Été ' : 'Automne ')) + y
+			}
+			function bilanHtml() {
+				var o = bilanOf(), per = bper, h = ''
+				var list = (o && Array.isArray(o[per === 'j' ? 'days' : (per === 'm' ? 'months' : 'seasons')])) ? o[per === 'j' ? 'days' : (per === 'm' ? 'months' : 'seasons')] : []
+				h += '<div class="dq">'
+				;[['j', 'Jour'], ['m', 'Mois'], ['s', 'Saison']].forEach(function (b) {
+					h += '<a class="btn btn-xs btn-default' + (per === b[0] ? ' active' : '') + '" data-b="' + b[0] + '">' + b[1] + '</a>'
+				})
+				h += '</div>'
+				if (o && o.prudence && o.prudence.text) { h += '<div class="du" style="padding:4px 8px">' + esc(o.prudence.text) + '</div>' }
+				list.forEach(function (g) {
+					var st = (per === 'j') ? (g.today ? 'en cours' : (num(g.ok) === 1 ? '' : 'jour incomplet')) : (num(g.nok) + ' jour(s) complet(s) sur ' + num(g.n))
+					var mo = (g.m === 'S') ? 'simulation' : (g.m === 'D' ? 'pilotage désactivé' : 'piloté')
+					h += '<div class="dm"><div class="dh"><span class="dk" style="color:#4a90d9">' + esc(bLabel(per, g)) + '</span><span class="dtm">' + esc((per === 'j' ? mo + (st ? ' · ' : '') : '') + st) + '</span></div>'
+						+ '<div class="dx">' + (g.cost === null || g.cost === undefined ? 'Prix du kWh non renseignés' : 'Facture ' + fm(g.cost, 2) + ' €') + ' · achat HP ' + fm(g.hp, 1) + ' kWh, HC ' + fm(g.hc, 1) + ' kWh · renvoi ' + fm(g.exp, 1) + ' kWh'
+						+ ' · solaire ' + fm(g.pv, 1) + ' kWh' + (num(g.hid) > 0 ? ' (+' + fm(g.hid, 1) + ' kWh bridés, estimé)' : '')
+						+ ' · autoconsommation ' + fm(g.auto, 0) + ' % · autonomie ' + fm(g.auton, 0) + ' %</div>'
+					if (g.loss !== null && g.loss !== undefined) { h += '<div class="dx old">Pertes de la batterie ≈ ' + fm(g.loss, 1) + ' kWh (estimé)</div>' }
+					if (g.cp !== null && g.cp !== undefined && g.cr !== null && g.cr !== undefined) {
+						var dd = num(g.cp) - num(g.cr)
+						h += '<div class="dx">Jour complet moyen : piloté ' + fm(g.cp, 2) + ' € · référence ' + fm(g.cr, 2) + ' € · écart ' + (dd > 0 ? '+' : '−') + fm(Math.abs(dd), 2) + ' €</div>'
+					}
+					h += '</div>'
+				})
+				if (list.length === 0) { h += '<div class="dempty">Pas encore de bilan : les mesures du jour s’accumulent dès le premier cycle.</div>' }
+				return h
 			}
 			function qState(m, now) {
 				if (!m.q || typeof m.q !== 'object') { return '' }
@@ -468,8 +504,10 @@
 				})
 				if (msgs.length === 0) { h = '<div class="dempty">Pas encore de message : le plan du jour arrive avec le soleil.</div>' }
 				if (dtab === 'p') { h = plansHtml() }
+				if (dtab === 'b') { h = bilanHtml() }
 				el('dtab-m').className = 'btn btn-xs btn-default' + (dtab === 'm' ? ' active' : '')
 				el('dtab-p').className = 'btn btn-xs btn-default' + (dtab === 'p' ? ' active' : '')
+				el('dtab-b').className = 'btn btn-xs btn-default' + (dtab === 'b' ? ' active' : '')
 				if (h !== lastDlg) { el('dlist').innerHTML = h; lastDlg = h }
 				var n = unreadOf(msgs, now), b = el('msgn')
 				b.textContent = (n > 0) ? String(n) : ''
@@ -614,7 +652,7 @@
 			bind('#preview_limits_id#', 'plim')
 			bind('#limits_max_id#', 'lmx'); bind('#limits_cap_id#', 'cap'); bind('#charge_level_id#', 'chl'); bind('#charge_level_eff_id#', 'che'); bind('#charge_level_why_id#', 'chw')
 			bind('#season_id#', 'season')
-			bind('#plan_id#', 'plan'); bind('#flows_id#', 'flows'); bind('#dialog_id#', 'dlg'); bind('#day_energy_id#', 'den')
+			bind('#plan_id#', 'plan'); bind('#flows_id#', 'flows'); bind('#dialog_id#', 'dlg'); bind('#bilan_id#', 'bil'); bind('#day_energy_id#', 'den')
 			consumers.forEach(function (c, i) {
 				hook(c.power_id, function (o) { consumers[i].power = num(val(o)); schedule() })
 				hook(c.piloted_id, function (o) { consumers[i].piloted = (String(val(o)) !== '0') ? 1 : 0; schedule() })
@@ -705,8 +743,12 @@
 			})
 			el('dtab-m').onclick = function () { dtab = 'm'; memSave(); render() }
 			el('dtab-p').onclick = function () { dtab = 'p'; memSave(); render() }
+			el('dtab-b').onclick = function () { dtab = 'b'; memSave(); render() }
 			el('dlist').onclick = function (ev) {
 				var t = ev.target
+				if (t && t.getAttribute && t.getAttribute('data-b') !== null) {
+					bper = (t.getAttribute('data-b') === 'm') ? 'm' : ((t.getAttribute('data-b') === 's') ? 's' : 'j'); memSave(); render(); return
+				}
 				if (!t || !t.getAttribute || t.getAttribute('data-q') === null) { return }
 				var id = parseInt(t.getAttribute('data-q'), 10), a = (t.getAttribute('data-a') === 'NON') ? 'NON' : 'OUI'
 				answered[id] = a
