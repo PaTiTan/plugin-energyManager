@@ -573,13 +573,13 @@ $eqsAt = function ($t) {
 };
 $x['ecs_p']->value = 2000;
 $resW = array('actions' => array());
-$ew->invokeArgs(null, array($eqsAt($tt), $tt, 500.0, 0.0));
+$ew->invokeArgs(null, array($eqsAt($tt), $tt, 1500.0, 0.0));
 $tw->invokeArgs(null, array($eqsAt($tt), $tt, false, &$resW));
 $ev = json_decode((string) cache::byKey('energyManager::ecs_events')->getValue(''), true);
 check('EM1 démarrage : un message avec l\'heure, la puissance et la part EDF', is_array($ev) && count($ev) === 1 && $ev[0]['s'] === 'ecs_start_' . $eid
 	&& strpos($ev[0]['x'], 'chauffe démarrée à 11:00') !== false && strpos($ev[0]['x'], '2 kW') !== false && strpos($ev[0]['x'], '{edf}EDF 500 W{/edf}') !== false);
 for ($i = 1; $i <= 30; $i++) {
-	$ew->invokeArgs(null, array($eqsAt($tt + 120 * $i), $tt + 120 * $i, ($i <= 20) ? 500.0 : 0.0, 0.0));
+	$ew->invokeArgs(null, array($eqsAt($tt + 120 * $i), $tt + 120 * $i, ($i <= 20) ? 1500.0 : 2000.0, 0.0));
 }
 $ev = json_decode((string) cache::byKey('energyManager::ecs_events')->getValue(''), true);
 check('EM2 pas de second message de démarrage pendant la même chauffe', count($ev) === 1);
@@ -598,6 +598,20 @@ $subs = array();
 foreach ((isset($dl['msgs']) ? $dl['msgs'] : array()) as $mm) { $subs[] = $mm['s']; }
 check('EM4 un cycle publie les deux messages du ballon dans l\'onglet Messages (type explication) et vide la file', in_array('ecs_start_' . $eid, $subs, true) && in_array('ecs_stop_' . $eid, $subs, true)
 	&& (string) cache::byKey('energyManager::ecs_events')->getValue('') === '' && $dl['msgs'][count($dl['msgs']) - 1]['k'] === 'expl');
+
+/* ---------- Ballon : répartition en direct de la barre (commande « ecs_live », v0.23) ---------- */
+$liveJson = function () use ($x) { return json_decode((string) $x['ecs']->getCmd(null, 'ecs_live')->execCmd(), true); };
+$x['ecs_p']->value = 2000;
+$ew->invokeArgs(null, array($eqsAt($tt), $tt, 900.0, -800.0));
+$lv = $liveJson();
+check('EL1 ballon à 2000 W, solaire 900, décharge 800 : commande ecs_live = c 2000, s 900, b 800, e 300', is_array($lv) && $lv['c'] === 2000 && $lv['s'] === 900 && $lv['b'] === 800 && $lv['e'] === 300);
+$ew->invokeArgs(null, array($eqsAt($tt), $tt, null, -800.0));
+$lv = $liveJson();
+check('EL2 solaire inconnu : puissance du ballon seule, parts à 0', $lv['c'] === 2000 && $lv['s'] === 0 && $lv['b'] === 0 && $lv['e'] === 0);
+$x['ecs_p']->value = 0;
+$ew->invokeArgs(null, array($eqsAt($tt), $tt, 900.0, -800.0));
+$lv = $liveJson();
+check('EL3 ballon à l\'arrêt : tout à 0', $lv['c'] === 0 && $lv['s'] === 0 && $lv['b'] === 0 && $lv['e'] === 0);
 
 /* ---------- Ballon : plafond manuel du prêt de la batterie (curseur de la case, v0.23) ---------- */
 $m = setup();

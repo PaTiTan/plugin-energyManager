@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.24.0
+
+Barre en direct dans la case du ballon.
+
+- Case du ballon : le curseur est remplacé par une **barre en direct** (échelle fixe de 0 à 2 200 W) qui montre la consommation du ballon répartie entre la décharge de la batterie (vert, à gauche), le solaire (jaune) et EDF (bleu) ; le total de la barre est toujours la consommation du ballon. Répartition estimée : le solaire d'abord (dans la limite de ce que consomme le ballon), puis la batterie, EDF complète.
+- Le **voyant** à droite de la barre : vert = le plugin décide ; un clic passe en manuel (départ à la décharge batterie du moment, 1 000 W si elle est nulle) et un **trait rouge** apparaît dans la barre, à glisser de 0 à 2 000 W par pas de 100 ; un clic sur le voyant rouge rend la main au plugin et le trait disparaît.
+- Les messages de chauffe (démarrage et thermostat atteint) utilisent la même règle de répartition (solaire, batterie, puis EDF en complément).
+- Nouvelle commande info « Répartition en direct » sur le ballon.
+
 ## 0.23.0
 
 Prêt de la batterie au ballon réglable à la main.

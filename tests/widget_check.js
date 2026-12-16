@@ -457,25 +457,42 @@ for (const v of ['dashboard', 'mobile']) {
 	check(v + ' : radiateur : pas de ligne « eau »', !h3.includes('eau '))
 	check(v + ' : sonde du ballon suivie en direct', /c\.ecs\.water_id/.test(scriptOf(v)))
 }
-// curseur du prêt de la batterie au ballon : 0 à 2000 W par pas de 100, voyant vert (plugin) / rouge (manuel)
-const ecsC = (cap) => Object.assign({}, ecsT, { ecs: Object.assign({}, ecsT.ecs, { cap, cap_id: 88, cap_set_id: 89 }) })
+// barre du ballon : consommation par source en direct, trait rouge du plafond batterie en manuel, voyant vert (plugin) / rouge (manuel)
+const LV = '{"c":2200,"s":900,"b":800,"e":500}'
+const ecsC = (cap, live) => Object.assign({}, ecsT, { ecs: Object.assign({}, ecsT.ecs, { cap, cap_id: 88, cap_set_id: 89, live: live === undefined ? LV : live, live_id: 87 }) })
+const LED = (k) => ({ target: { getAttribute: (a) => (a === 'data-ecled' ? '0' : null) } })
 for (const v of ['dashboard', 'mobile']) {
 	const hc = run(scriptOf(v), {}, [ecsC(null)])['cons-u1'].innerHTML
-	check(v + ' WE1 curseur du ballon : 0-2000 W par 100, voyant vert, « auto »', /<input[^>]*type="range"[^>]*data-e="0"[^>]*max="2000"[^>]*step="100"|<input[^>]*data-e="0"[^>]*max="2000"[^>]*step="100"/.test(hc) && hc.includes('data-ecled="0"') && /led g"[^>]*data-ecled|data-ecled="0"[^>]*>/.test(hc) && /class="led g" data-ecled/.test(hc) && hc.includes('auto'))
+	check(v + ' WE1 auto : barre vert/jaune/bleu aux bonnes largeurs, voyant vert, ni trait ni curseur', /class="eb" style="width:36\.36%">800 W/.test(hc) && /class="es" style="width:40\.91%">900 W/.test(hc) && /class="ee" style="width:22\.73%">500 W/.test(hc) && /class="led g" data-ecled="0"/.test(hc) && !hc.includes('ecur') && !hc.includes('ecin'))
 	const hm = run(scriptOf(v), {}, [ecsC(1000)])['cons-u1'].innerHTML
-	check(v + ' WE2 plafond manuel 1000 W : voyant rouge, valeur et barre à moitié', /class="led r" data-ecled/.test(hm) && hm.includes('1000 W') && hm.includes('width:50%'))
+	check(v + ' WE2 manuel 1000 W : voyant rouge, trait à 45,45 %, valeur, curseur 0-2200 par 100', /class="led r" data-ecled/.test(hm) && /class="ecur" style="left:45\.45%"><b>1000 W<\/b>/.test(hm) && /<input[^>]*class="ecin"[^>]*data-e="0"[^>]*max="2200"[^>]*step="100"[^>]*value="1000"/.test(hm))
+	const h0 = run(scriptOf(v), {}, [ecsC(null, '{"c":0,"s":0,"b":0,"e":0}')])['cons-u1'].innerHTML
+	check(v + ' WE2b ballon à l\'arrêt : barre vide, pas de segment', !/class="(eb|es|ee)"/.test(h0))
+	const hu = run(scriptOf(v), {}, [ecsC(null, '')])['cons-u1'].innerHTML
+	check(v + ' WE2c répartition inconnue : barre vide sans erreur', !/class="(eb|es|ee)"/.test(hu) && /class="led g"/.test(hu))
 	const w = run(scriptOf(v), {}, [ecsC(null)])
-	w['cons-u1'].onchange({ target: { getAttribute: (k) => (k === 'data-e' ? '0' : null), value: '1200' } })
-	check(v + ' WE3 déplacement du curseur : ordre « 1200 » au bon bouton, voyant rouge', w.__calls.filter((c) => String(c.id) === '89' && c.value.message === '1200').length === 1 && /class="led r" data-ecled/.test(w['cons-u1'].innerHTML) && w['cons-u1'].innerHTML.includes('1200 W'))
-	w['cons-u1'].onclick({ target: { getAttribute: (k) => (k === 'data-ecled' ? '0' : null) } })
-	check(v + ' WE4 clic sur le voyant rouge : retour « auto », voyant vert', w.__calls.filter((c) => String(c.id) === '89' && c.value.message === 'auto').length === 1 && /class="led g" data-ecled/.test(w['cons-u1'].innerHTML))
-	const n0 = w.__calls.length
-	w['cons-u1'].onclick({ target: { getAttribute: (k) => (k === 'data-ecled' ? '0' : null) } })
-	check(v + ' WE5 clic sur le voyant déjà vert : rien n\'est envoyé', w.__calls.length === n0)
+	w['cons-u1'].onclick(LED())
+	check(v + ' WE3 clic sur le voyant vert : passage en manuel à la décharge du moment (800 W), trait et voyant rouge', w.__calls.filter((c) => String(c.id) === '89' && c.value.message === '800').length === 1 && /class="led r" data-ecled/.test(w['cons-u1'].innerHTML) && w['cons-u1'].innerHTML.includes('800 W</b>'))
+	w['cons-u1'].onchange({ target: { getAttribute: (k) => (k === 'data-e' ? '0' : null), max: '2200', value: '1200' } })
+	check(v + ' WE4 glisser le trait : ordre « 1200 », trait à 1200 W', w.__calls.filter((c) => String(c.id) === '89' && c.value.message === '1200').length === 1 && w['cons-u1'].innerHTML.includes('1200 W</b>'))
+	w['cons-u1'].onchange({ target: { getAttribute: (k) => (k === 'data-e' ? '0' : null), max: '2200', value: '2200' } })
+	check(v + ' WE4b au-delà de 2000 W : borné à 2000', w.__calls.filter((c) => String(c.id) === '89' && c.value.message === '2000').length === 1)
+	w['cons-u1'].onclick(LED())
+	check(v + ' WE5 clic sur le voyant rouge : retour « auto », trait disparu, voyant vert', w.__calls.filter((c) => String(c.id) === '89' && c.value.message === 'auto').length === 1 && /class="led g" data-ecled/.test(w['cons-u1'].innerHTML) && !w['cons-u1'].innerHTML.includes('ecur'))
+	const w0 = run(scriptOf(v), {}, [ecsC(null, '{"c":2200,"s":2200,"b":0,"e":0}')])
+	w0.__calls.length = 0
+	w0['cons-u1'].onclick(LED())
+	check(v + ' WE5b décharge nulle : départ à 1000 W', w0.__calls.filter((c) => String(c.id) === '89' && c.value.message === '1000').length === 1)
 	w.__update['88']({ value: '500' })
-	check(v + ' WE6 mise à jour en direct du plafond (500 W puis vide = auto)', w['cons-u1'].innerHTML.includes('500 W'))
+	check(v + ' WE6 plafond mis à jour en direct (500 W puis vide = auto)', w['cons-u1'].innerHTML.includes('500 W</b>'))
 	w.__update['88']({ value: '' })
 	check(v + ' WE6b valeur vide : retour à auto', /class="led g" data-ecled/.test(w['cons-u1'].innerHTML))
+	w.__update['87']({ value: '{"c":2000,"s":0,"b":0,"e":2000}' })
+	check(v + ' WE7 répartition mise à jour en direct : tout bleu', /class="ee" style="width:90\.91%">2000 W/.test(w['cons-u1'].innerHTML) && !/class="eb"/.test(w['cons-u1'].innerHTML))
+	w.__update['87']({ value: '' })
+	w.__update['87']({ value: 'pas du json' })
+	check(v + ' WE7b valeur vide ou illisible : la barre précédente reste', /class="ee" style="width:90\.91%">2000 W/.test(w['cons-u1'].innerHTML))
+	check(v + ' WE8 commande de répartition suivie en direct', /c\.ecs\.live_id/.test(scriptOf(v)))
 }
 // voyant du ballon dans un coin de sa case : vert quand la chauffe thermostatique est atteinte aujourd'hui, rouge sinon
 const ecsV = (done) => Object.assign({}, ecsT, { ecs: Object.assign({}, ecsT.ecs, { done, done_id: 78 }) })

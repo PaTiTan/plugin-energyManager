@@ -18,17 +18,21 @@ function check($name, $cond) {
 $E = 'energyManagerEngine';
 $D = 'energyManagerDialog';
 
-/* ES1 : le ballon est le dernier consommateur servi : l'achat réseau d'abord, puis la décharge de la batterie, le reste est du solaire */
-$s = $E::ecsSplit(2000, 500, 0);
-check('ES1a achat réseau 500 W sur 2000 W : EDF 25 %, solaire 75 %', abs($s['edf'] - 0.25) < 1e-9 && abs($s['bat']) < 1e-9);
-$s = $E::ecsSplit(2000, 0, -800);
-check('ES1b décharge 800 W de la batterie : batterie 40 %', abs($s['bat'] - 0.4) < 1e-9 && abs($s['edf']) < 1e-9);
-$s = $E::ecsSplit(2000, 3000, 0);
-check('ES1c achat supérieur à la puissance du ballon : tout EDF (jamais plus de 100 %)', abs($s['edf'] - 1.0) < 1e-9 && abs($s['bat']) < 1e-9);
-$s = $E::ecsSplit(2000, -400, 600);
-check('ES1d renvoi et charge de la batterie : tout solaire', abs($s['edf']) < 1e-9 && abs($s['bat']) < 1e-9);
-check('ES1e mesure du réseau inconnue ou ballon à l\'arrêt : pas de répartition', $E::ecsSplit(2000, null, 0) === null && $E::ecsSplit(0, 500, 0) === null && $E::ecsSplit('x', 500, 0) === null);
-check('ES1f batterie inconnue : comptée à 0', abs($E::ecsSplit(2000, 500, null)['bat']) < 1e-9);
+/* ES1 : parts du ballon par source : le solaire d'abord (plafonné à la conso du ballon), puis la décharge de la batterie, EDF est le reste */
+$l = $E::ecsLive(2200, 900, -800);
+check('ES1a ballon 2200 W, solaire 900, décharge 800 : sol 900, bat 800, EDF 500', $l['sol'] === 900.0 && $l['bat'] === 800.0 && $l['edf'] === 500.0);
+$l = $E::ecsLive(2200, 5000, -3000);
+check('ES1b solaire supérieur au ballon : tout solaire, le reste n\'est pas compté', $l['sol'] === 2200.0 && $l['bat'] === 0.0 && $l['edf'] === 0.0);
+$l = $E::ecsLive(2200, 1000, -3000);
+check('ES1c décharge plafonnée à ce qui reste après le solaire', $l['sol'] === 1000.0 && $l['bat'] === 1200.0 && $l['edf'] === 0.0);
+$l = $E::ecsLive(2200, 0, 600);
+check('ES1d batterie en charge : comptée à 0, tout EDF', $l['sol'] === 0.0 && $l['bat'] === 0.0 && $l['edf'] === 2200.0);
+check('ES1e ballon à l\'arrêt ou solaire inconnu : pas de répartition', $E::ecsLive(0, 500, 0) === null && $E::ecsLive(2000, null, 0) === null && $E::ecsLive('x', 500, 0) === null);
+check('ES1f batterie inconnue : comptée à 0', $E::ecsLive(2000, 500, null)['bat'] === 0.0);
+check('ES1g la somme des parts fait toujours la puissance du ballon', abs(array_sum($E::ecsLive(1830, 640, -420)) - 1830) < 1e-9);
+$s = $E::ecsSplit(2000, 500, -500);
+check('ES1h parts pour les messages : EDF 50 %, batterie 25 %', abs($s['edf'] - 0.5) < 1e-9 && abs($s['bat'] - 0.25) < 1e-9);
+check('ES1i parts pour les messages : inconnu ou arrêt = null', $E::ecsSplit(0, 500, 0) === null && $E::ecsSplit(2000, null, 0) === null);
 
 /* ES2 : cumul par source pendant la chauffe, heure de départ et températures */
 $t = 1000000;

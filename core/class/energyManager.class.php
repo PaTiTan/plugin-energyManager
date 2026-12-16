@@ -444,7 +444,7 @@ class energyManager extends eqLogic {
 				self::learnBattEff($state, $now); // mesure du rendement par les compteurs du jour (indépendante du pilotage)
 			});
 			self::guard('Énergie du ballon', function () use ($state, $now) {
-				self::ecsEnergyWatch($state['all_equips'], $now, $state['grid'], $state['batt']); // mesure des chauffes (indépendante du pilotage)
+				self::ecsEnergyWatch($state['all_equips'], $now, $state['pv'], $state['batt']); // mesure des chauffes (indépendante du pilotage)
 			});
 			self::guard('Maximum du jour du ballon', function () use ($state, $now) {
 				self::ecsDayMaxWatch($state['all_equips'], $now); // voyant vert / rouge du widget (indépendant du pilotage)
@@ -3022,14 +3022,21 @@ class energyManager extends eqLogic {
 	}
 
 	/** Cumule l'énergie fournie aujourd'hui à chaque ballon (voir energyManagerEngine::ecsEnergyStep). */
-	private static function ecsEnergyWatch(array $_equips, $_now, $_grid = null, $_batt = null) {
+	private static function ecsEnergyWatch(array $_equips, $_now, $_pv = null, $_batt = null) {
 		foreach ($_equips as $e) {
 			if ($e['type'] !== 'ecs') {
 				continue;
 			}
 			$k = 'energyManager::ecs_energy::' . $e['id'];
 			$prev = self::cacheJson($k);
-			$split = energyManagerEngine::ecsSplit($e['power_real'], $_grid, $_batt);
+			$split = energyManagerEngine::ecsSplit($e['power_real'], $_pv, $_batt);
+			// barre en direct de la case du ballon : puissance et parts par source (W) ; répartition inconnue = parts à 0
+			$live = energyManagerEngine::ecsLive($e['power_real'], $_pv, $_batt);
+			$eqL = eqLogic::byId($e['id']);
+			if (is_object($eqL)) {
+				$pw = (is_numeric($e['power_real']) && (float) $e['power_real'] > 0) ? (float) $e['power_real'] : 0.0;
+				$eqL->checkAndUpdateCmd('ecs_live', json_encode(array('c' => (int) round($pw), 's' => (int) round($live ? $live['sol'] : 0), 'b' => (int) round($live ? $live['bat'] : 0), 'e' => (int) round($live ? $live['edf'] : 0))));
+			}
 			$st = energyManagerEngine::ecsEnergyStep($prev, $_now, date('Ymd', $_now), $e['power_real'], $e['zero_threshold'], $e['water_temp'], isset($e['energy_counter']) ? $e['energy_counter'] : null, $split);
 			cache::set($k, json_encode($st));
 			// début de chauffe vu pour la première fois : message (pas au passage de minuit pendant une chauffe déjà commencée)
@@ -3868,6 +3875,7 @@ class energyManager extends eqLogic {
 			$this->createCmd('force_edf', 'Compléter avec EDF', 'action', 'other');
 			$this->createCmd('water_max', 'Eau : maximum du jour', 'info', 'numeric', '°C');
 			$this->createCmd('thermostat_done', 'Thermostat atteint aujourd\'hui', 'info', 'numeric'); // 1 = chauffe terminée aujourd'hui : voyant vert de la case du ballon
+			$this->createCmd('ecs_live', 'Répartition en direct', 'info', 'string'); // JSON {c, s, b, e} en W : consommation du ballon, solaire, batterie, EDF (barre de la case)
 			$this->createCmd('ecs_cap', 'Prêt batterie : plafond manuel', 'info', 'numeric', 'W');
 			$this->createCmd('ecs_cap_set', 'Prêt batterie : régler le plafond', 'action', 'message'); // « 1000 » ou « auto »
 		}
@@ -3968,7 +3976,8 @@ class energyManager extends eqLogic {
 					'min' => $cfgT('min_temp', 50),
 					'max' => is_numeric($mx) ? (float) $mx : null, 'max_id' => $cid($wm), 'ok' => $cfgT('ok_temp', 52), 'ko' => $cfgT('ko_temp', 50),
 					'done' => ((string) cache::byKey('energyManager::ecs_done::' . $eq->getId())->getValue('') === date('Ymd')) ? 1 : 0, 'done_id' => $cid($eq->getCmd(null, 'thermostat_done')),
-					'cap' => is_numeric(self::cfg('ecs_cap_' . $eq->getId(), '')) ? (float) self::cfg('ecs_cap_' . $eq->getId(), '') : null, 'cap_id' => $cid($eq->getCmd(null, 'ecs_cap')), 'cap_set_id' => $cid($eq->getCmd(null, 'ecs_cap_set')));
+					'cap' => is_numeric(self::cfg('ecs_cap_' . $eq->getId(), '')) ? (float) self::cfg('ecs_cap_' . $eq->getId(), '') : null, 'cap_id' => $cid($eq->getCmd(null, 'ecs_cap')), 'cap_set_id' => $cid($eq->getCmd(null, 'ecs_cap_set')),
+					'live' => (string) $info($eq->getCmd(null, 'ecs_live')), 'live_id' => $cid($eq->getCmd(null, 'ecs_live')));
 			}
 			if ($eq->getConfiguration('eqType') === 'clim') {
 				$global = self::climIsGlobal($eq);

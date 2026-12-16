@@ -1186,19 +1186,25 @@ class energyManagerEngine {
 	}
 
 	/**
-	 * Parts de la puissance du ballon par source à cet instant : le ballon est servi en dernier, donc l'achat réseau (puissance > 0 au compteur)
-	 * est compté d'abord, puis la décharge de la batterie, le reste est du solaire. Estimation par attribution, pas une mesure.
-	 * @param mixed $power puissance du ballon (W), $grid réseau (W, > 0 = achat), $batt batterie (W, > 0 = charge ; inconnue = 0)
-	 * @return array|null edf, bat (parts de 0 à 1, le solaire est le reste) ; null si le ballon ne chauffe pas ou si le réseau est inconnu
+	 * Parts de la puissance du ballon par source à cet instant : le solaire d'abord (plafonné à la consommation du ballon), puis la décharge
+	 * de la batterie, EDF est le reste. La somme des parts fait toujours la puissance du ballon. Estimation par attribution, pas une mesure.
+	 * @param mixed $power puissance du ballon (W), $pv production solaire (W), $batt batterie (W, > 0 = charge, < 0 = décharge ; inconnue = 0)
+	 * @return array|null sol, bat, edf (W) ; null si le ballon ne chauffe pas ou si la production solaire est inconnue
 	 */
-	public static function ecsSplit($power, $grid, $batt) {
-		if (!is_numeric($power) || (float) $power <= 0 || $grid === null || !is_numeric($grid)) {
+	public static function ecsLive($power, $pv, $batt) {
+		if (!is_numeric($power) || (float) $power <= 0 || $pv === null || !is_numeric($pv)) {
 			return null;
 		}
 		$p = (float) $power;
-		$edf = min($p, max(0.0, (float) $grid));
-		$bat = min($p - $edf, (is_numeric($batt) && (float) $batt < 0) ? -(float) $batt : 0.0);
-		return array('edf' => $edf / $p, 'bat' => $bat / $p);
+		$sol = min($p, max(0.0, (float) $pv));
+		$bat = min($p - $sol, (is_numeric($batt) && (float) $batt < 0) ? -(float) $batt : 0.0);
+		return array('sol' => $sol, 'bat' => $bat, 'edf' => $p - $sol - $bat);
+	}
+
+	/** Mêmes parts que ecsLive, en proportion de la puissance du ballon (0 à 1) : edf et bat, le solaire est le reste. Null comme ecsLive. */
+	public static function ecsSplit($power, $pv, $batt) {
+		$l = self::ecsLive($power, $pv, $batt);
+		return ($l === null) ? null : array('edf' => $l['edf'] / (float) $power, 'bat' => $l['bat'] / (float) $power);
 	}
 
 	/**
