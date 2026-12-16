@@ -74,6 +74,13 @@
 		.emw-#uid# .emsg.active { background:#4ec9b0; color:#0b1620; border-color:#4ec9b0 }
 		.emw-#uid# .msgn { display:inline-block; min-width:16px; padding:0 4px; margin-left:4px; border-radius:8px; background:#f5a623; color:#0b1620; font-size:10px; font-weight:bold; line-height:16px; text-align:center }
 		.emw-#uid# .sch { position:relative }
+		.emw-#uid# .limp { position:absolute; left:58%; right:1%; top:69%; bottom:0; display:flex; flex-direction:column; justify-content:space-around; padding:8px 14px; background:#152331; border:1.5px solid #2a3f50; border-radius:10px; box-sizing:border-box }
+		.emw-#uid# .limp .lhd { display:flex; justify-content:space-between; font-size:13px; color:#a9c4d6 } .emw-#uid# .limp .lm { font-size:11px; color:#7f9db0; font-variant-numeric:tabular-nums }
+		.emw-#uid# .limp .lbw { display:flex; align-items:center; gap:10px } .emw-#uid# .limp .led { flex:0 0 auto; width:13px; height:13px }
+		.emw-#uid# .limp .ltk { position:relative; flex:1 1 auto; height:20px; border-radius:10px; background:rgba(11,22,32,.55); overflow:hidden }
+		.emw-#uid# .limp .lf { position:absolute; left:0; top:0; bottom:0; width:0; border-radius:10px; opacity:.62 } .emw-#uid# .limp .lf0 { background:#f5a623 } .emw-#uid# .limp .lf1 { background:#3ecf63 } .emw-#uid# .limp .lf2 { background:#4ec9b0 }
+		.emw-#uid# .limp .lv { position:absolute; left:0; right:0; text-align:center; line-height:20px; font-size:14px; font-weight:700; color:#fff; pointer-events:none; text-shadow:0 0 3px #0b1620, 0 0 2px #0b1620; font-variant-numeric:tabular-nums }
+		.emw-#uid# .limp .lin { position:absolute; left:0; top:0; width:100%; height:100%; margin:0; opacity:0; cursor:pointer }
 		.emw-#uid# .sch.fit > svg.schema { position:absolute; top:0; left:0; width:100%; height:100% }
 		.emw-#uid# .ovl { position:absolute; z-index:3; background:#101b25; border:1px solid #3b556b; border-radius:8px; box-sizing:border-box; display:flex; flex-direction:column; overflow:hidden }
 		.emw-#uid# .ovl.dayo { top:0; left:0; right:0; bottom:0; padding:6px 10px; gap:4px; overflow-y:auto }
@@ -140,8 +147,9 @@
 				<path class="tk rsv" id="batrsv-#uid#" d="M0 46 V59"/><path class="tk cib" id="batcib-#uid#" d="M0 46 V59"/><circle class="soirm" id="batsoir-#uid#" cx="0" cy="52.5" r="3.6"/>
 				<text class="gl rsv" id="batlr-#uid#" x="12" y="68"></text><text class="gl cib" id="batlc-#uid#" x="66" y="68"></text><text class="gl soir" id="batls-#uid#" x="114" y="68"></text>
 				<text class="chga" id="chga-#uid#" x="194" y="67"></text><g clip-path="url(#chgclip-#uid#)"><g class="cl" id="chg-high-#uid#"><rect x="164" y="5" width="30" height="17"/><rect class="sm" x="164" y="5" width="3" height="17"/><text x="181" y="16.5">fond</text></g><g class="cl" id="chg-medium-#uid#"><rect x="164" y="22" width="30" height="17"/><rect class="sm" x="164" y="22" width="3" height="17"/><text x="181" y="33.5">moy.</text></g><g class="cl" id="chg-low-#uid#"><rect x="164" y="39" width="30" height="17"/><rect class="sm" x="164" y="39" width="3" height="17"/><text x="181" y="50.5">faible</text></g></g><rect class="chgsl" id="chgsl-#uid#" x="164" y="5" width="30" height="51" rx="6"/><foreignObject id="batfo-#uid#" x="5" y="75" width="190" height="40" style="display:none"><div id="batpv-#uid#" xmlns="http://www.w3.org/1999/xhtml"></div></foreignObject></g>
-			<g class="node lim" transform="translate(400,175)"><rect class="bg" width="150" height="72"/><text class="ll" x="10" y="13">solaire</text><text class="lm" id="limm-#uid#" x="140" y="13"></text><rect class="lt" x="10" y="16" width="130" height="10" rx="5"/><rect class="lf lf0" id="limb-#uid#" x="10" y="16" width="0" height="10" rx="5"/><text class="lv" id="lim-#uid#" x="75" y="24">--</text><text class="ll" x="10" y="35">charge</text><text class="lm" id="limm2-#uid#" x="140" y="35"></text><rect class="lt" x="10" y="38" width="130" height="10" rx="5"/><rect class="lf lf1" id="limb2-#uid#" x="10" y="38" width="0" height="10" rx="5"/><text class="lv" id="lim2-#uid#" x="75" y="46">--</text><text class="ll" x="10" y="57">décharge</text><text class="lm" id="limm3-#uid#" x="140" y="57"></text><rect class="lt" x="10" y="60" width="130" height="10" rx="5"/><rect class="lf lf2" id="limb3-#uid#" x="10" y="60" width="0" height="10" rx="5"/><text class="lv" id="lim3-#uid#" x="75" y="68">--</text></g>
 		</svg>
+		<!-- limites : curseurs à la souris, voyant vert = piloté par le plugin, rouge = plafond manuel -->
+		<div class="limp" id="limp-#uid#"><div class="lrow"><div class="lhd"><span class="ll">solaire</span><span class="lm" id="limm-#uid#"></span></div><div class="lbw"><div class="ltk"><div class="lf lf0" id="limb-#uid#"></div><span class="lv" id="lim-#uid#">--</span><input type="range" class="lin" id="lin-#uid#" min="0" max="7600" step="50"></div><span class="led g" id="limk-#uid#" title="Piloté par le plugin"></span></div></div><div class="lrow"><div class="lhd"><span class="ll">charge</span><span class="lm" id="limm2-#uid#"></span></div><div class="lbw"><div class="ltk"><div class="lf lf1" id="limb2-#uid#"></div><span class="lv" id="lim2-#uid#">--</span><input type="range" class="lin" id="lin2-#uid#" min="0" max="3680" step="50"></div><span class="led g" id="limk2-#uid#" title="Piloté par le plugin"></span></div></div><div class="lrow"><div class="lhd"><span class="ll">décharge</span><span class="lm" id="limm3-#uid#"></span></div><div class="lbw"><div class="ltk"><div class="lf lf2" id="limb3-#uid#"></div><span class="lv" id="lim3-#uid#">--</span><input type="range" class="lin" id="lin3-#uid#" min="0" max="4000" step="50"></div><span class="led g" id="limk3-#uid#" title="Piloté par le plugin"></span></div></div></div>
 		<!-- journée et messages : par-dessus le schéma, un seul à la fois -->
 		<div class="ovl dayo" id="day-#uid#" style="display:none">
 			<div class="dayhd"><span class="dayt">Journée prévue</span><a class="btn btn-xs btn-default" id="dt-#uid#">Aujourd'hui</a><a class="btn btn-xs btn-default" id="dm-#uid#">Demain</a> <a class="btn btn-xs btn-default" id="dayx-#uid#">Fermer</a></div>
@@ -150,7 +158,7 @@
 			<div class="dtxt" id="dtxt-#uid#"></div>
 		</div>
 		<div class="ovl msgs" id="dlg-#uid#" style="display:none">
-			<div class="dlgh"><span class="dlgt"><a class="btn btn-xs btn-default" id="dtab-m-#uid#" title="Messages du plugin">Messages</a> <a class="btn btn-xs btn-default" id="dtab-p-#uid#" title="Plans calculés ces dernières 24 h">Plan</a></span><a class="btn btn-xs btn-default" id="dread-#uid#" title="Éteint la pastille : ne supprime aucun message">Tout lu</a><a class="btn btn-xs btn-default" id="dplan-#uid#" title="Recalcule le plan et publie un nouveau message « plan du jour »">Nouveau plan</a><a class="btn btn-xs btn-default" id="dclose-#uid#">Fermer</a></div>
+			<div class="dlgh"><span class="dlgt"><a class="btn btn-xs btn-default" id="dtab-m-#uid#" title="Messages du plugin">Messages</a> <a class="btn btn-xs btn-default" id="dtab-p-#uid#" title="Plans calculés ces dernières 24 h">Plan</a> <a class="btn btn-xs btn-default" id="dplan-#uid#" title="Recalcule le plan et publie un nouveau message « plan du jour »">Nouveau plan</a></span><a class="btn btn-xs btn-default" id="dread-#uid#" title="Éteint la pastille : ne supprime aucun message">Tout lu</a><a class="btn btn-xs btn-default" id="dclose-#uid#">Fermer</a></div>
 			<div class="dlist" id="dlist-#uid#"></div>
 		</div>
 		<div class="ovl vacp" id="vacp-#uid#" style="display:none">
@@ -200,7 +208,7 @@
 			var uid = '#uid#'
 			var V = { pv: '#pv_val#', grid: '#grid_val#', batt: '#batt_val#', soc: '#soc_val#', house: '#house_val#', inj: '#injection_val#',
 				hoy: '#hoy_limit_val#', chg: '#charge_limit_val#', inv: '#inv_limit_val#', dec: '#decision_val#', sim: '#sim_info_val#', inst: '#instant_info_val#', prio: '#tesla_priority_info_val#', tgt: '#batt_target_info_val#', act: '#active_info_val#', thr: '#threshold_info_val#', rsv: '#reserve_info_val#', rauto: '#reserve_auto_info_val#', rtxt: '#reserve_text_val#', plim: '#preview_limits_val#',
-				lmx: '#limits_max_val#', chl: '#charge_level_val#', che: '#charge_level_eff_val#', chw: '#charge_level_why_val#', season: '#season_val#',
+				lmx: '#limits_max_val#', cap: '#limits_cap_val#', chl: '#charge_level_val#', che: '#charge_level_eff_val#', chw: '#charge_level_why_val#', season: '#season_val#',
 				plan: '#plan_val#', flows: '#flows_val#', dlg: '#dialog_val#', den: '#day_energy_val#', vac: '#vacation_val#' }
 			var consumers = #consumers#
 			var el = function (id) { return document.getElementById(id + '-' + uid) }
@@ -491,6 +499,14 @@
 				s.style.minHeight = ''
 				s.className = 'sch fit'
 			}
+			// limites : curseurs (affichage pendant le glissement, envoi au relâchement, mises à jour ignorées pendant le glissement)
+			var LIMS = [{ n: '', k: 'hoy', v: 'hoy' }, { n: '2', k: 'charge', v: 'chg' }, { n: '3', k: 'inv', v: 'inv' }], limDrag = {}
+			function limShow(L, v) {
+				var mx = parseFloat((parseJ(V.lmx) || {})[L.k]), ok = isFinite(mx) && mx > 0
+				el('lim' + L.n).textContent = fmt(v)
+				el('limb' + L.n).style.width = (ok ? Math.round(100 * Math.max(0, Math.min(1, num(v) / mx)) * 10) / 10 : 0) + '%'
+			}
+			function limCap(L, v) { var c = parseJ(V.cap) || {}; c[L.k] = v; V.cap = JSON.stringify(c) }
 			function render() {
 				if (!alive()) { return }
 				drawActive()
@@ -504,17 +520,18 @@
 				el('bat').textContent = Math.round(num(V.soc)) + ' % · ' + fmt(V.batt)
 				el('bat').style.fontSize = (el('bat').textContent.length > 14) ? '12px' : '' // texte long (100 %, 4 chiffres) : réduit, sinon il touche les valeurs de gauche
 				el('inj').textContent = 'injection ' + fmt(V.inj)
-				el('lim').textContent = fmt(V.hoy)
-				el('lim2').textContent = fmt(V.chg)
-				el('lim3').textContent = fmt(V.inv)
 				// barres des limites : valeur actuelle sur maximum réglé (commande « Limites maximales »), sans maximum connu : barre vide
 				var lmx = parseJ(V.lmx) || {}
-				var lbar = function (b, m, v, mx) {
-					var ok = isFinite(parseFloat(mx)) && parseFloat(mx) > 0
-					el(b).setAttribute('width', ok ? 130 * Math.max(0, Math.min(1, num(v) / parseFloat(mx))) : 0)
-					el(m).textContent = ok ? 'max ' + Math.round(parseFloat(mx)) + ' W' : ''
-				}
-				lbar('limb', 'limm', V.hoy, lmx.hoy); lbar('limb2', 'limm2', V.chg, lmx.charge); lbar('limb3', 'limm3', V.inv, lmx.inv)
+				var caps = parseJ(V.cap) || {}
+				LIMS.forEach(function (L) {
+					var mx = lmx[L.k], ok = isFinite(parseFloat(mx)) && parseFloat(mx) > 0, man = (caps[L.k] !== null && caps[L.k] !== undefined && isFinite(parseFloat(caps[L.k])))
+					el('limm' + L.n).textContent = ok ? 'max ' + Math.round(parseFloat(mx)) + ' W' : ''
+					el('lin' + L.n).setAttribute('max', ok ? Math.round(parseFloat(mx)) : 0)
+					var k = el('limk' + L.n)
+					k.className = 'led ' + (man ? 'r' : 'g')
+					k.title = man ? 'Plafond manuel ' + Math.round(parseFloat(caps[L.k])) + ' W : clic pour rendre la main au plugin' : 'Piloté par le plugin'
+					if (!limDrag[L.k]) { limShow(L, V[L.v]); el('lin' + L.n).value = String(Math.round(num(V[L.v]))) }
+				})
 				// énergie du jour (intégrée par le plugin) : solaire, achat EDF (et renvoi), maison, charge et décharge de la batterie
 				var den = parseJ(V.den), kwh = function (v) { return (Math.round(num(v) * 100) / 100).toFixed(2).replace('.', ',') + ' kWh' }
 				// compteur non renseigné ou illisible (null) : rien d'affiché, jamais un faux zéro
@@ -594,7 +611,7 @@
 			bind('#house_id#', 'house'); bind('#injection_id#', 'inj'); bind('#hoy_limit_id#', 'hoy'); bind('#inv_limit_id#', 'inv'); bind('#charge_limit_id#', 'chg')
 			bind('#vacation_id#', 'vac'); bind('#active_info_id#', 'act'); bind('#threshold_info_id#', 'thr'); bind('#reserve_info_id#', 'rsv'); bind('#reserve_auto_info_id#', 'rauto'); bind('#reserve_text_id#', 'rtxt'); bind('#decision_id#', 'dec'); bind('#sim_info_id#', 'sim'); bind('#instant_info_id#', 'inst'); bind('#tesla_priority_info_id#', 'prio'); bind('#batt_target_info_id#', 'tgt')
 			bind('#preview_limits_id#', 'plim')
-			bind('#limits_max_id#', 'lmx'); bind('#charge_level_id#', 'chl'); bind('#charge_level_eff_id#', 'che'); bind('#charge_level_why_id#', 'chw')
+			bind('#limits_max_id#', 'lmx'); bind('#limits_cap_id#', 'cap'); bind('#charge_level_id#', 'chl'); bind('#charge_level_eff_id#', 'che'); bind('#charge_level_why_id#', 'chw')
 			bind('#season_id#', 'season')
 			bind('#plan_id#', 'plan'); bind('#flows_id#', 'flows'); bind('#dialog_id#', 'dlg'); bind('#day_energy_id#', 'den')
 			consumers.forEach(function (c, i) {
@@ -670,6 +687,21 @@
 			el('dread').onclick = function () { markRead(); render() }
 			el('dplan').onclick = function () { jeedom.cmd.execute({ id: '#dialog_plan_id#' }); this.blur() }
 			el('dclose').onclick = function () { panel = null; render() }
+			LIMS.forEach(function (L) {
+				el('lin' + L.n).oninput = function () { limDrag[L.k] = true; limShow(L, this.value) }
+				el('lin' + L.n).onchange = function () {
+					limDrag[L.k] = false
+					var w = Math.round(num(this.value))
+					jeedom.cmd.execute({ id: '#limit_set_id#', value: { message: L.k + ';' + w } })
+					limCap(L, w); render()
+				}
+				el('limk' + L.n).onclick = function () {
+					var c = parseJ(V.cap) || {}
+					if (c[L.k] === null || c[L.k] === undefined) { return }
+					jeedom.cmd.execute({ id: '#limit_set_id#', value: { message: L.k + ';auto' } })
+					limCap(L, null); render()
+				}
+			})
 			el('dtab-m').onclick = function () { dtab = 'm'; memSave(); render() }
 			el('dtab-p').onclick = function () { dtab = 'p'; memSave(); render() }
 			el('dlist').onclick = function (ev) {

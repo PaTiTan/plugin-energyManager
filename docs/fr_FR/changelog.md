@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.20.0
+
+Limites réglables à la souris.
+
+- L'encadré **Limites** (solaire, charge, décharge) sort du schéma et s'agrandit en bas à droite. Chaque barre devient un **curseur** : la valeur suit la souris pendant le glissement et part au relâchement, une seule fois.
+- À droite de chaque barre, un **voyant** : **vert**, le plugin pilote la limite ; **rouge**, ta valeur est un **plafond manuel**. Elle part tout de suite à l'appareil (même en simulation ou pilotage désactivé), puis le plugin continue de décider mais n'envoie jamais plus que ce plafond. Un clic sur le voyant rouge le remet au vert : le plugin reprend la main.
+- 0 W est un plafond normal (charge ou décharge bloquée) : il ne fait jamais croire à une mesure fausse.
+- Le plafond reste après un redémarrage ; le retour à l'état sûr remet la limite à son plafond, et le plan de la journée tient compte du plafond de charge.
+- Nouvelles commandes : **Plafonds manuels** (info) et **Plafond manuel** (action, message `hoy;1500`, `charge;0`, `inv;auto`…).
+- Le bouton **Nouveau plan** passe à côté de l'onglet **Plan**.
+
 ## 0.19.8
 
 Nouvel onglet **Plan** dans la fenêtre de messages.
