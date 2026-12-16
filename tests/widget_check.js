@@ -309,6 +309,8 @@ for (const version of ['dashboard', 'mobile']) {
 	check(version + ' L-5 clic sur le voyant rouge : rendu au plugin, voyant vert', back.length === 2 && back[1].value.message === 'inv;auto' && / g/.test(' ' + w['limk3-u1'].className))
 	w['lin2-u1'].value = '0'; w['lin2-u1'].oninput(); w['lin2-u1'].onchange()
 	check(version + ' L-6 0 W est une valeur normale (charge bloquée)', w.__calls.filter((c) => String(c.id) === '90').pop().value.message === 'charge;0' && w['lim2-u1'].textContent === '0 W')
+	const htm0 = fs.readFileSync(path.join(__dirname, '..', 'core', 'template', version, 'energyManager.html'), 'utf8')
+	check(version + ' L-8 cadre fixé : hauteur des cases réservée, le schéma ne change pas de taille quand le pilotage passe au vert', /\.sch\.fit ~ \.cons \.tile \{[^}]*min-height:\s*\d+px/.test(htm0))
 	const htm = fs.readFileSync(path.join(__dirname, '..', 'core', 'template', version, 'energyManager.html'), 'utf8')
 	check(version + ' L-7 « Nouveau plan » à côté de l\'onglet Plan, limites hors du schéma', htm.indexOf('id="dtab-p-#uid#"') < htm.indexOf('id="dplan-#uid#"') && htm.indexOf('id="dplan-#uid#"') < htm.indexOf('class="dlgt"') + 600
 		&& htm.indexOf('class="node lim"') === -1 && htm.indexOf('id="limp-#uid#"') !== -1)

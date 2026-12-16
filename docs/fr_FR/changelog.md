@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.20.1
+
+- Quand le cadre du widget est fixé, la hauteur des cases d'équipements est réservée : le schéma et l'encadré des limites ne changent plus de taille ni de place quand le pilotage passe du rouge au vert (les encadrés « Si piloté » disparaissent sans faire bouger le reste).
+
 ## 0.20.0
 
 Limites réglables à la souris.
