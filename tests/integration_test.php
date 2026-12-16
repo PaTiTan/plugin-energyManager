@@ -148,6 +148,31 @@ energyManager::resolveCmd(cmd::human('Réseau'));
 energyManager::resolveCmd(cmd::human('Réseau'));
 check('RC1b hors cycle : chaque résolution relit la base (rien de périmé)', count(cmd::$byStringLog) === 2);
 
+/* ---------- 0d. Commandes d'un équipement lues en une requête, pas une par commande ---------- */
+$m = setup();
+$e = eqLogic::add(new energyManager(), 'Lot', array('eqType' => 'simple'));
+foreach (array('a' => 'info', 'b' => 'info', 'c' => 'action') as $lid => $ty) {
+	$c = cmd::make('Lot ' . $lid, 1, $ty);
+	$c->setLogicalId($lid);
+	$c->setEqLogic($e);
+}
+eqLogic::$cmdLookups = 0;
+cmd::$byEqLogicIdCalls = 0;
+$ga = $e->getCmd(null, 'a');
+$gb = $e->getCmd('info', 'b');
+$gc2 = $e->getCmd('action', 'c');
+check('CL1 trois commandes cherchées : une seule lecture de toutes les commandes (' . cmd::$byEqLogicIdCalls . ' lot(s), ' . eqLogic::$cmdLookups . ' recherche(s) une à une)',
+	cmd::$byEqLogicIdCalls === 1 && eqLogic::$cmdLookups === 0);
+$gc = $e->getCmd('info', 'c'); // existe, mais en action : cherchée normalement, rien
+check('CL2 bonnes commandes rendues, le type est respecté', is_object($ga) && $ga->getLogicalId() === 'a' && is_object($gb) && $gb->getLogicalId() === 'b'
+	&& !is_object($gc) && is_object($gc2) && $gc2->getType() === 'action');
+$d = cmd::make('Lot d', 2);
+$d->setLogicalId('d');
+$d->setEqLogic($e);
+$gd = $e->getCmd(null, 'd');
+check('CL3 commande créée après la lecture du lot : quand même trouvée', is_object($gd) && $gd->getLogicalId() === 'd');
+check('CL4 commande absente : rien, pas d\'erreur', $e->getCmd(null, 'inconnue') === null);
+
 /* ---------- 1. Configuration mal saisie : valeur par défaut, jamais 0 ---------- */
 $m = setup(array('hoy_max' => 'abc', 'inv_max' => '4 000', 'charge_max' => 'x', 'batt_kwh' => 'seize', 'talon' => '4OO'));
 $c = energyManager::engineConfig();
@@ -216,7 +241,7 @@ check('I5 vacances : l\'équipement en échec est signalé', count(array_filter(
 
 /* ---------- 6. Prévision Solcast en panne : le cycle continue ---------- */
 class BrokenSolcast extends eqLogic {
-	public function getCmd($_type = null, $_logicalId = null) {
+	public function getCmd($_type = null, $_logicalId = null, $_visible = null, $_multiple = false) {
 		throw new Exception('équipement Solcast en panne');
 	}
 }

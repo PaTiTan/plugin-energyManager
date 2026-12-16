@@ -1613,6 +1613,37 @@ class energyManager extends eqLogic {
 
 	/* ************************ Création des commandes ************************** */
 
+	/** Commandes de l'équipement par logicalId, lues en une seule requête à la première recherche, pour la durée de vie de l'objet. */
+	private $_cmdByLid = null;
+
+	/**
+	 * Recherche d'une commande par logicalId : toutes les commandes de l'équipement sont lues d'un coup (une requête au lieu
+	 * d'une par commande ; le cycle en publie une soixantaine). Une commande absente du lot (créée depuis) est cherchée
+	 * normalement ; les autres formes de recherche passent par Jeedom sans changement.
+	 */
+	public function getCmd($_type = null, $_logicalId = null, $_visible = null, $_multiple = false) {
+		if ($_logicalId === null || $_visible !== null || $_multiple || (int) $this->getId() <= 0) {
+			return parent::getCmd($_type, $_logicalId, $_visible, $_multiple);
+		}
+		if ($this->_cmdByLid === null) {
+			$this->_cmdByLid = array();
+			foreach ((array) cmd::byEqLogicId($this->getId()) as $c) {
+				if (is_object($c)) {
+					$c->setEqLogic($this);
+					$this->_cmdByLid[(string) $c->getLogicalId()][] = $c;
+				}
+			}
+		}
+		if (isset($this->_cmdByLid[$_logicalId])) {
+			foreach ($this->_cmdByLid[$_logicalId] as $c) {
+				if ($_type === null || $c->getType() === $_type) {
+					return $c;
+				}
+			}
+		}
+		return parent::getCmd($_type, $_logicalId, $_visible, $_multiple);
+	}
+
 	public function preSave() {
 		if ($this->getConfiguration('eqType', '') === '') {
 			$this->setConfiguration('eqType', 'simple');
@@ -1624,6 +1655,7 @@ class energyManager extends eqLogic {
 	}
 
 	public function postSave() {
+		$this->_cmdByLid = null; // équipement enregistré : ses commandes sont relues à la prochaine recherche
 		$type = $this->getConfiguration('eqType', 'simple');
 		if ($type === 'ecs') {
 			cache::set('energyManager::habits_day', ''); // source d'énergie du ballon changée : les habitudes sont réapprises au prochain cycle
@@ -1705,6 +1737,7 @@ class energyManager extends eqLogic {
 			$old = $this->getCmd(null, 'mode_standby');
 			if (is_object($old)) {
 				$old->remove(); // retirée : Stand-By = voiture débranchée, géré par teslasmartcharge
+				$this->_cmdByLid = null; // lot des commandes relu à la prochaine recherche
 			}
 			$this->createCmd('mode_inactive', 'Non actif', 'action', 'other');
 		} elseif ($type === 'clim') {
@@ -1713,6 +1746,7 @@ class energyManager extends eqLogic {
 				$old = $this->getCmd(null, $lid);
 				if (is_object($old)) {
 					$old->remove();
+					$this->_cmdByLid = null; // lot des commandes relu à la prochaine recherche
 				}
 			}
 			$this->createCmd('comfort_info', 'Confort', 'info', 'numeric', '°C');

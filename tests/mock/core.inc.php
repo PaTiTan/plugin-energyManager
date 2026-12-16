@@ -174,7 +174,9 @@ class cmd {
 	public static function byId($_id) {
 		return isset(self::$byIds[$_id]) ? self::$byIds[$_id] : null;
 	}
+	public static $byEqLogicIdCalls = 0; // lectures de toutes les commandes d'un équipement (une requête)
 	public static function byEqLogicId($_id) {
+		self::$byEqLogicIdCalls++;
 		$out = array();
 		foreach (self::$byIds as $c) {
 			if (is_object($c->eq) && (int) $c->eq->getId() === (int) $_id) {
@@ -359,7 +361,11 @@ class eqLogic {
 	public function remove() {
 	}
 	/** Commande par logicalId (créée à la volée comme commande info) ; sans logicalId : toutes les commandes du type. */
-	public function getCmd($_type = null, $_logicalId = null) {
+	public static $cmdLookups = 0; // recherches d'une commande par logicalId (une requête chacune dans Jeedom)
+	public function getCmd($_type = null, $_logicalId = null, $_visible = null, $_multiple = false) {
+		if ($_logicalId !== null) {
+			self::$cmdLookups++;
+		}
 		if ($_logicalId === null) {
 			$out = array();
 			foreach (array_merge(array_values($this->cmds), cmd::byEqLogicId($this->id)) as $c) {
