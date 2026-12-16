@@ -461,6 +461,7 @@ class energyManager extends eqLogic {
 			$state['inv_limit'] = self::limitNow('inv', 'cmd_inv_limit_fb', $state['cfg']['inv_max']);
 			$state['hoy_limit'] = self::limitNow('hoy', 'cmd_hoy_limit_fb', $state['cfg']['hoy_max']);
 			$state['charge_limit'] = self::limitNow('charge', 'cmd_charge_limit_fb', $state['cfg']['charge_max']);
+			$state['caps'] = self::limitCaps();
 
 			if (!$active) {
 				// interrupteur général rouge : on mesure et on affiche, mais aucune décision, aucun ordre, aucune alerte
@@ -889,9 +890,9 @@ class energyManager extends eqLogic {
 		$ok = true;
 		$cfg = $_state['cfg'];
 		$todo = array(
-			array('type' => 'hoymiles', 'value' => $cfg['hoy_max'], 'cur' => $_state['hoy_limit']),
-			array('type' => 'inv_limit', 'value' => $cfg['inv_max'], 'cur' => $_state['inv_limit']),
-			array('type' => 'charge_limit', 'value' => $cfg['charge_max'], 'cur' => $_state['charge_limit']),
+			array('type' => 'hoymiles', 'value' => self::capped('hoy', $cfg['hoy_max']), 'cur' => $_state['hoy_limit']),
+			array('type' => 'inv_limit', 'value' => self::capped('inv', $cfg['inv_max']), 'cur' => $_state['inv_limit']),
+			array('type' => 'charge_limit', 'value' => self::capped('charge', $cfg['charge_max']), 'cur' => $_state['charge_limit']),
 		);
 		foreach ($todo as $a) {
 			if ((float) $a['cur'] < (float) $a['value'] - 5) {
@@ -918,9 +919,9 @@ class energyManager extends eqLogic {
 	public static function restoreLimits($_reason) {
 		$cfg = self::engineConfig();
 		$todo = array(
-			array('type' => 'hoymiles', 'value' => $cfg['hoy_max'], 'fb' => 'cmd_hoy_limit_fb', 'name' => 'hoy'),
-			array('type' => 'inv_limit', 'value' => $cfg['inv_max'], 'fb' => 'cmd_inv_limit_fb', 'name' => 'inv'),
-			array('type' => 'charge_limit', 'value' => $cfg['charge_max'], 'fb' => 'cmd_charge_limit_fb', 'name' => 'charge'),
+			array('type' => 'hoymiles', 'value' => self::capped('hoy', $cfg['hoy_max']), 'fb' => 'cmd_hoy_limit_fb', 'name' => 'hoy'),
+			array('type' => 'inv_limit', 'value' => self::capped('inv', $cfg['inv_max']), 'fb' => 'cmd_inv_limit_fb', 'name' => 'inv'),
+			array('type' => 'charge_limit', 'value' => self::capped('charge', $cfg['charge_max']), 'fb' => 'cmd_charge_limit_fb', 'name' => 'charge'),
 		);
 		foreach ($todo as $a) {
 			try {
@@ -1095,6 +1096,50 @@ class energyManager extends eqLogic {
 	}
 
 	/** Paramètres du moteur : valeurs du plugin + sélecteurs du widget. */
+	/** Plafonds manuels des limites (curseurs du widget) : hoy, charge, inv => W, ou null quand le plugin pilote librement. */
+	public static function limitCaps() {
+		$maxes = array('hoy' => array('hoy_max', 7600), 'charge' => array('charge_max', 3680), 'inv' => array('inv_max', 4000));
+		$out = array();
+		foreach ($maxes as $n => $mx) {
+			$v = trim((string) self::cfg('cap_' . $n, ''));
+			$out[$n] = is_numeric($v) ? max(0.0, min(self::cfgNum($mx[0], $mx[1]), (float) $v)) : null;
+		}
+		return $out;
+	}
+
+	/** Valeur bornée par le plafond manuel de la limite (s'il y en a un). */
+	private static function capped($_name, $_value) {
+		$c = self::limitCaps();
+		return (isset($c[$_name]) && $c[$_name] !== null) ? min((float) $_value, (float) $c[$_name]) : (float) $_value;
+	}
+
+	/**
+	 * Curseur du widget : « auto » efface le plafond (voyant vert, le plugin reprend la main) ; un nombre de W devient le plafond
+	 * (voyant rouge) et part tout de suite à l'appareil, même en simulation ou pilotage désactivé : c'est l'ordre de l'utilisateur.
+	 */
+	public static function setLimitCap($_name, $_value) {
+		$maxes = array('hoy' => array('hoy_max', 7600, 'hoymiles'), 'charge' => array('charge_max', 3680, 'charge_limit'), 'inv' => array('inv_max', 4000, 'inv_limit'));
+		if (!isset($maxes[$_name])) {
+			return;
+		}
+		$v = trim((string) $_value);
+		if ($v === 'auto') {
+			config::save('cap_' . $_name, '', 'energyManager');
+			log::add('energyManager', 'info', 'Plafond manuel « ' . $_name . ' » effacé : le plugin pilote de nouveau cette limite.');
+		} elseif (is_numeric($v) && (float) $v >= 0) {
+			$w = (int) round(min(self::cfgNum($maxes[$_name][0], $maxes[$_name][1]), (float) $v));
+			config::save('cap_' . $_name, (string) $w, 'energyManager');
+			log::add('energyManager', 'info', 'Plafond manuel « ' . $_name . ' » réglé à ' . $w . ' W depuis le widget.');
+			self::applyAction(array('type' => $maxes[$_name][2], 'value' => $w, 'reason' => 'plafond manuel ' . $w . ' W (curseur du widget)'), time());
+		} else {
+			return;
+		}
+		$main = self::mainEq();
+		if (is_object($main)) {
+			$main->checkAndUpdateCmd('limits_cap', json_encode(self::limitCaps()));
+		}
+	}
+
 	public static function engineConfig() {
 		// valeurs numériques lues par cfgNum : une saisie illisible (« 4 000 », « abc ») donne le défaut, jamais 0
 		// (un maximum Hoymiles ou onduleur à 0 couperait la production ou ferait croire à des mesures incohérentes)
@@ -1496,7 +1541,7 @@ class energyManager extends eqLogic {
 		$planIn = array(
 			'minute' => $minute, 'soc' => is_numeric($_state['soc']) ? (float) $_state['soc'] : 50, 'cap_kwh' => (float) $cfg['batt_kwh'],
 			'target' => (float) $cfg['batt_target'], 'soc_min' => (float) $cfg['soc_min'], 'reserve' => $reserve, 'eff' => (float) $cfg['batt_eff'],
-			'charge_max' => (float) $cfg['charge_max'], 'hc' => $hc, 'hc_afternoon' => $aft,
+			'charge_max' => self::capped('charge', (float) $cfg['charge_max']), 'hc' => $hc, 'hc_afternoon' => $aft,
 			'today' => array('sun' => $sunToday, 'cons' => ($absCons !== null) ? $absCons : energyManagerHabits::day($grid, $wd, $talonK)),
 			'tomorrow' => array('sun' => $sunTomorrow, 'cons' => ($absCons !== null) ? $absCons : energyManagerHabits::day($grid, ($wd + 1) % 7, $talonK)),
 			'ecs' => $ecs, 'grey' => isset($mem['grey']) && (int) $mem['grey'] === 1,
@@ -3100,7 +3145,7 @@ class energyManager extends eqLogic {
 		// dernière barrière : jamais d'ordre hors de [0 ; maximum configuré], quelle que soit la valeur calculée
 		$maxes = array('hoy' => array('hoy_max', 7600), 'charge' => array('charge_max', 3680), 'inv' => array('inv_max', 4000));
 		if (isset($maxes[$_fbName])) {
-			$_value = max(0.0, min(self::cfgNum($maxes[$_fbName][0], $maxes[$_fbName][1]), (float) $_value));
+			$_value = max(0.0, min(self::capped($_fbName, self::cfgNum($maxes[$_fbName][0], $maxes[$_fbName][1])), (float) $_value));
 		}
 		$before = isset($fbKey[$_fbName]) && trim((string) self::cfg($fbKey[$_fbName])) !== '' ? self::cmdTrace(self::cfg($fbKey[$_fbName])) : 'aucun retour configuré';
 		$unit = self::limitUnit($_fbName);
@@ -3393,6 +3438,7 @@ class energyManager extends eqLogic {
 			}
 		}
 		// maximums réglés des trois limites : le widget en fait les barres de l'encadré Limites (illisible = valeur par défaut, jamais 0)
+		$main->checkAndUpdateCmd('limits_cap', json_encode(self::limitCaps()));
 		$main->checkAndUpdateCmd('limits_max', json_encode(array('hoy' => self::cfgNum('hoy_max', 7600), 'charge' => self::cfgNum('charge_max', 3680), 'inv' => self::cfgNum('inv_max', 4000))));
 		$main->checkAndUpdateCmd('hoy_limit', $_state['hoy_limit']);
 		$main->checkAndUpdateCmd('inv_limit', $_state['inv_limit']);
@@ -3605,7 +3651,7 @@ class energyManager extends eqLogic {
 			foreach (array(
 				array('decision', 'Décision'), array('slot', 'Créneau tarifaire'), array('season', 'Saison'),
 				array('tesla_priority_info', 'Priorité Tesla/Batterie'), array('batt_target_info', 'Cible batterie'),
-				array('sim_info', 'Simulation'), array('instant_info', 'Mode instantané'), array('reserve_text', 'Réserve de nuit (origine)'), array('ecs_plan', 'Plan du ballon'), array('day_energy', 'Énergie du jour'), array('vacation', 'Vacances'), array('limits_max', 'Limites maximales'),
+				array('sim_info', 'Simulation'), array('instant_info', 'Mode instantané'), array('reserve_text', 'Réserve de nuit (origine)'), array('ecs_plan', 'Plan du ballon'), array('day_energy', 'Énergie du jour'), array('vacation', 'Vacances'), array('limits_max', 'Limites maximales'), array('limits_cap', 'Plafonds manuels'),
 				array('preview_limits', 'Aperçu des limites'),
 				array('charge_level', 'Charge batterie (choix)'), array('charge_level_eff', 'Charge batterie (appliquée)'), array('charge_level_why', 'Charge batterie (raison)'),
 				array('batt_eff_text', 'Rendement batterie (origine)'),
@@ -3627,7 +3673,8 @@ class energyManager extends eqLogic {
 			}
 			$this->createCmd('ecs_answer', 'Réponse ballon (ask)', 'action', 'message');
 			$this->createCmd('dialog_reply', 'Répondre', 'action', 'message'); // « numéro;OUI » ou « numéro;NON »
-			$this->createCmd('vacation_set', 'Définir les vacances', 'action', 'message'); // « début;fin » (AAAA-MM-JJ HH:MM) ou « off »
+			$this->createCmd('vacation_set', 'Définir les vacances', 'action', 'message');
+			$this->createCmd('limit_set', 'Plafond manuel', 'action', 'message'); // « hoy|charge|inv;W » ou « …;auto » // « début;fin » (AAAA-MM-JJ HH:MM) ou « off »
 			$th = $this->createCmd('threshold_set', 'Définir le seuil batterie prioritaire', 'action', 'slider');
 			if ($th->getConfiguration('minValue', '') === '') {
 				$th->setConfiguration('minValue', 0);
@@ -3727,7 +3774,7 @@ class energyManager extends eqLogic {
 			'tesla_priority_info', 'batt_target_info', 'slot', 'season', 'prio_tesla', 'prio_battery', 'target_95', 'target_100',
 			'sim_on', 'sim_off', 'instant_info', 'mode_forecast', 'mode_instant', 'active_info', 'active_on', 'active_off', 'reserve_info', 'reserve_set', 'reserve_auto_info', 'reserve_text', 'reserve_auto_on', 'reserve_auto_off', 'threshold_info', 'threshold_set', 'preview_limits',
 			'charge_level', 'charge_level_eff', 'charge_level_why', 'charge_low', 'charge_medium', 'charge_high', 'plan', 'flows',
-			'dialog', 'dialog_reply', 'dialog_read', 'dialog_plan', 'day_energy', 'vacation', 'vacation_set', 'limits_max') as $l) {
+			'dialog', 'dialog_reply', 'dialog_read', 'dialog_plan', 'day_energy', 'vacation', 'vacation_set', 'limits_max', 'limits_cap', 'limit_set') as $l) {
 			$c = $this->getCmd(null, $l);
 			$replace['#' . $l . '_id#'] = is_object($c) ? $c->getId() : 0;
 			// seules les commandes INFO sont lues : execCmd() sur une commande ACTION l'EXÉCUTE (priorité, simulation, pilotage...)
@@ -3949,6 +3996,10 @@ class energyManagerCmd extends cmd {
 						break;
 					}
 					energyManager::dialogInbox('answer', array($reply[0], $reply[1], time()));
+					break;
+				case 'limit_set':
+					$lp = explode(';', isset($_options['message']) ? (string) $_options['message'] : '');
+					energyManager::setLimitCap(trim($lp[0]), isset($lp[1]) ? trim($lp[1]) : '');
 					break;
 				case 'dialog_plan':
 					energyManager::renewDailyPlan();

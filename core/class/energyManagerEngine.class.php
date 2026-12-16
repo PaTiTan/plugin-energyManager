@@ -126,6 +126,54 @@ class energyManagerEngine {
 	}
 
 	public static function decide(array $s) {
+		$out = self::decideRaw($s);
+		$caps = (isset($s['caps']) && is_array($s['caps'])) ? $s['caps'] : array();
+		$out['actions'] = self::applyCaps($out['actions'], $caps, $s);
+		return $out;
+	}
+
+	/**
+	 * Plafonds manuels des limites (curseurs du widget) : un ordre au-dessus du plafond y est ramené, un ordre qui ne
+	 * changerait rien (limite déjà à 5 W près) est retiré, et une limite au-dessus de son plafond y est ramenée.
+	 * 0 W est un plafond valable (décharge ou charge bloquée). Le maximum configuré, lui, ne change pas.
+	 * @param array $_caps hoy, charge, inv => W ou null (pas de plafond)
+	 * @param array $_s état : hoy_limit, charge_limit, inv_limit (limites actuelles)
+	 */
+	public static function applyCaps(array $_actions, array $_caps, array $_s) {
+		$map = array('hoymiles' => array('hoy', 'hoy_limit'), 'charge_limit' => array('charge', 'charge_limit'), 'inv_limit' => array('inv', 'inv_limit'));
+		$seen = array();
+		$out = array();
+		foreach ($_actions as $a) {
+			$t = isset($a['type']) ? $a['type'] : '';
+			if (!isset($map[$t]) || !isset($_caps[$map[$t][0]]) || !is_numeric($_caps[$map[$t][0]])) {
+				$out[] = $a;
+				continue;
+			}
+			$seen[$t] = true;
+			$cap = (float) $_caps[$map[$t][0]];
+			if ((float) $a['value'] > $cap) {
+				$a['value'] = round($cap);
+				$a['reason'] = (isset($a['reason']) ? $a['reason'] : '') . ' (plafond manuel ' . round($cap) . ' W)';
+			}
+			$cur = (isset($_s[$map[$t][1]]) && is_numeric($_s[$map[$t][1]])) ? (float) $_s[$map[$t][1]] : null;
+			if ($cur !== null && abs($cur - (float) $a['value']) < 5) {
+				continue;
+			}
+			$out[] = $a;
+		}
+		foreach ($map as $t => $m) {
+			if (isset($seen[$t]) || !isset($_caps[$m[0]]) || !is_numeric($_caps[$m[0]])) {
+				continue;
+			}
+			$cur = (isset($_s[$m[1]]) && is_numeric($_s[$m[1]])) ? (float) $_s[$m[1]] : null;
+			if ($cur !== null && $cur > (float) $_caps[$m[0]] + 5) {
+				$out[] = array('type' => $t, 'value' => round((float) $_caps[$m[0]]), 'reason' => 'plafond manuel ' . round((float) $_caps[$m[0]]) . ' W');
+			}
+		}
+		return $out;
+	}
+
+	private static function decideRaw(array $s) {
 		// question « sauter la chauffe EDF du ballon cet après-midi » répondue OUI (ou règle apprise) : l'heure creuse de l'après-midi ne sert pas aujourd'hui
 		if (!empty($s['ecs_skip_edf'])) {
 			$s['hc_afternoon'] = false;

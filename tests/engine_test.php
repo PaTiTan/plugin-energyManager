@@ -1123,5 +1123,31 @@ check('Hoymiles : 700 W (injection critique) : limitation malgré la clim', find
 $r = energyManagerEngine::decide(base(array('grid' => -400, 'season' => 'heat', 'equips' => array(climEq(7, array('mode_read' => 'heat', 'setpoint' => 23))), 'mem' => $mc)));
 check('Hoymiles : 400 W injectés, clim au plafond : limitation', find_action($r, 'hoymiles') !== null);
 
+/* ---------- Plafonds manuels des limites (v0.20) ---------- */
+$E = 'energyManagerEngine';
+$ok = method_exists($E, 'applyCaps');
+check('CAP0 applyCaps existe', $ok);
+if ($ok) {
+	$cur = array('hoy_limit' => 7600, 'inv_limit' => 4000, 'charge_limit' => 3680);
+	$acts = array(array('type' => 'inv_limit', 'value' => 4000, 'reason' => 'r'), array('type' => 'hoymiles', 'value' => 3000, 'reason' => 'h'));
+	$r = $E::applyCaps($acts, array('inv' => 1500, 'hoy' => null, 'charge' => null), array('hoy_limit' => 7600, 'inv_limit' => 2000, 'charge_limit' => 3680));
+	$inv = null; $hoy = null;
+	foreach ($r as $a) { if ($a['type'] === 'inv_limit') { $inv = $a; } if ($a['type'] === 'hoymiles') { $hoy = $a; } }
+	check('CAP1 ordre ramené au plafond, autre limite intacte', $inv !== null && $inv['value'] == 1500 && $hoy !== null && $hoy['value'] == 3000);
+	$r = $E::applyCaps(array(array('type' => 'inv_limit', 'value' => 4000, 'reason' => 'r')), array('inv' => 1500), array('inv_limit' => 1500));
+	check('CAP2 déjà au plafond : aucun ordre répété', count($r) === 0);
+	$r = $E::applyCaps(array(), array('charge' => 0), $cur);
+	check('CAP3 au-dessus du plafond sans ordre : ordre au plafond (0 W permis)', count($r) === 1 && $r[0]['type'] === 'charge_limit' && $r[0]['value'] == 0);
+	$r = $E::applyCaps(array(array('type' => 'inv_limit', 'value' => 0, 'reason' => 'ballon')), array('inv' => 1500), array('inv_limit' => 4000));
+	check('CAP4 ordre sous le plafond : inchangé', count($r) === 1 && $r[0]['value'] == 0 && $r[0]['reason'] === 'ballon');
+	$r = $E::applyCaps($acts, array(), $cur);
+	check('CAP5 sans plafond : ordres inchangés', $r === $acts);
+	$d = $E::decide(array('now' => mktime(12, 0, 0, 6, 15, 2026), 'minute' => 720, 'grid' => 0, 'pv' => 0, 'soc' => 50, 'batt' => 0, 'house' => 300, 'stale' => array(),
+		'hoy_limit' => 7600, 'inv_limit' => 4000, 'charge_limit' => 3680, 'hc' => false, 'equips' => array(), 'mem' => array(), 'caps' => array('inv' => 1000)));
+	$found = false;
+	foreach ($d['actions'] as $a) { if ($a['type'] === 'inv_limit' && $a['value'] == 1000) { $found = true; } }
+	check('CAP6 decide applique les plafonds de l\'état', $found);
+}
+
 echo PHP_EOL . ($fail === 0 ? 'Tous les tests passent.' : $fail . ' test(s) en échec.') . PHP_EOL;
 exit($fail === 0 ? 0 : 1);

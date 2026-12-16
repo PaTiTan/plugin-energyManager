@@ -650,7 +650,43 @@ energyManager::runCycle(false);
 $lmv = json_decode((string) $m['main']->getCmd(null, 'limits_max')->execCmd(), true);
 check('L3 maximums illisibles : valeur par défaut, jamais 0', is_array($lmv) && $lmv['hoy'] == 7600 && $lmv['charge'] == 3680 && $lmv['inv'] == 4000);
 $src = file_get_contents(__DIR__ . '/../core/class/energyManager.class.php');
-check('L4 commande « Limites maximales » créée pour le gestionnaire et transmise au widget', strpos($src, "array('limits_max', 'Limites maximales')") !== false && strpos($src, "'day_energy', 'vacation', 'vacation_set', 'limits_max') as \$l") !== false);
+check('L4 commande « Limites maximales » créée pour le gestionnaire et transmise au widget', strpos($src, "array('limits_max', 'Limites maximales')") !== false && strpos($src, "'day_energy', 'vacation', 'vacation_set', 'limits_max', 'limits_cap', 'limit_set') as \$l") !== false);
+
+/* ---------- Plafonds manuels des limites (curseurs du widget, v0.20) ---------- */
+$ok = method_exists('energyManager', 'setLimitCap');
+check('LC0 setLimitCap existe', $ok);
+if ($ok) {
+	$m = setup();
+	energyManager::runCycle(false);
+	$m['inv']->calls = array();
+	energyManager::setLimitCap('inv', '1500');
+	$capv = json_decode((string) $m['main']->getCmd(null, 'limits_cap')->execCmd(), true);
+	check('LC1 plafond enregistré (nombre simple), envoyé tout de suite, affiché', config::$d['cap_inv'] === '1500' && count($m['inv']->calls) === 1
+		&& $m['inv']->calls[0]['slider'] == 1500 && $capv === array('hoy' => null, 'charge' => null, 'inv' => 1500));
+	$m['inv_fb']->event(1500);
+	$m['inv']->calls = array();
+	energyManager::runCycle(false);
+	$over = array_filter($m['inv']->calls, function ($c) { return $c['slider'] > 1500; });
+	check('LC2 cycle suivant : jamais au-dessus du plafond, pas d\'ordre répété', count($over) === 0 && count($m['inv']->calls) === 0);
+	energyManager::setLimitCap('inv', 'auto');
+	$capv = json_decode((string) $m['main']->getCmd(null, 'limits_cap')->execCmd(), true);
+	check('LC3 clic sur le voyant : plafond effacé, le plugin reprend la main', config::$d['cap_inv'] === '' && $capv['inv'] === null);
+	$m['hoy']->calls = array();
+	energyManager::setLimitCap('x', '100');
+	energyManager::setLimitCap('hoy', 'abc');
+	energyManager::setLimitCap('hoy', '-5');
+	check('LC4 nom ou valeur illisible : rien enregistré ni envoyé', !isset(config::$d['cap_x']) && (string) energyManager::cfg('cap_hoy', '') === '' && count($m['hoy']->calls) === 0);
+	energyManager::setLimitCap('hoy', '9000');
+	check('LC4b au-dessus du maximum : ramené au maximum', config::$d['cap_hoy'] === '7600');
+	$m = setup(array('simulation' => 1));
+	energyManager::setLimitCap('charge', '0');
+	check('LC5 simulation : ton ordre part quand même, 0 W accepté', config::$d['cap_charge'] === '0' && count($m['charge']->calls) === 1 && $m['charge']->calls[0]['slider'] == 0);
+	$m = setup(array('cap_inv' => '1000'));
+	$m['inv_fb']->event(0);
+	energyManager::restoreLimits('test');
+	$last = end($m['inv']->calls);
+	check('LC6 retour à l\'état sûr : limite remise au plafond, pas au maximum', $last !== false && $last['slider'] == 1000);
+}
 
 echo PHP_EOL . ($fail === 0 ? 'Tous les tests passent.' : $fail . ' test(s) en échec.') . PHP_EOL;
 exit($fail === 0 ? 0 : 1);
