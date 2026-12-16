@@ -28,9 +28,6 @@ spl_autoload_register(function ($_class) {
 
 class energyManager extends eqLogic {
 
-	/* *************************** Constantes *************************** */
-
-
 	/* ************************** Configuration ************************* */
 
 	/** Mémo de la configuration du plugin, valable le temps d'un cycle (une seule requête au lieu d'une par paramètre). */
@@ -269,7 +266,7 @@ class energyManager extends eqLogic {
 		}
 	}
 
-	/* ************************** Cycle de décision ********************* */
+	/* ************************** Vacances ********************* */
 
 	/**
 	 * Mode vacances, appelé à chaque cycle : à l'entrée, les équipements autres que le ballon passent au rouge (arrêt propre, comme le bouton) ;
@@ -801,8 +798,6 @@ class energyManager extends eqLogic {
 	public static function battEff() {
 		return energyManagerEngine::battEffEffective(energyManagerEngine::battEffParse((string) self::cfg('batt_eff_history', '')), self::cfg('batt_eff', 85));
 	}
-
-	/* ************************ Habitudes, journée réelle, plan (v0.17) ************************ */
 
 	/* ************************* Fenêtre de dialogue (v0.18) ************************* */
 
@@ -1583,10 +1578,6 @@ class energyManager extends eqLogic {
 			log::add('energyManager', 'error', 'Notification Discord en échec : ' . $e->getMessage());
 		}
 	}
-
-	/* ****************** Recopie dans les commandes Jeedom ********************* */
-
-	/* ****************** Aperçu « si piloté » ********************* */
 
 	public static function mainEq() {
 		foreach (self::eqList() as $eq) {

@@ -1,11 +1,12 @@
 # Changelog
 
-## 0.26.2
+## 0.27.0
 
-Revue du code : cycle allégé.
+Revue complète du code : plugin plus léger et plus réactif, sans changement de fonctionnement.
 
-- Un cycle de pilotage lit désormais la liste des équipements du plugin une seule fois au lieu de neuf (une requête en base chaque fois), sans changement de comportement.
-- Retrait d'une constante et d'une règle de style du widget qui ne servaient plus.
+- Les requêtes web (affichage du widget, clic sur un bouton, page de configuration) ne chargent plus que le code dont elles ont besoin : le code du démon est à part et les modules (moteur, clims, dialogue, bilan…) se chargent à la demande. Le fichier lu à chaque requête est deux fois plus petit.
+- Un cycle du démon fait beaucoup moins de requêtes en base : la liste des équipements est lue une fois au lieu de neuf, chaque commande configurée n'est cherchée qu'une fois, et les commandes d'un équipement sont lues d'un coup au lieu d'une requête par commande publiée (une soixantaine par cycle auparavant).
+- Code mort et vérifications redondantes retirés.
 
 ## 0.26.1
 

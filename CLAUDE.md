@@ -21,6 +21,7 @@ Réponds en français, au tutoiement.
 ## Architecture
 
 - Les classes pures (`energyManagerEngine`, `Clim`, `Plan`, `Habits`, `Dialog`, `Solar`, `Vacation`, `Preview`) se testent sans Jeedom.
+- `energyManagerCycle` porte le cycle du démon (chargé à la demande, jamais par une requête web) ; il prolonge `energyManager`, dont les outils qu'il appelle sont `protected`. Les classes `energyManagerXxx` sont chargées par le chargeur de `energyManager.class.php` : pas de `require_once`.
 - `tests/mock/core.inc.php` imite Jeedom pour `tests/integration_test.php`.
 - `tests/widget_check.js` fait tourner le vrai script du widget dans un faux DOM (Node).
 - Voir `docs/CONCEPTION.md` et `docs/fr_FR/changelog.md`.

@@ -55,7 +55,10 @@ Plugin Jeedom (4.6.2, PHP 8.2, français uniquement). Objectif : **ne jamais pr�
 ```
 plugin_info/   info.json, install.php, configuration.php, packages.json, icône
 3rdparty/      sélecteur d'heure (jquery-clock-timepicker) des plages d'heures creuses
-core/class/    energyManager.class.php        eqLogic + cmd + démon + E/S Jeedom
+core/class/    energyManager.class.php        eqLogic + cmd + E/S Jeedom : configuration, commandes, widget, clics, démon (démarrage) ;
+                                              chargeur à la demande des autres classes (une requête web ne lit que ce dont elle se sert)
+               energyManagerCycle.class.php   cycle du démon (lire, décider, appliquer, publier, apprendre) : lu par le démon seulement ;
+                                              prolonge energyManager (méthodes protégées partagées), jamais instancié
                energyManagerEngine.class.php  moteur PUR (aucune E/S), testé et simulable
                energyManagerPreview.class.php aperçu « si piloté » PUR : passes fantômes, mémoires, textes, journal
                energyManagerClim.class.php    clims PUR, appelé par le moteur : détection des commandes jMQTT, matin/soir, régulation de consigne, avis, mémoire
@@ -72,6 +75,9 @@ tests/         php tests/engine_test.php (moteur), php tests/preview_test.php (a
 
 Équipements : `manager` (un seul, porte le widget et les sélecteurs), `simple` (radiateur), `ecs`, `tesla`, `clim` (un par split).
 Démon : cron Jeedom en mode démon, cadence 10/20/30/60 s (sélecteur).
+Coût d'un cycle : la configuration du plugin est lue en une requête, la liste des équipements une fois, chaque commande
+configurée résolue une fois, et les commandes d'un équipement lues en un lot (au lieu d'une requête par commande publiée).
+Ces mémos ne valent que le temps d'un cycle : rien de périmé d'un cycle à l'autre.
 
 ## 4. Sécurité
 
