@@ -2087,7 +2087,7 @@ class energyManager extends eqLogic {
 				continue;
 			}
 			if ($e['type'] !== 'clim') {
-				$out[] = array('n' => $short($e['name']), 'w' => (float) $e['power_real'], 's' => $f['src'], '_k' => (float) $e['power_real'], '_c' => 1);
+				$out[] = array('n' => $short($e['name']), 'w' => (float) $e['power_real'], 's' => $f['src'], '_k' => (float) $e['power_real'], '_c' => 1, '_q' => (int) $e['id'], '_ty' => $e['type']);
 				continue;
 			}
 			$shared = (isset($e['group']) && $e['group'] === 'global' && empty($e['power_split'])); // puissance répartie : une bulle chacune
@@ -2107,7 +2107,7 @@ class energyManager extends eqLogic {
 			if (!isset($best[$g]) || $p > $best[$g][0] || ($p == $best[$g][0] && (int) $e['id'] < $best[$g][1])) {
 				$best[$g] = array($p, (int) $e['id']);
 			}
-			$out[] = array('n' => $short($e['name']), 'w' => 0.0, 's' => $f['src'], 't' => implode(' · ', $tip), '_g' => $g, '_id' => (int) $e['id'], '_k' => 0.0, '_c' => 0);
+			$out[] = array('n' => $short($e['name']), 'w' => 0.0, 's' => $f['src'], 't' => implode(' · ', $tip), '_g' => $g, '_id' => (int) $e['id'], '_k' => 0.0, '_c' => 0, '_q' => (int) $e['id'], '_ty' => $e['type']);
 		}
 		foreach ($out as $i => $o) {
 			if (isset($o['_g']) && $sum[$o['_g']] < 10.0) {
@@ -2129,10 +2129,26 @@ class energyManager extends eqLogic {
 			}
 			return ($b['_c'] <=> $a['_c']);
 		});
-		return array_map(function ($o) {
-			$r = array('n' => $o['n'], 'w' => ($o['w'] === null) ? null : round($o['w']), 's' => $o['s']);
+		// parts par source de chaque bulle : le ballon est servi d'abord, puis les autres dans l'ordre d'affichage ; une unité de clims partagée compte une fois
+		$units = array();
+		foreach (array(true, false) as $ecsFirst) {
+			foreach ($out as $o) {
+				$key = isset($o['_g']) ? $o['_g'] : 'q' . $o['_q'];
+				if (($o['_ty'] === 'ecs') === $ecsFirst && !isset($units[$key])) {
+					$units[$key] = $o['_k'];
+				}
+			}
+		}
+		$keys = array_keys($units);
+		$shares = energyManagerEngine::flowShares(array_values($units), isset($_state['pv']) ? $_state['pv'] : null, isset($_state['batt']) ? $_state['batt'] : null);
+		return array_map(function ($o) use ($keys, $shares) {
+			$r = array('n' => $o['n'], 'w' => ($o['w'] === null) ? null : round($o['w']), 's' => $o['s'], 'q' => $o['_q']);
 			if (isset($o['t']) && $o['t'] !== '') {
 				$r['t'] = $o['t'];
+			}
+			if ($shares !== null) {
+				$k = array_search(isset($o['_g']) ? $o['_g'] : 'q' . $o['_q'], $keys, true);
+				$r['x'] = array((int) round($shares[$k]['sol']), (int) round($shares[$k]['bat']), (int) round($shares[$k]['edf']));
 			}
 			return $r;
 		}, $out);

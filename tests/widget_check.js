@@ -94,7 +94,7 @@ for (const version of ['dashboard', 'mobile']) {
 	{
 		const vb = (html0.match(/<svg class="schema"[^>]*viewBox="([^"]+)"/) || [])[1]
 		const on = box({ active_info_val: '0', preview_limits_val: lim }), off = box({ preview_limits_val: lim })
-		check(version + ' P8 hauteur du dessin constante : viewBox fixe et jamais modifié par le script', vb === '0 0 560 308' && code.indexOf("el('schema')") === -1 && on['schema-u1'] === undefined && off['schema-u1'] === undefined)
+		check(version + ' P8 hauteur du dessin constante : viewBox fixe et jamais modifié par le script', vb === '0 0 560 338' && code.indexOf("el('schema')") === -1 && on['schema-u1'] === undefined && off['schema-u1'] === undefined)
 	}
 	d = box({ active_info_val: '0', preview_limits_val: '' })
 	check(version + ' P6 aucun aperçu des limites : encadré masqué', d['batfo-u1'].style.display === 'none' && d['batr-u1'].attrs.height === 72)
@@ -128,16 +128,16 @@ for (const version of ['dashboard', 'mobile']) {
 	check(version + ' W4 plan et flux illisibles : résumé masqué, aucun équipement', w['sum-u1'].style.display === 'none' && w['act-u1'].innerHTML === '')
 	const fl = (n) => JSON.stringify(Array.from({ length: n }, (_, i) => ({ n: 'Équip ' + i, w: 1000 - i, s: ['soleil', 'batterie', 'edf'][i % 3] })))
 	w = run(code, Object.assign({}, base, { plan_val: planOk, flows_val: fl(2) }), [])
-	check(version + ' W5 deux équipements : deux cases, flux orange et vert', (w['act-u1'].innerHTML.match(/<rect /g) || []).length === 2 && w['act-u1'].innerHTML.indexOf('#3ecf63') !== -1)
+	check(version + ' W5 deux équipements : deux cases, flux orange et vert', (w['act-u1'].innerHTML.match(/class="bub/g) || []).length === 2 && w['act-u1'].innerHTML.indexOf('#3ecf63') !== -1)
 	w = run(code, Object.assign({}, base, { plan_val: planOk, flows_val: fl(5) }), [])
-	check(version + ' W6 cinq équipements : cinq cases, pas de +N', (w['act-u1'].innerHTML.match(/<rect /g) || []).length === 5 && w['act-u1'].innerHTML.indexOf('>+') === -1)
+	check(version + ' W6 cinq équipements : cinq cases, pas de +N', (w['act-u1'].innerHTML.match(/class="bub/g) || []).length === 5 && w['act-u1'].innerHTML.indexOf('>+') === -1)
 	w = run(code, Object.assign({}, base, { plan_val: planOk, flows_val: fl(7) }), [])
-	check(version + ' W6b sept équipements : cinq cases et +2', (w['act-u1'].innerHTML.match(/<rect /g) || []).length === 5 && w['act-u1'].innerHTML.indexOf('+2') !== -1)
+	check(version + ' W6b sept équipements : cinq cases et +2', (w['act-u1'].innerHTML.match(/class="bub/g) || []).length === 5 && w['act-u1'].innerHTML.indexOf('+2') !== -1)
 	// chaque clim a sa bulle : la puissance de l'unité commune sur une seule, « commune » sur les autres, détail en infobulle
 	const climFl = JSON.stringify([{ n: 'Clim chambre', w: 222, s: 'soleil', c: 1, t: 'Chaud · consigne 21,5 °C · pièce 19,1 °C' }, { n: 'Clim bureau', w: null, s: 'soleil', c: 1, t: 'Chaud · consigne 20 °C' }, { n: 'Clim salon', w: null, s: 'soleil', c: 1 }])
 	w = run(code, Object.assign({}, base, { plan_val: planOk, flows_val: climFl }), [])
 	check(version + ' W9 trois clims : trois bulles, 222 W une fois, « commune » deux fois, infobulle',
-		(w['act-u1'].innerHTML.match(/<rect /g) || []).length === 3 && (w['act-u1'].innerHTML.match(/222 W/g) || []).length === 1
+		(w['act-u1'].innerHTML.match(/class="bub/g) || []).length === 3 && (w['act-u1'].innerHTML.match(/222 W/g) || []).length === 1
 		&& (w['act-u1'].innerHTML.match(/commune/g) || []).length === 2 && w['act-u1'].innerHTML.indexOf('<title>Chaud · consigne 21,5 °C · pièce 19,1 °C</title>') !== -1)
 	// soleil normal en pointillés, scénario prudent en bande pâle (quand le plan fournit sun_n)
 	const planN = JSON.parse(planOk); planN.days[0].sun_n = Array(24).fill(1.0); planN.days[1].sun_n = Array(24).fill(0.3)
@@ -493,6 +493,37 @@ for (const v of ['dashboard', 'mobile']) {
 	w.__update['87']({ value: 'pas du json' })
 	check(v + ' WE7b valeur vide ou illisible : la barre précédente reste', /class="ee" style="width:90\.91%">2000 W/.test(w['cons-u1'].innerHTML))
 	check(v + ' WE8 commande de répartition suivie en direct', /c\.ecs\.live_id/.test(scriptOf(v)))
+}
+// bulles du haut (v0.24) : rectangle du ballon (barre de sources + voyant auto/manuel), petites bulles des autres équipements avec la même barre sans commande
+const flB = JSON.stringify([{ n: 'Clim', w: 480, s: 'edf', q: 5, x: [0, 0, 480] }, { n: 'Ballon', w: 2200, s: 'soleil', q: 9, x: [900, 800, 500] }])
+for (const v of ['dashboard', 'mobile']) {
+	const w = run(scriptOf(v), { flows_val: flB }, [ecsC(null)])
+	const a = w['act-u1'].innerHTML
+	check(v + ' FB1 ballon : un rectangle large, un voyant, la clim garde sa petite bulle sans voyant', (a.match(/class="bub bubw"[^>]*width="132"|width="132"[^>]*class="bub bubw"/g) || []).length === 1 && (a.match(/data-ecled="0"/g) || []).length === 1 && (a.match(/class="bub"/g) || []).length === 1)
+	check(v + ' FB2 barre du ballon : vert 800, jaune 900, bleu 500 ; pas de ligne de texte « auto »', /class="bs bsb"/.test(a) && /class="bs bss"/.test(a) && /class="bs bse"/.test(a) && a.includes('800 W') && a.includes('900 W') && !a.includes('auto'))
+	check(v + ' FB3 la clim a la barre de ses sources (tout EDF) sans chiffres de segment', (a.match(/class="bs bse"/g) || []).length === 2 && (a.match(/class="bs bsb"/g) || []).length === 1)
+	check(v + ' FB4 voyant vert en auto, pas de trait ni de zone de glissement', /data-ecled="0"[^>]*fill="#3ecf63"|fill="#3ecf63"[^>]*data-ecled="0"/.test(a) && !a.includes('bcur') && !a.includes('data-ecdrag'))
+	w['act-u1'].onclick({ target: { getAttribute: (k) => (k === 'data-ecled' ? '0' : null) } })
+	const m = w['act-u1'].innerHTML
+	check(v + ' FB5 clic sur le voyant : passage en manuel à la décharge du moment (800 W), trait rouge et zone de glissement', w.__calls.filter((c) => String(c.id) === '89' && c.value.message === '800').length === 1 && m.includes('bcur') && m.includes('data-ecdrag="0"') && /data-ecled="0"[^>]*fill="#e24b4a"|fill="#e24b4a"[^>]*data-ecled="0"/.test(m))
+	const bar = { getBoundingClientRect: () => ({ left: 100, width: 200 }) }
+	const dr = (k, x) => ({ clientX: x, pointerId: 1, target: Object.assign({ getAttribute: (a) => (a === 'data-ecdrag' ? '0' : (a === 'data-sc' ? '2200' : null)) }, bar) })
+	w['act-u1'].onpointerdown(dr('d', 200))
+	w['act-u1'].onpointermove(dr('m', 200))
+	w['act-u1'].onpointerup(dr('u', 200))
+	check(v + ' FB6 glisser le trait au milieu de la barre : ordre « 1100 » à la relâche', w.__calls.filter((c) => String(c.id) === '89' && c.value.message === '1100').length === 1 && w['act-u1'].innerHTML.includes('1100 W'))
+	w['act-u1'].onpointerup(dr('u', 400))
+	w['act-u1'].onpointerdown(dr('d', 1000))
+	w['act-u1'].onpointerup(dr('u', 1000))
+	check(v + ' FB6b au-delà de la barre : borné à 2000 W', w.__calls.filter((c) => String(c.id) === '89' && c.value.message === '2000').length === 1)
+	w['act-u1'].onclick({ target: { getAttribute: (k) => (k === 'data-ecled' ? '0' : null) } })
+	check(v + ' FB7 clic sur le voyant rouge : retour « auto », trait disparu', w.__calls.filter((c) => String(c.id) === '89' && c.value.message === 'auto').length === 1 && !w['act-u1'].innerHTML.includes('bcur'))
+	const w2 = run(scriptOf(v), { flows_val: flB }, [])
+	check(v + ' FB8 ballon sans équipement correspondant dans les cases : petite bulle, pas de voyant', !w2['act-u1'].innerHTML.includes('data-ecled') && (w2['act-u1'].innerHTML.match(/class="bub"/g) || []).length === 2)
+	const w3 = run(scriptOf(v), { flows_val: JSON.stringify([{ n: 'Clim', w: 480, s: 'edf', q: 5 }]) }, [ecsC(null)])
+	check(v + ' FB9 répartition inconnue : bulle avec barre vide, sans erreur', !/class="bs /.test(w3['act-u1'].innerHTML) && (w3['act-u1'].innerHTML.match(/class="bub"/g) || []).length === 1)
+	const w4 = run(scriptOf(v), { flows_val: '[]' }, [ecsC(null)])
+	check(v + ' FB10 rien de piloté : aucune bulle', w4['act-u1'].innerHTML === '')
 }
 // voyant du ballon dans un coin de sa case : vert quand la chauffe thermostatique est atteinte aujourd'hui, rouge sinon
 const ecsV = (done) => Object.assign({}, ecsT, { ecs: Object.assign({}, ecsT.ecs, { done, done_id: 78 }) })

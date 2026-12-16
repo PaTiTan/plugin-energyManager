@@ -1201,6 +1201,31 @@ class energyManagerEngine {
 		return array('sol' => $sol, 'bat' => $bat, 'edf' => $p - $sol - $bat);
 	}
 
+	/**
+	 * Parts par source de plusieurs équipements servis dans l'ordre donné : le solaire disponible se partage d'abord, puis la décharge de la
+	 * batterie, EDF complète. Une source n'est jamais comptée deux fois. Estimation par attribution, pas une mesure.
+	 * @param array $powers puissances (W) dans l'ordre de service ; une valeur nulle ou illisible compte pour 0
+	 * @param mixed $pv production solaire (W), $batt batterie (W, < 0 = décharge ; inconnue = 0)
+	 * @return array|null une entrée sol, bat, edf (W) par puissance, dans le même ordre ; null si la production solaire est inconnue
+	 */
+	public static function flowShares(array $powers, $pv, $batt) {
+		if ($pv === null || !is_numeric($pv)) {
+			return null;
+		}
+		$poolS = max(0.0, (float) $pv);
+		$poolB = (is_numeric($batt) && (float) $batt < 0) ? -(float) $batt : 0.0;
+		$out = array();
+		foreach ($powers as $p) {
+			$p = (is_numeric($p) && (float) $p > 0) ? (float) $p : 0.0;
+			$sol = min($p, $poolS);
+			$poolS -= $sol;
+			$bat = min($p - $sol, $poolB);
+			$poolB -= $bat;
+			$out[] = array('sol' => $sol, 'bat' => $bat, 'edf' => $p - $sol - $bat);
+		}
+		return $out;
+	}
+
 	/** Mêmes parts que ecsLive, en proportion de la puissance du ballon (0 à 1) : edf et bat, le solaire est le reste. Null comme ecsLive. */
 	public static function ecsSplit($power, $pv, $batt) {
 		$l = self::ecsLive($power, $pv, $batt);

@@ -324,6 +324,14 @@ check('U7 prêt réglé à la main : même en mode instantané', $lo['ok'] && $l
 $lo = energyManagerEngine::ecsLoan($sNo, $cfgL, array(array_merge($onEcs, array('loan_cap' => 0))), 50);
 check('U8 prêt réglé à 0 W : la moindre décharge est refusée', !$lo['ok'] && $lo['max_w'] == 0);
 $lo = energyManagerEngine::ecsLoan($sL, $cfgL, array(array_merge($onEcs, array('loan_cap' => null))), 800);
+/* FS : répartition par équipement, dans l'ordre : le solaire puis la décharge de la batterie se partagent, EDF complète */
+$fs = energyManagerEngine::flowShares(array(2200, 650, 480), 1500, -1000);
+check('FS1 ballon d\'abord : sol 1500, bat 700, EDF 0 ; puis la clim prend le reste de la batterie, puis EDF', $fs[0] === array('sol' => 1500.0, 'bat' => 700.0, 'edf' => 0.0) && $fs[1] === array('sol' => 0.0, 'bat' => 300.0, 'edf' => 350.0) && $fs[2] === array('sol' => 0.0, 'bat' => 0.0, 'edf' => 480.0));
+$fs = energyManagerEngine::flowShares(array(500, 300), 5000, 400);
+check('FS2 solaire abondant, batterie en charge : tout solaire, jamais compté deux fois', $fs[0]['sol'] === 500.0 && $fs[1]['sol'] === 300.0 && $fs[0]['edf'] === 0.0);
+check('FS3 solaire inconnu : pas de répartition', energyManagerEngine::flowShares(array(500), null, -100) === null);
+$fs = energyManagerEngine::flowShares(array(0, 'x', 400), 100, null);
+check('FS4 puissance nulle ou illisible : parts à 0 ; la somme des parts fait la puissance', $fs[0]['edf'] === 0.0 && $fs[1] === array('sol' => 0.0, 'bat' => 0.0, 'edf' => 0.0) && $fs[2] === array('sol' => 100.0, 'bat' => 0.0, 'edf' => 300.0));
 check('U9 sans plafond manuel (null) : calcul automatique inchangé', $lo['ok'] && strpos($lo['why'], 'à la main') === false);
 
 // 26g. SOC suffisant : la batterie peut compenser (pas de coupure)

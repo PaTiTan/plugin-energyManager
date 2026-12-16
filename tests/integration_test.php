@@ -613,6 +613,25 @@ $ew->invokeArgs(null, array($eqsAt($tt), $tt, 900.0, -800.0));
 $lv = $liveJson();
 check('EL3 ballon à l\'arrêt : tout à 0', $lv['c'] === 0 && $lv['s'] === 0 && $lv['b'] === 0 && $lv['e'] === 0);
 
+/* ---------- Flux pilotés : répartition par source de chaque bulle (v0.24) ---------- */
+$m = setup();
+$x = fullInstall($m);
+$tf = strtotime('today 11:00');
+$x['ecs_p']->value = 2200;
+$x['rad_p']->value = 800;
+$fl = new ReflectionMethod('energyManager', 'flowsList');
+$fl->setAccessible(true);
+$eqsF = energyManager::buildEquips($tf, 660, null);
+$resF = array('info' => array('flows' => array(array('id' => $x['rad']->getId(), 'src' => 'soleil'), array('id' => $x['ecs']->getId(), 'src' => 'edf'))));
+$flows = $fl->invoke(null, array('all_equips' => $eqsF, 'pv' => 1500.0, 'batt' => -1000.0), $resF, false);
+$byQ = array();
+foreach ($flows as $f) { $byQ[$f['q']] = $f; }
+check('FL1 chaque bulle porte l\'identifiant de l\'équipement et ses parts (W)', isset($byQ[$x['ecs']->getId()]['x'], $byQ[$x['rad']->getId()]['x']));
+check('FL2 le ballon est servi d\'abord : sol 1500, batterie 700, EDF 0', $byQ[$x['ecs']->getId()]['x'] === array(1500, 700, 0));
+check('FL3 puis le radiateur : le reste de la batterie (300 W), EDF 500 W, la somme fait sa puissance', $byQ[$x['rad']->getId()]['x'] === array(0, 300, 500));
+$flows = $fl->invoke(null, array('all_equips' => $eqsF, 'pv' => null, 'batt' => -1000.0), $resF, false);
+check('FL4 solaire inconnu : pas de parts, la bulle reste (le widget affiche une barre vide)', count($flows) === 2 && !isset($flows[0]['x']) && !isset($flows[1]['x']));
+
 /* ---------- Ballon : plafond manuel du prêt de la batterie (curseur de la case, v0.23) ---------- */
 $m = setup();
 $x = fullInstall($m);

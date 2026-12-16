@@ -80,7 +80,7 @@
 		.emw-#uid# .msgn { display:inline-block; min-width:16px; padding:0 4px; margin-left:4px; border-radius:8px; background:#f5a623; color:#0b1620; font-size:10px; font-weight:bold; line-height:16px; text-align:center }
 		.emw-#uid# .sch { position:relative }
 		.emw-#uid# .sch.fit ~ .cons .tile { min-height:138px; box-sizing:border-box } /* cadre fixé : place de l'encadré « Si piloté » toujours réservée, le schéma garde sa taille */
-		.emw-#uid# .limp { position:absolute; left:58%; right:1%; top:69%; bottom:0; display:flex; flex-direction:column; justify-content:space-around; padding:8px 14px; background:#152331; border:1.5px solid #2a3f50; border-radius:10px; box-sizing:border-box }
+		.emw-#uid# .limp { position:absolute; left:58%; right:1%; top:71.7%; bottom:0; display:flex; flex-direction:column; justify-content:space-around; padding:8px 14px; background:#152331; border:1.5px solid #2a3f50; border-radius:10px; box-sizing:border-box }
 		.emw-#uid# .limp .lhd { display:flex; justify-content:space-between; font-size:13px; color:#a9c4d6 } .emw-#uid# .limp .lm { font-size:11px; color:#7f9db0; font-variant-numeric:tabular-nums }
 		.emw-#uid# .limp .lbw { display:flex; align-items:center; gap:10px } .emw-#uid# .limp .led { flex:0 0 auto; width:13px; height:13px }
 		.emw-#uid# .limp .ltk { position:relative; flex:1 1 auto; height:20px; border-radius:10px; background:rgba(11,22,32,.55); overflow:hidden }
@@ -124,8 +124,9 @@
 		<div class="master"><span class="led r" id="led-#uid#" title="Pilotage par energyManager : cliquer pour activer / désactiver"></span> <span id="ledtxt-#uid#"></span>
 			<a class="btn btn-xs btn-default emsg" id="msg-#uid#" title="Messages du plugin"><i class="far fa-comment"></i> Messages<span class="msgn" id="msgn-#uid#" style="display:none"></span></a></div>
 		<div class="sch" id="sch-#uid#">
-		<svg class="schema" id="schema-#uid#" viewBox="0 0 560 308" xmlns="http://www.w3.org/2000/svg">
+		<svg class="schema" id="schema-#uid#" viewBox="0 0 560 338" xmlns="http://www.w3.org/2000/svg">
 			<defs><clipPath id="batclip-#uid#"><rect id="batclipr-#uid#" width="200" height="72" rx="10"/></clipPath><clipPath id="chgclip-#uid#"><rect x="164" y="5" width="30" height="51" rx="6"/></clipPath></defs>
+			<g transform="translate(0,30)">
 			<!-- fils : l'épaisseur suit la puissance (voir setFlow) -->
 			<path class="wire" id="wpv-#uid#" d="M120 45 H280 V114"/>
 			<path class="wire" id="wgrid-#uid#" d="M120 125 H269"/>
@@ -136,8 +137,6 @@
 			<path class="flow" id="fgrid-#uid#" stroke="#4a90d9" d="M120 125 H269"/>
 			<path class="flow" id="fbat-#uid#" stroke="#3ecf63" d="M280 136 V195 H210"/>
 			<path class="flow" id="fhouse-#uid#" stroke="#4ec9b0" d="M291 125 H440"/>
-			<!-- équipements que le plugin fait consommer (au-dessus de la maison) -->
-			<g id="act-#uid#"></g>
 			<!-- onduleur-chargeur : simple point de jonction -->
 			<g class="hub" transform="translate(280,125)"><circle r="11"/><circle class="core" r="4.5"/><title>MultiPlus II</title></g>
 			<text class="hubl" x="296" y="147">MultiPlus II</text><text class="hubv" id="inj-#uid#" x="296" y="161">injection 0 W</text>
@@ -153,6 +152,9 @@
 				<path class="tk rsv" id="batrsv-#uid#" d="M0 46 V59"/><path class="tk cib" id="batcib-#uid#" d="M0 46 V59"/><circle class="soirm" id="batsoir-#uid#" cx="0" cy="52.5" r="3.6"/>
 				<text class="gl rsv" id="batlr-#uid#" x="12" y="68"></text><text class="gl cib" id="batlc-#uid#" x="66" y="68"></text><text class="gl soir" id="batls-#uid#" x="114" y="68"></text>
 				<text class="chga" id="chga-#uid#" x="194" y="67"></text><g clip-path="url(#chgclip-#uid#)"><g class="cl" id="chg-high-#uid#"><rect x="164" y="5" width="30" height="17"/><rect class="sm" x="164" y="5" width="3" height="17"/><text x="181" y="16.5">fond</text></g><g class="cl" id="chg-medium-#uid#"><rect x="164" y="22" width="30" height="17"/><rect class="sm" x="164" y="22" width="3" height="17"/><text x="181" y="33.5">moy.</text></g><g class="cl" id="chg-low-#uid#"><rect x="164" y="39" width="30" height="17"/><rect class="sm" x="164" y="39" width="3" height="17"/><text x="181" y="50.5">faible</text></g></g><rect class="chgsl" id="chgsl-#uid#" x="164" y="5" width="30" height="51" rx="6"/><foreignObject id="batfo-#uid#" x="5" y="75" width="190" height="40" style="display:none"><div id="batpv-#uid#" xmlns="http://www.w3.org/1999/xhtml"></div></foreignObject></g>
+					</g>
+			<!-- équipements que le plugin fait consommer (au-dessus de la maison) : bulles avec leur barre de sources -->
+			<g id="act-#uid#"></g>
 		</svg>
 		<!-- limites : curseurs à la souris, voyant vert = piloté par le plugin, rouge = plafond manuel -->
 		<div class="limp" id="limp-#uid#"><div class="lrow"><div class="lhd"><span class="ll">solaire</span><span class="lm" id="limm-#uid#"></span></div><div class="lbw"><div class="ltk"><div class="lf lf0" id="limb-#uid#"></div><span class="lv" id="lim-#uid#">--</span><input type="range" class="lin" id="lin-#uid#" min="0" max="7600" step="50"></div><span class="led g" id="limk-#uid#" title="Piloté par le plugin"></span></div></div><div class="lrow"><div class="lhd"><span class="ll">charge</span><span class="lm" id="limm2-#uid#"></span></div><div class="lbw"><div class="ltk"><div class="lf lf1" id="limb2-#uid#"></div><span class="lv" id="lim2-#uid#">--</span><input type="range" class="lin" id="lin2-#uid#" min="0" max="3680" step="50"></div><span class="led g" id="limk2-#uid#" title="Piloté par le plugin"></span></div></div><div class="lrow"><div class="lhd"><span class="ll">décharge</span><span class="lm" id="limm3-#uid#"></span></div><div class="lbw"><div class="ltk"><div class="lf lf2" id="limb3-#uid#"></div><span class="lv" id="lim3-#uid#">--</span><input type="range" class="lin" id="lin3-#uid#" min="0" max="4000" step="50"></div><span class="led g" id="limk3-#uid#" title="Piloté par le plugin"></span></div></div></div>
@@ -342,21 +344,65 @@
 			function drawActive() {
 				var fl = parseJ(V.flows)
 				fl = Array.isArray(fl) ? fl : []
-				// une bulle par équipement (une par clim), 5 au plus, alignées à droite au-dessus de la maison
-				var n = Math.min(5, fl.length), h = ''
-				for (var i = 0; i < n; i++) {
-					var f = fl[i], src = SRC[f.s] || SRC.soleil, x = 490 - (n - 1 - i) * 72, cx = x + 33
-					var wire = (Math.abs(cx - 495) < 3) ? 'M495 95 V44' : 'M495 95 V68 H' + cx + ' V44'
-					var main = (f.w === null || f.w === undefined) ? '<text x="33" y="26" style="font-size:10px;fill:#8fb0c4" text-anchor="middle">commune</text>'
-						: '<text x="33" y="26" style="font-size:12px;fill:#e8f3fa" text-anchor="middle">' + Math.round(num(f.w)) + ' W</text>'
-					h += '<path class="wire" d="' + wire + '"/><path class="flow on" stroke="' + src[0] + '" d="' + wire + '"/>'
-						+ '<g transform="translate(' + x + ',2)">' + (f.t ? '<title>' + esc(String(f.t)) + '</title>' : '') + '<rect width="66" height="42" rx="8" fill="#1b2a38" stroke="' + src[0] + '" stroke-width="2"/>'
-						+ '<text x="33" y="12" style="font-size:9px;fill:#8fb0c4" text-anchor="middle">' + esc(String(f.n || '').slice(0, 12)) + '</text>'
-						+ main.replace(/y="26"/, 'y="25"')
-						+ '<text x="33" y="37" style="font-size:9px;fill:' + src[0] + '" text-anchor="middle">' + src[1] + '</text></g>'
+				// une bulle par équipement (une par clim), 5 au plus, alignées à droite au-dessus de la maison ; chacune porte la barre de ses sources
+				// (vert batterie, jaune solaire, bleu EDF). Le ballon piloté a un rectangle large avec le voyant auto / manuel et le trait de plafond à glisser.
+				var list = fl.slice(0, 5), wide = -1, ci = []
+				for (var k = 0; k < fl.length; k++) {
+					for (var j = 0; j < consumers.length; j++) {
+						if (consumers[j].ecs && String(consumers[j].eq) === String(fl[k].q) && fl[k].q !== undefined && wide < 0) { wide = k; ci[k] = j }
+					}
 				}
-				if (fl.length > 5) { h += '<text x="' + (490 - 4 * 72 - 6) + '" y="26" style="font-size:12px;fill:#8fb0c4" text-anchor="end">+' + (fl.length - 5) + '</text>' }
-				if (h !== lastAct) { el('act').innerHTML = h; lastAct = h }
+				if (wide >= 5) { list[4] = fl[wide]; ci[4] = ci[wide]; wide = 4 } else if (wide >= 0 && fl.length > 5) { /* déjà dans les 5 premiers */ }
+				var n = list.length, others = n - (wide >= 0 ? 1 : 0), h = '', oi = 0
+				var bar = function (f, id, bx, by, bw, bh, sc, labels) {
+					var x = Array.isArray(f.x) ? f.x : null, tot = x ? num(x[0]) + num(x[1]) + num(x[2]) : 0
+					var s = '<clipPath id="bc' + id + '-' + uid + '"><rect x="' + bx + '" y="' + by + '" width="' + bw + '" height="' + bh + '" rx="' + (bh / 2) + '"/></clipPath>'
+						+ '<rect class="bt" x="' + bx + '" y="' + by + '" width="' + bw + '" height="' + bh + '" rx="' + (bh / 2) + '" fill="#0b1620" fill-opacity=".55"/><g clip-path="url(#bc' + id + '-' + uid + ')">'
+					if (x && tot > 0) {
+						var scale = sc || tot, cur = bx, parts = [['bsb', '#3ecf63', num(x[1])], ['bss', '#f5a623', num(x[0])], ['bse', '#4a90d9', num(x[2])]]
+						parts.forEach(function (p) {
+							if (p[2] <= 0) { return }
+							var pw = Math.round(bw * p[2] / scale * 100) / 100
+							s += '<rect class="bs ' + p[0] + '" x="' + nf(cur, 2) + '" y="' + by + '" width="' + pw + '" height="' + bh + '" fill="' + p[1] + '"/>'
+							if (labels && pw >= 18) { s += '<text class="bl" x="' + nf(cur + pw / 2, 2) + '" y="' + (by + bh / 2 + 3.5) + '" text-anchor="middle" style="font-size:' + (pw >= 34 ? 10 : 9) + 'px;font-weight:700;fill:' + (p[0] === 'bse' ? '#fff' : '#10202c') + '">' + Math.round(p[2]) + (pw >= 34 ? ' W' : '') + '</text>' }
+							cur += pw
+						})
+					}
+					return s + '</g>'
+				}
+				var detail = function (f) {
+					var x = Array.isArray(f.x) ? f.x : null
+					return (f.t ? String(f.t) + (x ? ' · ' : '') : '') + (x ? 'batterie ' + Math.round(num(x[1])) + ' W · solaire ' + Math.round(num(x[0])) + ' W · EDF ' + Math.round(num(x[2])) + ' W (estimation)' : '')
+				}
+				for (var i = 0; i < n; i++) {
+					var f = list[i], src = SRC[f.s] || SRC.soleil, isW = (wide >= 0 && i === (wide >= 5 ? 4 : wide)) || (wide >= 0 && list[i] === fl[wide]), tip = detail(f)
+					if (isW) {
+						var c = consumers[ci[wide]], e = c.ecs, cap = e.cap, man = (cap !== null && cap !== undefined && cap !== '' && isFinite(parseFloat(cap)))
+						var cw = man ? Math.max(0, Math.min(2000, Math.round(parseFloat(cap)))) : 0
+						var xs = Array.isArray(f.x) ? f.x : [0, 0, 0], tot = num(xs[0]) + num(xs[1]) + num(xs[2]), sc = Math.max(2200, tot, 1), ix = ci[wide]
+						var wire = 'M495 125 V74'
+						h += '<path class="wire" d="' + wire + '"/><path class="flow on" stroke="' + src[0] + '" d="' + wire + '"/>'
+							+ '<g transform="translate(418,2)">' + (tip ? '<title>' + esc(tip) + '</title>' : '') + '<rect class="bub bubw" x="0" y="0" width="132" height="72" rx="8" fill="#1b2a38" stroke="' + src[0] + '" stroke-width="2"/>'
+							+ '<text x="8" y="14" style="font-size:10px;fill:#8fb0c4" text-anchor="start">' + esc(String(f.n || '').slice(0, 12)) + '</text>'
+							+ '<text x="124" y="15" style="font-size:13px;fill:#e8f3fa" text-anchor="end">' + (f.w === null || f.w === undefined ? '' : Math.round(num(f.w)) + ' W') + '</text>'
+							+ bar(f, 'w', 8, 28, 98, 32, sc, true)
+							+ (man ? '<rect class="bcur" x="' + nf(8 + 98 * cw / sc - 1.5, 2) + '" y="24" width="3" height="40" fill="#e24b4a"/><text class="bcl" x="' + nf(Math.min(100, Math.max(22, 8 + 98 * cw / sc)), 2) + '" y="23" text-anchor="middle" style="font-size:9px;font-weight:700;fill:#e24b4a">' + cw + ' W</text>'
+								+ '<rect data-ecdrag="' + ix + '" data-sc="' + sc + '" x="8" y="20" width="98" height="46" fill="#000" fill-opacity="0" style="cursor:ew-resize;touch-action:none"/>' : '')
+							+ '<circle data-ecled="' + ix + '" cx="118" cy="44" r="7" fill="' + (man ? '#e24b4a' : '#3ecf63') + '" style="cursor:pointer"><title>' + (man ? 'Plafond manuel ' + cw + ' W : clic pour rendre la main au plugin' : 'Le plugin décide ; clic pour régler la décharge de la batterie à la main') + '</title></circle></g>'
+					} else {
+						var x0 = (wide >= 0) ? 346 - (others - 1 - oi) * 72 : 490 - (n - 1 - i) * 72, cx = x0 + 33
+						oi++
+						var wire2 = (Math.abs(cx - 495) < 3) ? 'M495 125 V54' : 'M495 125 V98 H' + cx + ' V54'
+						var main = (f.w === null || f.w === undefined) ? '<text x="33" y="26" style="font-size:10px;fill:#8fb0c4" text-anchor="middle">commune</text>'
+							: '<text x="33" y="26" style="font-size:12px;fill:#e8f3fa" text-anchor="middle">' + Math.round(num(f.w)) + ' W</text>'
+						h += '<path class="wire" d="' + wire2 + '"/><path class="flow on" stroke="' + src[0] + '" d="' + wire2 + '"/>'
+							+ '<g transform="translate(' + x0 + ',2)">' + (tip ? '<title>' + esc(tip) + '</title>' : '') + '<rect class="bub" width="66" height="52" rx="8" fill="#1b2a38" stroke="' + src[0] + '" stroke-width="2"/>'
+							+ '<text x="33" y="12" style="font-size:9px;fill:#8fb0c4" text-anchor="middle">' + esc(String(f.n || '').slice(0, 12)) + '</text>'
+							+ main.replace(/y="26"/, 'y="25"') + bar(f, 'o' + i, 6, 33, 54, 12, 0, false) + '</g>'
+					}
+				}
+				if (fl.length > 5) { h += '<text x="' + ((wide >= 0 ? 346 : 490) - (others - 1) * 72 - 6) + '" y="26" style="font-size:12px;fill:#8fb0c4" text-anchor="end">+' + (fl.length - 5) + '</text>' }
+				if (h !== lastAct && !ecDrag) { el('act').innerHTML = h; lastAct = h }
 			}
 			function drawSummary(plan) {
 				var sum = el('sum')
@@ -805,20 +851,49 @@
 					if (k && k.clim) { jeedom.cmd.execute({ id: (t.getAttribute('data-mid') === 'cool') ? k.clim.mid_cool_id : k.clim.mid_heat_id }) }
 					return
 				}
-				// voyant de la barre du ballon : vert -> manuel (plafond de départ = décharge batterie du moment, 1000 W si nulle), rouge -> rend la main au plugin
-				if (t.getAttribute('data-ecled') !== null) {
-					var e1 = consumers[parseInt(t.getAttribute('data-ecled'), 10)]
-					if (e1 && e1.ecs) {
-						var manual = (e1.ecs.cap !== null && e1.ecs.cap !== undefined && e1.ecs.cap !== '' && isFinite(parseFloat(e1.ecs.cap)))
-						var start = Math.max(0, Math.min(2000, Math.round(ecsLive(e1.ecs).b / 100) * 100)) || 1000
-						if (e1.ecs.cap_set_id) { jeedom.cmd.execute({ id: e1.ecs.cap_set_id, value: { message: manual ? 'auto' : String(start) } }) }
-						e1.ecs.cap = manual ? null : start; render()
-					}
-					return
-				}
+				if (t.getAttribute('data-ecled') !== null) { ecsToggle(consumers[parseInt(t.getAttribute('data-ecled'), 10)]); return }
 				if (t.getAttribute('data-i') === null) { return }
 				var c = consumers[parseInt(t.getAttribute('data-i'), 10)]
 				jeedom.cmd.execute({ id: c.piloted ? c.pilot_off_id : c.pilot_on_id })
+			}
+			// voyant du ballon (case ou schéma) : vert -> manuel (plafond de départ = décharge batterie du moment, 1000 W si nulle), rouge -> rend la main au plugin
+			function ecsToggle(e1) {
+				if (!e1 || !e1.ecs) { return }
+				var manual = (e1.ecs.cap !== null && e1.ecs.cap !== undefined && e1.ecs.cap !== '' && isFinite(parseFloat(e1.ecs.cap)))
+				var start = Math.max(0, Math.min(2000, Math.round(ecsLive(e1.ecs).b / 100) * 100)) || 1000
+				if (e1.ecs.cap_set_id) { jeedom.cmd.execute({ id: e1.ecs.cap_set_id, value: { message: manual ? 'auto' : String(start) } }) }
+				e1.ecs.cap = manual ? null : start; render()
+			}
+			// glissement du trait rouge dans le schéma : la valeur part à la relâche (0 à 2000 W par pas de 100)
+			var ecDragI = null
+			function ecsDragVal(ev) {
+				var t = ev.target, r = t.getBoundingClientRect(), sc = num(t.getAttribute('data-sc')) || 2200
+				return Math.max(0, Math.min(2000, Math.round((ev.clientX - r.left) / (r.width || 1) * sc / 100) * 100))
+			}
+			var actEl = document.getElementById('act-' + uid)
+			actEl.onclick = function (ev) {
+				var t = ev.target
+				if (t && t.getAttribute && t.getAttribute('data-ecled') !== null) { ecsToggle(consumers[parseInt(t.getAttribute('data-ecled'), 10)]) }
+			}
+			actEl.onpointerdown = function (ev) {
+				var t = ev.target
+				if (!t || !t.getAttribute || t.getAttribute('data-ecdrag') === null) { return }
+				ecDrag = true; ecDragI = parseInt(t.getAttribute('data-ecdrag'), 10)
+				try { t.setPointerCapture(ev.pointerId) } catch (e) {}
+			}
+			actEl.onpointermove = function (ev) {
+				if (ecDragI === null) { return }
+				try { var cu = actEl.querySelector('.bcur'), cl = actEl.querySelector('.bcl'), w0 = ecsDragVal(ev), sc = num(ev.target.getAttribute('data-sc')) || 2200; cu.setAttribute('x', 8 + 98 * w0 / sc - 1.5); cl.setAttribute('x', Math.min(100, Math.max(22, 8 + 98 * w0 / sc))); cl.textContent = w0 + ' W' } catch (e) {}
+			}
+			actEl.onpointerup = function (ev) {
+				if (ecDragI === null) { return }
+				var c = consumers[ecDragI], w1 = ecsDragVal(ev)
+				ecDrag = false; ecDragI = null
+				if (c && c.ecs) {
+					if (c.ecs.cap_set_id) { jeedom.cmd.execute({ id: c.ecs.cap_set_id, value: { message: String(w1) } }) }
+					c.ecs.cap = w1
+				}
+				render()
 			}
 			// curseur du ballon : pendant le glissement la case n'est pas redessinée ; au relâchement l'ordre part et le voyant passe au rouge
 			document.getElementById('cons-' + uid).oninput = function (ev) {

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.25.0
+
+Les équipements pilotés affichent leurs sources d'énergie au-dessus de la maison.
+
+- Chaque bulle d'équipement piloté a maintenant une **barre de sources** : vert = batterie, jaune = solaire, bleu = EDF. Le total de la barre est la consommation de l'équipement. Répartition estimée : le ballon est servi d'abord, puis les autres équipements dans l'ordre d'affichage ; chacun prend le solaire puis la décharge de la batterie encore disponibles, EDF complète. Le détail s'affiche au survol.
+- Le **ballon** a un rectangle deux fois plus large avec la même barre (deux fois plus haute que dans sa case) et son **voyant** : vert = le plugin décide, un clic passe en manuel et un trait rouge apparaît dans la barre, à glisser de 0 à 2 000 W par pas de 100 (plafond de décharge de la batterie) ; un clic sur le voyant rouge rend la main au plugin.
+- Le haut du schéma est agrandi pour faire de la place aux bulles.
+- Les flux pilotés publiés portent l'identifiant de l'équipement et ses parts par source.
+
 ## 0.24.0
 
 Barre en direct dans la case du ballon.
