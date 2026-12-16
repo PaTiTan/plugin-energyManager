@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.26.1
+
+Ballon : réglages obsolètes retirés.
+
+- Les deux réglages « Voyant vert : eau montée au moins à » et « Voyant rouge : eau restée sous » disparaissent de l'équipement Ballon : ils ne servaient plus à rien. Le voyant du ballon dans le widget reste rouge le matin et passe au vert quand la chauffe thermostatique a été atteinte (consommation retombée à zéro).
+
 ## 0.26.0
 
 Schéma : comparaison avec hier, case Solaire qui se remplit, flux plus lisibles.

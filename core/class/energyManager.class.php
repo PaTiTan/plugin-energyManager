@@ -4009,7 +4009,7 @@ class energyManager extends eqLogic {
 				};
 				$entry['ecs'] = array('water' => is_numeric($wv) ? round((float) $wv, 1) : null, 'water_id' => $cid($wc),
 					'min' => $cfgT('min_temp', 50),
-					'max' => is_numeric($mx) ? (float) $mx : null, 'max_id' => $cid($wm), 'ok' => $cfgT('ok_temp', 52), 'ko' => $cfgT('ko_temp', 50),
+					'max' => is_numeric($mx) ? (float) $mx : null, 'max_id' => $cid($wm),
 					'done' => ((string) cache::byKey('energyManager::ecs_done::' . $eq->getId())->getValue('') === date('Ymd')) ? 1 : 0, 'done_id' => $cid($eq->getCmd(null, 'thermostat_done')),
 					'cap' => is_numeric(self::cfg('ecs_cap_' . $eq->getId(), '')) ? (float) self::cfg('ecs_cap_' . $eq->getId(), '') : null, 'cap_id' => $cid($eq->getCmd(null, 'ecs_cap')), 'cap_set_id' => $cid($eq->getCmd(null, 'ecs_cap_set')),
 					'live' => (string) $info($eq->getCmd(null, 'ecs_live')), 'live_id' => $cid($eq->getCmd(null, 'ecs_live')));
