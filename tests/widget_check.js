@@ -265,8 +265,7 @@ for (const version of ['dashboard', 'mobile']) {
 	delete globalThis.sessionStorage
 	// énergie du jour sur le schéma et encadré Limites en trois lignes
 	w = run(code, Object.assign({}, base, { plan_val: planOk, day_energy_val: JSON.stringify({ pv: 4.844, imp: 5.917, house: 9.99, bin: 1.59, bout: 0.82 }), hoy_limit_val: '7600', charge_limit_val: '999', inv_limit_val: '4000' }), [])
-	check(version + ' W22 énergie du jour : mêmes mots que le powerflow (prod., achat, conso, charge, décharge)', w['pvk-u1'].textContent === 'prod. jour : 4,84 kWh' && w['gridk-u1'].textContent === 'achat jour : 5,92 kWh'
-		&& w['housek-u1'].textContent === 'conso jour : 9,99 kWh')
+	check(version + ' W22 énergie du jour : plus de textes « prod. jour / achat jour / conso jour » sous les valeurs', w['pvk-u1'] === undefined && w['gridk-u1'] === undefined && w['housek-u1'] === undefined)
 	// case batterie : à gauche, flèche rouge + charge du jour, en dessous flèche verte + décharge du jour (le bas de la case reste libre)
 	check(version + ' W22a batterie : charge et décharge du jour, une flèche chacune', w['batk-u1'].textContent === '1,59 kWh' && w['batk2-u1'].textContent === '0,82 kWh'
 		&& w['batka-u1'].style.display !== 'none' && w['batkb-u1'].style.display !== 'none')
@@ -286,10 +285,31 @@ for (const version of ['dashboard', 'mobile']) {
 	}
 	check(version + ' W22b limites : trois valeurs Solaire / Charge / Décharge', w['lim-u1'].textContent === '7600 W' && w['lim2-u1'].textContent === '999 W' && w['lim3-u1'].textContent === '4000 W')
 	w = run(code, Object.assign({}, base, { plan_val: planOk, day_energy_val: JSON.stringify({ pv: null, imp: 5.917, house: null, bin: 0, bout: null }) }), [])
-	check(version + ' W22c compteur non renseigné : rien d\'affiché pour lui (pas de faux 0)', w['pvk-u1'].textContent === '' && w['housek-u1'].textContent === '' && w['batk2-u1'].textContent === '' && w['gridk-u1'].textContent === 'achat jour : 5,92 kWh' && w['batk-u1'].textContent === '0,00 kWh'
+	check(version + ' W22c compteur non renseigné : rien d\'affiché pour lui (pas de faux 0)', w['batk2-u1'].textContent === '' && w['batk-u1'].textContent === '0,00 kWh'
 		&& w['batka-u1'].style.display !== 'none' && w['batkb-u1'].style.display === 'none')
 	w = run(code, Object.assign({}, base, { plan_val: planOk, day_energy_val: '' }), [])
-	check(version + ' W22d énergie du jour absente : rien d\'affiché, pas d\'erreur', w['pvk-u1'].textContent === '' && w['housek-u1'].textContent === '' && w['batk-u1'].textContent === '' && w['batka-u1'].style.display === 'none' && w['batkb-u1'].style.display === 'none')
+	check(version + ' W22d énergie du jour absente : rien d\'affiché, pas d\'erreur', w['batk-u1'].textContent === '' && w['batka-u1'].style.display === 'none' && w['batkb-u1'].style.display === 'none')
+	// flèches de comparaison avec hier (à la même heure) à droite des valeurs solaire, soutirage EDF et maison
+	const cmpDen = (c) => JSON.stringify({ pv: 4.8, imp: 5.9, house: 9.9, bin: 1, bout: 1, cmp: c })
+	w = run(code, Object.assign({}, base, { plan_val: planOk, day_energy_val: cmpDen({ pv: { dir: 1, d: 1.54 }, imp: { dir: -1, d: -2 }, house: { dir: 0, d: 0.2 } }) }), [])
+	check(version + ' WF1 hausse : flèche rouge montante, avec l\'écart en infobulle', w['pva-u1'].style.display !== 'none' && w['pva-u1'].attrs.fill === '#e5484d' && /rotate\(-45\)/.test(w['pva-u1'].attrs.transform) && w['pvat-u1'].textContent.includes('+1,5 kWh') && w['pvat-u1'].textContent.includes('hier'))
+	check(version + ' WF2 baisse : flèche verte descendante', w['gra-u1'].attrs.fill === '#3ecf63' && /rotate\(45\)/.test(w['gra-u1'].attrs.transform) && w['grat-u1'].textContent.includes('-2 kWh'))
+	check(version + ' WF3 égal à 1 kWh près : flèche bleue horizontale', w['hsa-u1'].attrs.fill === '#4a90d9' && /rotate\(0\)/.test(w['hsa-u1'].attrs.transform))
+	w = run(code, Object.assign({}, base, { plan_val: planOk, day_energy_val: cmpDen({ pv: { dir: 1, d: 3 } }) }), [])
+	check(version + ' WF4 sans comparaison pour une valeur : flèche cachée', w['pva-u1'].style.display !== 'none' && w['gra-u1'].style.display === 'none' && w['hsa-u1'].style.display === 'none')
+	w = run(code, Object.assign({}, base, { plan_val: planOk, day_energy_val: JSON.stringify({ pv: 4.8 }) }), [])
+	check(version + ' WF5 pas de comparaison du tout : trois flèches cachées, pas d\'erreur', w['pva-u1'].style.display === 'none' && w['gra-u1'].style.display === 'none' && w['hsa-u1'].style.display === 'none')
+	{
+		const html = fs.readFileSync(path.join(__dirname, '..', 'core', 'template', version, 'energyManager.html'), 'utf8')
+		check(version + ' WF6 les trois flèches sont dessinées à droite des valeurs, à l\'intérieur de leur case', ['pva', 'gra', 'hsa'].every((k) => new RegExp('id="' + k + '-#uid#"[^>]*transform="translate\\((\\d+),').test(html) && Number(html.match(new RegExp('id="' + k + '-#uid#"[^>]*transform="translate\\((\\d+),'))[1]) > 85 && Number(html.match(new RegExp('id="' + k + '-#uid#"[^>]*transform="translate\\((\\d+),'))[1]) < 100))
+	}
+	// flux : l'épaisseur du trait suit la puissance, avec une variation double (2,2 à 15,8)
+	w = run(code, Object.assign({}, base, { pv_val: '5000', grid_val: '0' }), [])
+	check(version + ' WG1 flux à pleine puissance : trait de 15,8 (variation doublée)', Math.abs(Number(w['fpv-u1'].style.strokeWidth) - 15.8) < 0.01)
+	w = run(code, Object.assign({}, base, { pv_val: '2500', grid_val: '0' }), [])
+	check(version + ' WG2 mi-puissance : 9', Math.abs(Number(w['fpv-u1'].style.strokeWidth) - 9) < 0.01)
+	w = run(code, Object.assign({}, base, { pv_val: '0', grid_val: '0' }), [])
+	check(version + ' WG3 flux à l\'arrêt : trait de base 2,2', Math.abs(Number(w['fpv-u1'].style.strokeWidth) - 2.2) < 0.01)
 	// case batterie : un texte long (100 % et 4 chiffres de puissance) est réduit pour ne pas toucher les valeurs de gauche
 	w = run(code, Object.assign({}, base, { soc_val: '100', batt_val: '-1850' }), [])
 	const longTxt = w['bat-u1'].textContent, longSize = w['bat-u1'].style.fontSize
@@ -305,7 +325,7 @@ for (const version of ['dashboard', 'mobile']) {
 	check(version + ' D2 fils : l\'épaisseur suit la puissance (4200 W plus épais que 300 W, 0 W le plus fin), fond du fil plus large de 2', sw('fpv') > sw('fgrid') && sw('fgrid') > sw('fhouse') && Math.abs(sw('wpv') - (sw('fpv') + 2)) < 1e-9 && sw('fhouse') < 2.5)
 	check(version + ' D2b fils : le tiret s\'allonge avec le flux, la période reste 16', w['fpv-u1'].style.strokeDasharray.split(' ').reduce((a, b) => a + Number(b), 0) === 16 && Number(w['fpv-u1'].style.strokeDasharray.split(' ')[0]) > Number(w['fgrid-u1'].style.strokeDasharray.split(' ')[0]))
 	w = run(code, Object.assign({}, base, { pv_val: '99999' }), [])
-	check(version + ' D2c fils : épaisseur plafonnée à 9', Math.abs(sw('fpv') - 9) < 1e-9)
+	check(version + ' D2c fils : épaisseur plafonnée à 15,8 (variation doublée)', Math.abs(sw('fpv') - 15.8) < 1e-9)
 	const planEve = JSON.stringify({ v: 1, reserve: 30, days: [{ evening_soc: 39 }, {}], soc_now: 39, real: {}, line1: '', line2: '' })
 	w = run(code, Object.assign({}, base, { soc_val: '39', reserve_info_val: '30', batt_target_info_val: '95', plan_val: planEve }), [])
 	const tr = (id) => w[id + '-u1'].attrs.transform

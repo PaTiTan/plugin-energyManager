@@ -24,6 +24,7 @@ require_once __DIR__ . '/energyManagerDialog.class.php';
 require_once __DIR__ . '/energyManagerSolar.class.php';
 require_once __DIR__ . '/energyManagerVacation.class.php';
 require_once __DIR__ . '/energyManagerBilan.class.php';
+require_once __DIR__ . '/energyManagerDayCmp.class.php';
 
 class energyManager extends eqLogic {
 
@@ -1711,6 +1712,20 @@ class energyManager extends eqLogic {
 	public static function renewDailyPlan() {
 		cache::set('energyManager::plan_renew', time());
 		log::add('energyManager', 'info', 'Nouveau plan du jour demandé : recalcul au prochain cycle.');
+	}
+
+	/**
+	 * Énergie du jour pour le schéma (compteurs choisis dans la configuration) et, pour le solaire, l'achat et la maison, sa comparaison avec
+	 * la veille à la même heure (cmp : dir 1 plus haut, -1 plus bas, 0 égal à 1 kWh près ; d = écart). L'historique, un relevé par quart d'heure, est gardé en cache.
+	 */
+	private static function dayEnergy($_now) {
+		$de = array('pv' => self::kwhCounter('cmd_kwh_pv'), 'imp' => self::kwhCounter('cmd_kwh_grid'), 'house' => self::kwhCounter('cmd_kwh_house'),
+			'bin' => self::kwhCounter('cmd_kwh_charge'), 'bout' => self::kwhCounter('cmd_kwh_discharge'));
+		$cmpKeys = array('pv' => $de['pv'], 'imp' => $de['imp'], 'house' => $de['house']);
+		$hist = energyManagerDayCmp::step(self::cacheJson('energyManager::day_hist'), $_now, $cmpKeys);
+		cache::set('energyManager::day_hist', json_encode($hist));
+		$de['cmp'] = energyManagerDayCmp::compare($hist, $_now, $cmpKeys);
+		return $de;
 	}
 
 	/** Compteur d'énergie du jour choisi dans la configuration, en kWh (unité de sa commande prise en compte) ; null s'il n'est pas renseigné ou illisible. */
@@ -3627,10 +3642,7 @@ class energyManager extends eqLogic {
 		$main->checkAndUpdateCmd('batt_eff_text', self::battEffText());
 		$main->checkAndUpdateCmd('flows', json_encode(self::flowsList($_state, $_result, $_simulation), JSON_UNESCAPED_UNICODE));
 		// énergie du jour affichée sur le schéma : les compteurs choisis dans la configuration (section Compteurs d'énergie du jour)
-		$main->checkAndUpdateCmd('day_energy', json_encode(array(
-			'pv' => self::kwhCounter('cmd_kwh_pv'), 'imp' => self::kwhCounter('cmd_kwh_grid'), 'house' => self::kwhCounter('cmd_kwh_house'),
-			'bin' => self::kwhCounter('cmd_kwh_charge'), 'bout' => self::kwhCounter('cmd_kwh_discharge'),
-		)));
+		$main->checkAndUpdateCmd('day_energy', json_encode(self::dayEnergy(time())));
 		foreach ($_state['all_equips'] as $e) {
 			$eq = eqLogic::byId($e['id']);
 			if (!is_object($eq)) {

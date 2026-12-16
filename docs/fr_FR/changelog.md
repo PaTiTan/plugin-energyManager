@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.26.0
+
+Schéma : comparaison avec hier et flux plus lisibles.
+
+- Les textes « prod. jour », « achat jour » et « conso jour » disparaissent des cases Solaire, Soutirage EDF et Maison. À droite de chaque valeur, une **petite flèche** compare l'énergie du jour avec celle d'hier **à la même heure** : rouge montante = plus haute, verte descendante = plus basse, bleue horizontale = à peu près égale (à 1 kWh près). Elle se met à jour en direct et son infobulle donne l'écart en kWh. Les compteurs du jour de la section « Compteurs d'énergie du jour » de la configuration sont nécessaires ; sans historique de la veille (premier jour), pas de flèche.
+- L'épaisseur des flux (solaire, EDF, batterie, maison) varie deux fois plus avec la puissance : de 2,2 à 15,8 au lieu de 2,2 à 9.
+- Le plugin garde un relevé par quart d'heure des compteurs du jour pour comparer à la veille.
+
 ## 0.25.0
 
 Les équipements pilotés affichent leurs sources d'énergie au-dessus de la maison.
