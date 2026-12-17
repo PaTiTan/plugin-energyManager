@@ -808,10 +808,11 @@ class energyManagerCycle extends energyManager {
 		$r['t'] = $_now;
 		$hh = (string) (int) date('G', $_now);
 		if (!isset($r['h'][$hh])) {
-			$r['h'][$hh] = array(0, 0, 0, 0, 0, 0);
+			$r['h'][$hh] = array(0, 0, 0, 0, 0, 0, 0, 0);
 		}
 		// v0.18 : achat EDF, renvoi au réseau (W·s) et durée mesurée du réseau ; une heure enregistrée avant la mise à jour est complétée
-		$r['h'][$hh] = array_pad($r['h'][$hh], 6, 0);
+		// v0.29 : décharge de la batterie (W·s) et durée mesurée de la batterie, pour le découpage par source du graphique
+		$r['h'][$hh] = array_pad($r['h'][$hh], 8, 0);
 		$managed = 0.0;
 		foreach ($_state['all_equips'] as $e) {
 			$managed += (float) $e['power_real'];
@@ -827,10 +828,28 @@ class energyManagerCycle extends energyManager {
 			$r['h'][$hh][4] += max(0, -$g) * $dt;
 			$r['h'][$hh][5] += $dt;
 		}
+		if ($dt > 0 && is_numeric($_state['batt'])) {
+			$r['h'][$hh][6] += max(0, -(float) $_state['batt']) * $dt;
+			$r['h'][$hh][7] += $dt;
+		}
 		if (!isset($r['soc'][$hh]) && is_numeric($_state['soc'])) {
 			$r['soc'][$hh] = round((float) $_state['soc'], 1);
 		}
 		cache::set('energyManager::real', json_encode($r));
+	}
+
+	/** Heure (minutes du jour) lue sur une commande info de la configuration (lever ou coucher du soleil) ; null si absente ou illisible. */
+	private static function sunMinute($_key, $_ts) {
+		$h = trim((string) self::cfg($_key, ''));
+		if ($h === '') {
+			return null;
+		}
+		$c = self::resolveCmd($h);
+		if (!is_object($c) || $c->getType() !== 'info') {
+			return null;
+		}
+		$r = self::readCmdObj($c);
+		return ($r === null) ? null : energyManagerSolar::clockMinute($r['value'], (int) round((int) date('Z', $_ts) / 60));
 	}
 
 	/** Soleil pessimiste heure par heure (kWh) d'une prévision, ou null. */
@@ -927,6 +946,17 @@ class energyManagerCycle extends energyManager {
 			? array('hourly' => $_state['forecast_tomorrow']['hourly'], 'kwh' => null, 'low_kwh' => null) : null, 1.0);
 		$plan['days'][0]['sun_n'] = $sunTodayN;
 		$plan['days'][1]['sun_n'] = $sunTomorrowN;
+		// lever et coucher (commandes de la configuration) : les mêmes pour demain ; incohérents ou absents : ciel uni
+		$rise = self::sunMinute('cmd_sunrise', $_now);
+		$set = self::sunMinute('cmd_sunset', $_now);
+		if ($rise === null || $set === null || $rise >= $set) {
+			$rise = null;
+			$set = null;
+		}
+		foreach (array(0, 1) as $dd) {
+			$plan['days'][$dd]['rise'] = $rise;
+			$plan['days'][$dd]['set'] = $set;
+		}
 		$sm = energyManagerPlan::summary($plan, array('weekday_today' => $wd, 'weekday_tomorrow' => ($wd + 1) % 7, 'habits' => self::habitsState()['state'],
 			'sun_n' => array($sunTodayN === null ? null : array_sum($sunTodayN), $sunTomorrowN === null ? null : array_sum($sunTomorrowN)),
 			'sun_why' => self::cacheJson('energyManager::solcast_why'), 'prudence' => isset($_state['prudence']) ? $_state['prudence'] : null));
@@ -934,7 +964,7 @@ class energyManagerCycle extends energyManager {
 		$plan['days'][1]['text'] = $sm['tomorrow'];
 		// journée réelle : moyennes horaires (kW = kWh de l'heure) et SOC au début de chaque heure
 		$r = self::cacheJson('energyManager::real');
-		$real = array('sun' => array(), 'cons' => array(), 'soc' => array());
+		$real = array('sun' => array(), 'cons' => array(), 'soc' => array(), 'edf' => array(), 'bat' => array());
 		$nowH = intdiv($minute, 60);
 		if (isset($r['day']) && $r['day'] === date('Ymd', $_now)) {
 			for ($h = 0; $h <= $nowH; $h++) {
@@ -942,6 +972,9 @@ class energyManagerCycle extends energyManager {
 				$real['sun'][] = ($c !== null && $c[2] > 0) ? round($c[0] / $c[2] / 1000, 3) : null;
 				$real['cons'][] = ($c !== null && $c[2] > 0) ? round($c[1] / $c[2] / 1000, 3) : null;
 				$real['soc'][] = isset($r['soc'][(string) $h]) ? (float) $r['soc'][(string) $h] : null;
+				// achat EDF et décharge de la batterie mesurés (kW moyens sur le temps mesuré) ; null si l'heure n'a pas été mesurée
+				$real['edf'][] = ($c !== null && isset($c[5]) && $c[5] > 0) ? round($c[3] / $c[5] / 1000, 3) : null;
+				$real['bat'][] = ($c !== null && isset($c[7]) && $c[7] > 0) ? round($c[6] / $c[7] / 1000, 3) : null;
 			}
 		}
 		$json = array('v' => 1, 'at' => date('H:i', $_now), 'now_h' => round($minute / 60, 2), 'reserve' => round($reserve), 'hc' => $hc,

@@ -383,6 +383,8 @@ function fullInstall(array &$m) {
 foreach (array(0, 1) as $sim) {
 	$m = setup(array('simulation' => $sim));
 	$x = fullInstall($m);
+	cmd::make('Lever', '8:41'); cmd::make('Coucher', '17:05');
+	config::$d['cmd_sunrise'] = cmd::human('Lever'); config::$d['cmd_sunset'] = cmd::human('Coucher');
 	$lab = $sim ? 'simulation' : 'réel';
 	// 1) soleil et injection ; 2) Tesla qui charge, clim allumée ; 3) nuage : soutirage ; 4) mesures périmées
 	$steps = array(
@@ -425,6 +427,10 @@ foreach (array(0, 1) as $sim) {
 	}
 	$plan = json_decode((string) $m['main']->getCmd(null, 'plan')->execCmd(), true);
 	check('I9 installation complète (' . $lab . ') : plan publié sur 2 jours', is_array($plan) && count($plan['days']) === 2);
+	check('I9b installation complète (' . $lab . ') : découpage par source (24 h par jour) et EDF / batterie réels de même longueur que la maison',
+		count($plan['days'][0]['mix']) === 24 && count($plan['days'][1]['mix']) === 24 && count($plan['real']['edf']) === count($plan['real']['cons']) && count($plan['real']['bat']) === count($plan['real']['cons']));
+	check('I9c installation complète (' . $lab . ') : lever 8 h 41 et coucher 17 h 05 publiés pour les deux jours',
+		$plan['days'][0]['rise'] === 521 && $plan['days'][0]['set'] === 1025 && $plan['days'][1]['rise'] === 521 && $plan['days'][1]['set'] === 1025);
 	$dv = json_decode((string) $m['main']->getCmd(null, 'dialog')->execCmd(), true);
 	check('I9 installation complète (' . $lab . ') : plan automatique dans l\'onglet Plan', isset($dv['plans'][0]) && $dv['plans'][0]['a'] === 0);
 	energyManager::renewDailyPlan();
@@ -513,6 +519,29 @@ check('DE2 le dernier relevé du jour est gardé pour demain', (float) $hq['last
 $m = setup();
 $de = call('dayEnergy', time());
 check('DE3 sans compteur ni historique : pas de comparaison, pas d\'erreur', $de['pv'] === null && count($de['cmp']) === 0 && count(errors()) === 0);
+// v0.29 : relevé réel avec la décharge de la batterie, et lever / coucher du soleil lus sur les commandes de la configuration
+$m = setup();
+$tr = mktime(10, 0, 0, 12, 17, 2026);
+$stR = array('pv' => 500, 'house' => 800, 'grid' => 200, 'batt' => -300, 'soc' => 50, 'all_equips' => array());
+call('recordReal', $stR, $tr);
+call('recordReal', $stR, $tr + 10);
+$rr = json_decode((string) cache::byKey('energyManager::real')->getValue(''), true);
+check('RR1 relevé réel : 8 colonnes par heure, décharge de la batterie (300 W pendant 10 s) et durée mesurée', count($rr['h']['10']) === 8 && abs($rr['h']['10'][6] - 3000) < 0.1 && $rr['h']['10'][7] == 10);
+$stR['batt'] = 400; // la batterie se charge : aucune fourniture à la maison, mais la durée est mesurée
+call('recordReal', $stR, $tr + 20);
+$rr = json_decode((string) cache::byKey('energyManager::real')->getValue(''), true);
+check('RR2 batterie en charge : décharge inchangée, durée mesurée augmentée', abs($rr['h']['10'][6] - 3000) < 0.1 && $rr['h']['10'][7] == 20);
+cache::set('energyManager::real', json_encode(array('day' => '20261217', 't' => $tr, 'h' => array('10' => array(1, 2, 3, 4, 5, 6)), 'soc' => array())));
+call('recordReal', $stR, $tr + 10);
+$rr = json_decode((string) cache::byKey('energyManager::real')->getValue(''), true);
+check('RR3 ancien relevé à 6 colonnes : complété à 8 sans perdre les mesures', count($rr['h']['10']) === 8 && $rr['h']['10'][0] > 1 && $rr['h']['10'][5] == 6 + 10 && $rr['h']['10'][7] == 10);
+$m = setup(array('cmd_sunrise' => cmd::human('Lever'), 'cmd_sunset' => cmd::human('Coucher')));
+cmd::make('Lever', '8:41'); cmd::make('Coucher', 1705);
+check('SU1 lever et coucher lus sur les commandes (minutes du jour)', call('sunMinute', 'cmd_sunrise', $tr) === 521 && call('sunMinute', 'cmd_sunset', $tr) === 1025);
+cmd::make('Lever', 'inconnu');
+check('SU2 valeur illisible : null', call('sunMinute', 'cmd_sunrise', $tr) === null);
+$m = setup();
+check('SU3 commande non configurée : null, sans erreur', call('sunMinute', 'cmd_sunrise', $tr) === null && count(errors()) === 0);
 // message de chaque ordre Hoymiles dans la file des messages (onglet Messages), avec la raison ; un ordre répété n'en refait pas
 $m = setup();
 cache::set('energyManager::ecs_events', '');
