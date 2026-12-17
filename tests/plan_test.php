@@ -117,5 +117,25 @@ check('P13g SOC prévu 55 % ≥ réserve (moteur) : le plan n\'annonce pas de p�
 list($e, $d) = $both(1107, 10, 31, 360);
 check('P13h SOC prévu 50 % < réserve (moteur) : le plan annonce la période grise dès 6 h (' . round($e, 1) . ' %)', $e < 53 && $d['grey_from'] === 6);
 
+// ---- v0.29 : découpage horaire par source (mix = soleil direct, batterie, EDF ; kW de la maison seule) ----
+$near = function ($m, $a) { return is_array($m) && count($m) === 3 && abs($m[0] - $a[0]) < 0.001 && abs($m[1] - $a[1]) < 0.001 && abs($m[2] - $a[2]) < 0.001; };
+$p = energyManagerPlan::build($in(array()));
+check('P14 mix : 24 heures par jour', count($p['days'][0]['mix']) === 24 && count($p['days'][1]['mix']) === 24);
+check('P14a nuit : la batterie fournit la maison', $near($p['days'][0]['mix'][2], array(0, 0.5, 0)));
+$p = energyManagerPlan::build($in(array('soc' => 10)));
+check('P14b batterie au mini : EDF fournit la maison', $near($p['days'][0]['mix'][2], array(0, 0, 0.5)));
+$p = energyManagerPlan::build($in(array()));
+check('P14c soleil > maison : tout en soleil direct, la charge n\'est pas de la fourniture batterie', $near($p['days'][0]['mix'][12], array(0.5, 0, 0)));
+$p = energyManagerPlan::build($in(array('minute' => 600)));
+check('P14d heures passées : null ; heures à venir : renseignées', $p['days'][0]['mix'][5] === null && $p['days'][0]['mix'][11] !== null && $p['days'][1]['mix'][5] !== null);
+$p = energyManagerPlan::build($in(array('minute' => 30)));
+check('P14e heure partielle : valeurs ramenées à l\'heure pleine', $near($p['days'][0]['mix'][0], array(0, 0.5, 0)));
+$p = energyManagerPlan::build($in(array('soc' => 10)));
+$sumEdf = 0.0;
+foreach ($p['days'][0]['mix'] as $mx) { $sumEdf += $mx[2]; }
+check('P14f les achats du mix égalent edf_hc + edf_hp du jour (sans ballon)', abs($sumEdf - ($p['days'][0]['edf_hc'] + $p['days'][0]['edf_hp'])) < 0.11);
+$p = energyManagerPlan::build($in(array('today' => array('sun' => null, 'cons' => $cons))));
+check('P14g soleil inconnu : aucun soleil direct, la batterie (50 %, 10 kWh) est vide à midi donc EDF', $near($p['days'][0]['mix'][1], array(0, 0.5, 0)) && $near($p['days'][0]['mix'][12], array(0, 0, 0.5)));
+
 echo PHP_EOL . ($fail === 0 ? 'Tous les tests passent.' : $fail . ' test(s) en échec.') . PHP_EOL;
 exit($fail === 0 ? 0 : 1);

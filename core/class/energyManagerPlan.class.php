@@ -53,7 +53,8 @@ class energyManagerPlan {
 				$needs[] = array('kw' => max(0.0, (float) $e['power']) / 1000, 'need' => max(0.0, (float) ($d === 0 ? $e['today'] : $e['tomorrow'])));
 			}
 			$day = array('sun' => $sun, 'cons' => $cons, 'soc' => array_fill(0, 25, null), 'edf_hc' => 0.0, 'edf_hp' => 0.0, 'lost' => 0.0,
-				'full_at' => null, 'grey_from' => null, 'evening_soc' => null, 'known' => ($sun !== null));
+				'full_at' => null, 'grey_from' => null, 'evening_soc' => null, 'known' => ($sun !== null),
+				'mix' => array_fill(0, 24, null)); // v0.29 : par heure, array(soleil direct, batterie, EDF) en kW pour la maison seule
 			$startH = ($d === 0) ? intdiv($minute, 60) : 0;
 			$frac0 = ($d === 0) ? 1 - ($minute % 60) / 60 : 1.0;
 			$day['soc'][$startH] = round($st['soc'], 1);
@@ -118,6 +119,8 @@ class energyManagerPlan {
 		$sun = ($day['sun'] !== null && isset($day['sun'][$h]) && is_numeric($day['sun'][$h])) ? (float) $day['sun'][$h] * $frac : 0.0;
 		$cons = (isset($day['cons'][$h]) && is_numeric($day['cons'][$h])) ? (float) $day['cons'][$h] * $frac : 0.0;
 		$net = $sun - $cons;
+		$direct = min($sun, $cons);
+		$give = 0.0;
 		// le ballon est servi d'abord en soleil direct
 		foreach ($needs as $i => $b) {
 			if ($net <= 0) {
@@ -148,6 +151,7 @@ class energyManagerPlan {
 			$absorbed = min($bat, $room);
 			$st['soc'] += $absorbed * $ec / $cap * 100;
 			$day['lost'] += $net - $absorbed;
+			self::mix($day, $h, $frac, $direct, 0.0, 0.0);
 			return;
 		}
 		$deficit = -$net;
@@ -163,6 +167,14 @@ class energyManagerPlan {
 			} else {
 				$day['edf_hp'] += $deficit;
 			}
+		}
+		self::mix($day, $h, $frac, $direct, $give, max(0.0, $deficit));
+	}
+
+	/** Découpage de la maison de l'heure $h : soleil direct, batterie, EDF, en kW (ramenés à l'heure pleine quand $frac < 1). */
+	private static function mix(array &$day, $h, $frac, $direct, $bat, $edf) {
+		if ($frac > 0) {
+			$day['mix'][$h] = array(round($direct / $frac, 3), round($bat / $frac, 3), round($edf / $frac, 3));
 		}
 	}
 
