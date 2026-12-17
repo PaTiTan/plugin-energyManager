@@ -86,6 +86,35 @@ class energyManagerSolar {
 		return array('min' => max(self::EVENING_MIN, min(self::EVENING_MAX, $res)), 'why' => '');
 	}
 
+	/**
+	 * Heure du jour lue sur une commande info (lever ou coucher du soleil), en minutes depuis minuit ; null si illisible ou nulle.
+	 * Formats : « 8:41 », « 08:41:30 », « 8h41 », nombre HMM ou HHMM (841, « 0841 », 1705), horodatage Unix (secondes, avec $tz = décalage local en minutes).
+	 */
+	public static function clockMinute($_v, $_tz = 0) {
+		if ($_v === null || is_bool($_v)) {
+			return null;
+		}
+		$s = trim((string) $_v);
+		if (preg_match('/^(\d{1,2})\s*[:hH]\s*(\d{1,2})(?::\d{1,2})?$/', $s, $m)) {
+			$h = (int) $m[1];
+			$mn = (int) $m[2];
+		} elseif (is_numeric($s) && (float) $s >= 0) {
+			$n = (int) floor((float) $s);
+			if ($n >= 100000) {
+				$mod = (intdiv($n, 60) + (int) $_tz) % 1440;
+				return ($mod < 0 ? $mod + 1440 : $mod) ?: null;
+			}
+			$h = intdiv($n, 100);
+			$mn = $n % 100;
+		} else {
+			return null;
+		}
+		if ($h > 23 || $mn > 59) {
+			return null;
+		}
+		return ($h * 60 + $mn) ?: null;
+	}
+
 	/** Échantillon de K : production / sinus de la hauteur ; null si le soleil est trop bas ou la production trop faible. */
 	public static function kSample($pv, $elev, $minPv) {
 		if ($pv === null || !is_numeric($pv) || (float) $pv < (float) $minPv || $elev < self::MIN_ELEV) {

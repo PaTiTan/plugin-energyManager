@@ -73,5 +73,16 @@ check('K8 seuls les 14 derniers jours sont gardés', count($st['days']) === 14 &
 $st = energyManagerSolar::kUpdate(array('days' => array('20261201' => 100.0)), '20261202', 4000.0);
 check('K9 moins de 3 jours : moyenne des jours connus', abs(energyManagerSolar::kValue($st, null) - 2050.0) < 1);
 
+// ---- heure de lever / coucher lue sur une commande info (clockMinute) ----
+$cm = function ($v, $tz = 0) { return energyManagerSolar::clockMinute($v, $tz); };
+check('H1 « 8:41 » = 521 min', $cm('8:41') === 521);
+check('H2 « 08:41:30 » (avec secondes) = 521 min', $cm('08:41:30') === 521);
+check('H3 « 8h41 » = 521 min', $cm('8h41') === 521);
+check('H4 nombre 841 (format HMM de Jeedom) = 521 min', $cm(841) === 521 && $cm('841') === 521);
+check('H5 « 0841 » et 1705 = 521 et 1025 min', $cm('0841') === 521 && $cm(1705) === 1025);
+check('H6 horodatage Unix : 7 h 41 UTC avec tz 60 = 8 h 41 = 521 min', $cm(gmmktime(7, 41, 0, 12, 17, 2026), 60) === 521);
+check('H7 valeurs illisibles : null', $cm('abc') === null && $cm('') === null && $cm(null) === null && $cm('25:00') === null && $cm(2575) === null && $cm('8:75') === null);
+check('H8 zéro (commande sans valeur) : null', $cm(0) === null && $cm('0') === null);
+
 echo PHP_EOL . ($fail === 0 ? 'Tous les tests passent.' : $fail . ' test(s) en échec.') . PHP_EOL;
 exit($fail === 0 ? 0 : 1);

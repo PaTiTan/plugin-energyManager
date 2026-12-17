@@ -93,6 +93,11 @@ function em_val_row($key, $label, $default, $help = '', $unit = '') {
 		<?php em_cmd_row('cmd_kwh_charge', '{{kWh du jour chargés (batterie)}}', 'info', '{{Affiché sur le schéma et utilisé pour mesurer le rendement de la batterie.}}'); ?>
 		<?php em_cmd_row('cmd_kwh_discharge', '{{kWh du jour déchargés (batterie)}}', 'info', '{{Affiché sur le schéma et utilisé pour mesurer le rendement de la batterie.}}'); ?>
 
+		<legend><i class="fas fa-sun"></i> {{Soleil (lever et coucher)}}</legend>
+		<div class="alert alert-info">{{Sert au fond de ciel du graphique « Journée prévue » (lever, coucher, soleil sur son arc). Commande info donnant l'heure : 8:41, 8h41, 841 ou 0841 (HHMM), ou un horodatage Unix. Un champ vide, ou une valeur illisible, laisse le ciel uni.}}</div>
+		<?php em_cmd_row('cmd_sunrise', '{{Heure du lever du soleil}}', 'info', '{{Heure locale du jour. Le coucher de demain est supposé identique à celui d\'aujourd\'hui.}}'); ?>
+		<?php em_cmd_row('cmd_sunset', '{{Heure du coucher du soleil}}', 'info', '{{Heure locale du jour.}}'); ?>
+
 		<legend><i class="fas fa-car-battery"></i> {{Victron MultiPlus-II (ordres, retours et limites)}}</legend>
 		<?php em_cmd_row('cmd_charge_limit', '{{Ordre : puissance de charge batterie}}', 'action', '{{Courant de charge maximal DVCC (registre 2705, en A), ou puissance en W selon l\'unité ci-dessous.}}'); ?>
 		<?php em_cmd_row('cmd_charge_limit_fb', '{{Retour : puissance de charge batterie}}', 'info', '{{Même unité que l\'ordre.}}'); ?>
