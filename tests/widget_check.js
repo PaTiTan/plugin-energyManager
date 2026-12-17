@@ -147,6 +147,26 @@ for (const version of ['dashboard', 'mobile']) {
 	w = run(code, Object.assign({}, base, { plan_val: planOk, flows_val: '[]' }), [])
 	w['tog-u1'].onclick()
 	check(version + ' W8b sans prévision normale : pas de bande', w['chart-u1'].innerHTML.indexOf('data-k="band"') === -1)
+	// v0.29 : barres par source, ciel, étage batterie
+	const planMix = JSON.parse(planOk)
+	planMix.days[0].mix = Array.from({ length: 24 }, () => [0.1, 0.2, 0.1]); planMix.days[1].mix = Array.from({ length: 24 }, () => [0, 0.3, 0.2])
+	planMix.days[0].rise = 521; planMix.days[0].set = 1025; planMix.days[1].rise = 521; planMix.days[1].set = 1025
+	planMix.real = { sun: [0, 0, 0.5], cons: [0.4, null, 0.5], soc: [60, 59, 58], edf: [0.1, null, 0.1], bat: [0.3, null, 0.2] }
+	const chartOf = (plan, tomorrow) => { const x = run(code, Object.assign({}, base, { plan_val: JSON.stringify(plan), flows_val: '[]' }), []); x['tog-u1'].onclick(); if (tomorrow) { x['dm-u1'].onclick() } return x['chart-u1'].innerHTML }
+	let ch = chartOf(planMix)
+	check(version + ' W10 barres par source : heure 0 (batterie et EDF), heure 2 (soleil), plus de courbe de maison', ch.indexOf('class="bar" data-h="0"') !== -1 && /class="bar" data-h="0"[^>]*fill="#3ecf63"/.test(ch) && /class="bar" data-h="2"[^>]*fill="#f5a623"/.test(ch) && ch.indexOf('#4ec9b0') === -1)
+	check(version + ' W10b plan ancien (sans mix ni EDF réels) : barres estimées, sans erreur', chartOf(JSON.parse(planOk)).indexOf('class="bar"') !== -1)
+	check(version + ' W10c heure sans mesure : pas de barre, ni NaN ni undefined', ch.indexOf('class="bar" data-h="1"') === -1 && ch.indexOf('NaN') === -1 && ch.indexOf('undefined') === -1)
+	const planSun = JSON.parse(JSON.stringify(planMix)); planSun.real = { sun: [2], cons: [0.4], soc: [60], edf: [0], bat: [0] }
+	ch = chartOf(planSun)
+	const cols0 = (ch.match(/class="bar" data-h="0"[^>]*fill="(#[0-9a-f]{6})"/g) || []).map((s) => s.match(/fill="(#[0-9a-f]{6})"/)[1])
+	check(version + ' W10d soleil plus fort que la maison : barre entièrement jaune, aucune hauteur négative', cols0.length >= 1 && cols0.every((c) => c === '#f5a623') && ch.indexOf('height="-') === -1)
+	const planNoSky = JSON.parse(JSON.stringify(planMix)); delete planNoSky.days[0].rise; delete planNoSky.days[0].set
+	ch = chartOf(planNoSky)
+	check(version + ' W10e sans lever ni coucher : ni soleil ni lune', ch.indexOf('☀') === -1 && ch.indexOf('🌙') === -1 && chartOf(planMix).indexOf('🌙') !== -1 && chartOf(planMix).indexOf('id="sky-u1"') !== -1)
+	ch = chartOf(planMix)
+	check(version + ' W10f EDF en heures creuses (bleu, 15 h) et en heures pleines (rouge, 17 h)', /class="bar" data-h="15"[^>]*fill="#4a90d9"/.test(ch) && /class="bar" data-h="17"[^>]*fill="#e2574c"/.test(ch))
+	{ const tmw = chartOf(planMix, true); check(version + ' W10g demain : toutes les heures prévues, trait « maintenant » absent', tmw.indexOf('class="bar" data-h="0"') !== -1 && tmw.indexOf('14:30') === -1) }
 	w = run(code, Object.assign({}, base, { plan_val: planOk, flows_val: JSON.stringify([{ n: '<b>x</b>', w: 500, s: 'soleil' }]) }), [])
 	check(version + ' W7 nom échappé', w['act-u1'].innerHTML.indexOf('<b>') === -1 && w['act-u1'].innerHTML.indexOf('&lt;b&gt;') !== -1)
 

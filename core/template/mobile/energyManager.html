@@ -162,8 +162,8 @@
 		<!-- journée et messages : par-dessus le schéma, un seul à la fois -->
 		<div class="ovl dayo" id="day-#uid#" style="display:none">
 			<div class="dayhd"><span class="dayt">Journée prévue</span><a class="btn btn-xs btn-default" id="dt-#uid#">Aujourd'hui</a><a class="btn btn-xs btn-default" id="dm-#uid#">Demain</a> <a class="btn btn-xs btn-default" id="dayx-#uid#">Fermer</a></div>
-			<div class="chw"><svg id="chart-#uid#" viewBox="0 0 600 192" role="img" aria-label="Soleil, maison et batterie, prévus et réels, heure par heure"></svg></div>
-			<div class="leg"><span style="color:#f5a623">Soleil (bande pâle : si plus de nuages)</span><span style="color:#4ec9b0">Maison (hors équipements pilotés)</span><span style="color:#3ecf63">Batterie</span><span>— réel · - - prévu</span></div>
+			<div class="chw"><svg id="chart-#uid#" viewBox="0 0 600 224" role="img" aria-label="Qui alimente la maison heure par heure (soleil direct, batterie, EDF) et niveau de la batterie, réels et prévus"></svg></div>
+			<div class="leg"><span style="color:#f5a623">Soleil direct (pointillé : prévu, bande pâle : si plus de nuages)</span><span style="color:#3ecf63">Batterie</span><span style="color:#4a90d9">EDF heures creuses</span><span style="color:#e2574c">EDF heures pleines</span><span>Barres : maison hors équipements pilotés · hachuré = prévu</span></div>
 			<div class="dtxt" id="dtxt-#uid#"></div>
 		</div>
 		<div class="ovl msgs" id="dlg-#uid#" style="display:none">
@@ -424,46 +424,130 @@
 				if (svg !== lastSum) { el('sumsvg').innerHTML = svg; lastSum = svg }
 				if (openDay) { drawChart(plan) }
 			}
+			// ---- v0.29 : journée prévue en barres par source (soleil direct, batterie, EDF), ciel, étage batterie ----
+			// heure creuse ? (plages en minutes, une plage peut passer minuit) ; on teste le milieu de l'heure
+			function isHcHour(plan, h) {
+				var m = h * 60 + 30, hc = plan.hc || []
+				for (var i = 0; i < hc.length; i++) {
+					var a = num(hc[i][0]), b = num(hc[i][1])
+					if (a < b ? (m >= a && m < b) : (m >= a || m < b)) { return true }
+				}
+				return false
+			}
+			// découpage de la maison (hors équipements pilotés) de l'heure h, en kW : s soleil direct, b batterie, e EDF, x non attribué ; est = estimé ; null = pas de mesure
+			function sourceMix(plan, d, h) {
+				var day = plan.days[d] || {}, real = plan.real || {}, nowH = num(plan.now_h), known = function (v) { return v !== null && v !== undefined }
+				var estimate = function (c, sun, q0, q1) {
+					var s = Math.min(num(sun), c), rest = c - s, down = known(q0) && known(q1) && num(q1) < num(q0) - 0.3
+					return { s: s, b: down ? rest : 0, e: down ? 0 : rest, x: 0, cons: c, est: true }
+				}
+				if (d === 0 && h <= Math.floor(nowH)) {
+					var c = real.cons ? real.cons[h] : null
+					if (!known(c)) { return null }
+					c = num(c)
+					var s = Math.min(num(real.sun ? real.sun[h] : 0), c), rest = c - s, ed = real.edf ? real.edf[h] : null, ba = real.bat ? real.bat[h] : null
+					if (known(ed) && known(ba)) {
+						var e = Math.min(num(ed), rest), b = Math.min(num(ba), rest - e)
+						return { s: s, b: b, e: e, x: Math.max(0, rest - e - b), cons: c, est: false }
+					}
+					var q1 = (real.soc && known(real.soc[h + 1])) ? real.soc[h + 1] : (h === Math.floor(nowH) ? plan.soc_now : null)
+					return estimate(c, real.sun ? real.sun[h] : 0, real.soc ? real.soc[h] : null, q1)
+				}
+				var cn = day.cons ? day.cons[h] : null
+				if (!known(cn)) { return null }
+				cn = num(cn)
+				var mx = day.mix ? day.mix[h] : null
+				if (Array.isArray(mx)) { return { s: num(mx[0]), b: num(mx[1]), e: num(mx[2]), x: 0, cons: cn, est: false } }
+				return estimate(cn, day.sun ? day.sun[h] : 0, day.soc ? day.soc[h] : null, day.soc ? day.soc[h + 1] : null)
+			}
 			function drawChart(plan) {
 				var d = plan.days[dayIdx] || {}, today = (dayIdx === 0), real = plan.real || {}, nowH = num(plan.now_h)
-				var X = function (h) { return 36 + h * 22.5 }, PY = function (k) { return 96 - Math.min(num(k), 3.5) / 3.5 * 84 }, SY = function (p) { return 172 - num(p) / 100 * 60 }
+				var L = 40, R = 592, TOP = 24, PB = 128, BT = 150, BB = 206
+				var X = function (h) { return L + h * (R - L) / 24 }, SY = function (p) { return BB - num(p) / 100 * (BB - BT) }
+				var maxKw = 1.6, hours = [], k
+				for (k = 0; k < 24; k++) {
+					var m = sourceMix(plan, dayIdx, k)
+					hours.push(m)
+					if (m) { maxKw = Math.max(maxKw, m.cons) }
+					if (d.sun_n && d.sun_n[k] !== null && d.sun_n[k] !== undefined) { maxKw = Math.max(maxKw, num(d.sun_n[k])) }
+				}
+				var PY = function (v) { return PB - Math.min(num(v), maxKw) / maxKw * (PB - TOP - 8) }
 				var hourly = function (arr, f) { return (arr || []).map(function (v, h) { return (v === null || v === undefined) ? null : [X(h + 0.5), f(v)] }) }
-				var h = ''
+				var rise = (d.rise !== null && d.rise !== undefined) ? num(d.rise) : null, set = (d.set !== null && d.set !== undefined) ? num(d.set) : null
+				var sky = (rise !== null && set !== null && rise < set)
+				var h = '<defs><pattern id="hat-' + uid + '" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="6" stroke="#fff" stroke-opacity=".35" stroke-width="2"/></pattern>'
+				var gbat = '<linearGradient id="gb-' + uid + '" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3ecf63" stop-opacity=".55"/><stop offset="1" stop-color="#3ecf63" stop-opacity=".06"/></linearGradient>'
+				if (sky) {
+					var fr = function (mn) { return Math.max(0, Math.min(1, mn / 1440)) }
+					var stops = [[0, '#0a1030'], [fr(rise - 60), '#16264f'], [fr(rise), '#4a5f93'], [fr(rise + 60), '#2f6fa8'], [fr(set - 90), '#3a86c4'], [fr(set), '#e07b4a'], [fr(set + 45), '#2a2150'], [fr(set + 90), '#0a1030'], [1, '#0a1030']]
+					h += '<linearGradient id="sky-' + uid + '" x1="0" y1="0" x2="1" y2="0">' + stops.map(function (s) { return '<stop offset="' + nf(s[0], 3) + '" stop-color="' + s[1] + '"/>' }).join('') + '</linearGradient>'
+				}
+				h += gbat + '</defs>'
+				// ciel (décoratif, assombri : les barres restent lisibles) ou fond de nuit uni sans soleil ni lune
+				h += '<rect x="' + L + '" y="' + TOP + '" width="' + (R - L) + '" height="' + (BB - TOP + 4) + '" rx="6" fill="' + (sky ? 'url(#sky-' + uid + ')' : '#0a1030') + '"/>'
+					+ '<rect x="' + L + '" y="' + TOP + '" width="' + (R - L) + '" height="' + (PB - TOP + 4) + '" rx="6" fill="#000" fill-opacity=".18"/><rect x="' + L + '" y="' + (BT - 4) + '" width="' + (R - L) + '" height="' + (BB - BT + 8) + '" fill="#000" fill-opacity=".38"/>'
+				if (sky) {
+					var tm = today ? nowH * 60 : 720
+					h += '<text x="' + nf(X(2.8), 1) + '" y="' + (TOP + 22) + '" style="font-size:16px">🌙</text><text x="' + nf(X(21.6), 1) + '" y="' + (TOP + 22) + '" style="font-size:16px">🌙</text>'
+					if (tm > rise && tm < set) {
+						var pp = (tm - rise) / (set - rise)
+						h += '<text x="' + nf(X(tm / 60) - 9, 1) + '" y="' + nf(TOP + 22 + (1 - Math.sin(Math.PI * pp)) * 22, 1) + '" style="font-size:18px">☀️</text>'
+					}
+					var hm = function (mn) { return Math.floor(mn / 60) + ' h ' + ('0' + Math.round(mn % 60)).slice(-2) }
+					h += '<text x="' + nf(X(rise / 60), 1) + '" y="' + (PB + 10) + '" text-anchor="middle" style="font-size:8px;fill:#fff">↑ lever ' + hm(rise) + '</text><text x="' + nf(X(set / 60), 1) + '" y="' + (PB + 10) + '" text-anchor="middle" style="font-size:8px;fill:#fff">coucher ' + hm(set) + ' ↓</text>'
+				}
 				;(plan.hc || []).forEach(function (r) {
 					var a = num(r[0]) / 60, b = num(r[1]) / 60, segs = (a < b) ? [[a, b]] : [[a, 24], [0, b]]
-					segs.forEach(function (sg) { h += '<rect x="' + nf(X(sg[0]), 1) + '" y="8" width="' + nf(X(sg[1]) - X(sg[0]), 1) + '" height="164" fill="#4a90d9" fill-opacity="0.12"/>' })
+					segs.forEach(function (sg) { h += '<rect x="' + nf(X(sg[0]), 1) + '" y="' + TOP + '" width="' + nf(X(sg[1]) - X(sg[0]), 1) + '" height="' + (BB - TOP + 4) + '" fill="#4a90d9" fill-opacity="0.16"/>' })
+					h += '<text x="' + nf(X((a + (a < b ? b : 24)) / 2), 1) + '" y="' + (TOP + 9) + '" text-anchor="middle" style="font-size:8px;fill:#cfe4ff">' + (b - a > 3 || a > b ? 'heures creuses' : 'HC') + '</text>'
 				})
-				h += '<line x1="36" y1="96" x2="576" y2="96" stroke="#3b556b"/><line x1="36" y1="172" x2="576" y2="172" stroke="#3b556b"/>'
-				h += '<line x1="36" x2="576" y1="' + nf(SY(plan.reserve), 1) + '" y2="' + nf(SY(plan.reserve), 1) + '" stroke="#3ecf63" stroke-dasharray="1 3"/>'
-					+ '<text x="40" y="' + nf(SY(plan.reserve) + 10, 1) + '" style="font-size:9px;fill:#3ecf63">réserve de nuit</text>'
-				if (today) {
-					var rsun = hourly(real.sun, PY).filter(function (p) { return p !== null })
-					if (rsun.length > 1) { h += '<polygon points="' + nf(rsun[0][0], 1) + ',96 ' + rsun.map(function (p) { return nf(p[0], 1) + ',' + nf(p[1], 1) }).join(' ') + ' ' + nf(rsun[rsun.length - 1][0], 1) + ',96" fill="#f5a623" fill-opacity="0.22"/>' }
-				}
-				// soleil : prévision normale en pointillés, scénario prudent (celui des décisions) en bande pâle en dessous
+				h += '<line x1="' + L + '" y1="' + PB + '" x2="' + R + '" y2="' + PB + '" stroke="#fff" stroke-opacity=".5"/>'
+				var gstep = (maxKw > 3) ? 1 : 0.5
+				for (var g = gstep; g < maxKw - 0.01; g += gstep) { h += '<line x1="' + L + '" y1="' + nf(PY(g), 1) + '" x2="' + R + '" y2="' + nf(PY(g), 1) + '" stroke="#fff" stroke-opacity=".18"/><text x="' + (L - 4) + '" y="' + nf(PY(g) + 3, 1) + '" text-anchor="end" style="font-size:9px;fill:#8fb0c4">' + String(g).replace('.', ',') + ' kW</text>' }
+				h += '<text x="' + (L - 4) + '" y="' + (PB + 3) + '" text-anchor="end" style="font-size:9px;fill:#8fb0c4">0</text>'
+				// barres : une par heure, empilées par source ; hachurées quand c'est prévu
+				var COL = { s: '#f5a623', b: '#3ecf63', x: '#8fa3b3' }, bw = (R - L) / 24 - 3
+				hours.forEach(function (m, hh) {
+					if (!m) { return }
+					var fut = !today || hh > Math.floor(nowH), y = PB, x = X(hh) + 1.5
+					;['s', 'b', 'e', 'x'].forEach(function (key) {
+						var bh = Math.min(m[key], Math.max(0, m.cons)) / maxKw * (PB - TOP - 8)
+						if (!(bh > 0.2)) { return }
+						var col = (key === 'e') ? (isHcHour(plan, hh) ? '#4a90d9' : '#e2574c') : COL[key]
+						h += '<rect class="bar" data-h="' + hh + '" x="' + nf(x, 1) + '" y="' + nf(y - bh, 1) + '" width="' + nf(bw, 1) + '" height="' + nf(bh, 1) + '" rx="1.5" fill="' + col + '" fill-opacity="' + (fut ? 0.6 : 0.97) + '"/>'
+						if (fut) { h += '<rect class="bar" data-h="' + hh + '" x="' + nf(x, 1) + '" y="' + nf(y - bh, 1) + '" width="' + nf(bw, 1) + '" height="' + nf(bh, 1) + '" rx="1.5" fill="url(#hat-' + uid + ')"/>' }
+						y -= bh
+					})
+				})
+				// soleil prévu : contour pointillé de la prévision normale, bande pâle du scénario prudent (celui des décisions)
 				if (Array.isArray(d.sun_n) && Array.isArray(d.sun)) {
 					var up = hourly(d.sun_n, PY), lo = hourly(d.sun, PY), band = []
 					up.forEach(function (p) { if (p !== null) { band.push(nf(p[0], 1) + ',' + nf(p[1], 1)) } })
 					lo.slice().reverse().forEach(function (p) { if (p !== null) { band.push(nf(p[0], 1) + ',' + nf(p[1], 1)) } })
-					if (band.length > 2) { h += '<polygon data-k="band" points="' + band.join(' ') + '" fill="#f5a623" fill-opacity="0.12" stroke="none"/>' }
-					h += lines(up, '#f5a623', true, 1.5)
+					if (band.length > 2) { h += '<polygon data-k="band" points="' + band.join(' ') + '" fill="#f5a623" fill-opacity="0.18" stroke="none"/>' }
+					h += lines(up, '#ffd36b', true, 1.8)
 				} else {
-					h += lines(hourly(d.sun, PY), '#f5a623', true, 1.5)
+					h += lines(hourly(d.sun, PY), '#ffd36b', true, 1.8)
 				}
-				h += lines(hourly(d.cons, PY), '#4ec9b0', true, 1.5)
+				// étage batterie : réserve de nuit, niveau réel (plein) et prévu (pointillé)
+				h += '<line x1="' + L + '" x2="' + R + '" y1="' + nf(SY(plan.reserve), 1) + '" y2="' + nf(SY(plan.reserve), 1) + '" stroke="#3ecf63" stroke-dasharray="1 3"/>'
+					+ '<text x="' + (R - 3) + '" y="' + nf(SY(plan.reserve) - 3, 1) + '" text-anchor="end" style="font-size:9px;fill:#8dffa9">réserve de nuit</text>'
 				var socF = []
 				if (today) {
-					h += lines(hourly(real.sun, PY), '#f5a623', false, 2) + lines(hourly(real.cons, PY), '#4ec9b0', false, 2)
-					var socR = (real.soc || []).map(function (v, k) { return v === null ? null : [X(k), SY(v)] }).concat([[X(nowH), SY(plan.soc_now)]])
-					h += lines(socR, '#3ecf63', false, 2)
+					var socR = (real.soc || []).map(function (v, kk) { return v === null ? null : [X(kk), SY(v)] }).concat([[X(nowH), SY(plan.soc_now)]])
+					var okR = socR.filter(function (p) { return p !== null })
+					if (okR.length > 1) { h += '<polygon points="' + okR.map(function (p) { return nf(p[0], 1) + ',' + nf(p[1], 1) }).join(' ') + ' ' + nf(okR[okR.length - 1][0], 1) + ',' + BB + ' ' + nf(okR[0][0], 1) + ',' + BB + '" fill="url(#gb-' + uid + ')"/>' }
+					h += lines(socR, '#3ecf63', false, 2.4)
 					socF.push([X(nowH), SY(plan.soc_now)])
 				}
-				;(d.soc || []).forEach(function (v, k) { if (v !== null && (!today || k > nowH)) { socF.push([X(k), SY(v)]) } })
-				h += lines(socF, '#3ecf63', true, 1.5)
-				if (today) { h += '<line x1="' + nf(X(nowH), 1) + '" y1="8" x2="' + nf(X(nowH), 1) + '" y2="172" stroke="#e8f3fa"/><text x="' + nf(X(nowH), 1) + '" y="184" style="font-size:9px;fill:#e8f3fa" text-anchor="middle">' + esc(String(plan.at || '')) + '</text>' }
-				h += '<text x="32" y="14" style="font-size:9px;fill:#8fb0c4" text-anchor="end">3 kW</text><text x="32" y="98" style="font-size:9px;fill:#8fb0c4" text-anchor="end">0</text>'
-					+ '<text x="32" y="116" style="font-size:9px;fill:#8fb0c4" text-anchor="end">100 %</text><text x="32" y="174" style="font-size:9px;fill:#8fb0c4" text-anchor="end">0 %</text>'
-				;[0, 6, 12, 18, 24].forEach(function (k) { h += '<text x="' + X(k) + '" y="190" style="font-size:9px;fill:#8fb0c4" text-anchor="middle">' + k + ' h</text>' })
+				;(d.soc || []).forEach(function (v, kk) { if (v !== null && (!today || kk > nowH)) { socF.push([X(kk), SY(v)]) } })
+				h += lines(socF, '#3ecf63', true, 2)
+				if (today) {
+					h += '<line x1="' + nf(X(nowH), 1) + '" y1="' + TOP + '" x2="' + nf(X(nowH), 1) + '" y2="' + BB + '" stroke="#e8f3fa"/><text x="' + nf(X(nowH), 1) + '" y="' + (TOP - 5) + '" style="font-size:9px;fill:#e8f3fa" text-anchor="middle">' + esc(String(plan.at || '')) + '</text>'
+						+ '<text x="' + nf(Math.min(R - 30, X(nowH) + 5), 1) + '" y="' + nf(SY(plan.soc_now) - 5, 1) + '" style="font-size:10px;font-weight:700;fill:#8dffa9">🔋 ' + Math.round(num(plan.soc_now)) + ' %</text>'
+				}
+				h += '<text x="' + (L - 4) + '" y="' + (BT + 3) + '" text-anchor="end" style="font-size:9px;fill:#8fb0c4">100 %</text><text x="' + (L - 4) + '" y="' + (BB + 3) + '" text-anchor="end" style="font-size:9px;fill:#8fb0c4">0 %</text>'
+				;[0, 6, 12, 18, 24].forEach(function (kk) { h += '<text x="' + X(kk) + '" y="' + (BB + 16) + '" style="font-size:9px;fill:#8fb0c4" text-anchor="middle">' + kk + ' h</text>' })
 				if (h !== lastChart) { el('chart').innerHTML = h; lastChart = h }
 				el('dtxt').textContent = String(d.text || '')
 				el('dt').className = 'btn btn-xs btn-default' + (today ? ' active' : '')
