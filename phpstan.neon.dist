@@ -28,7 +28,6 @@ parameters:
             identifier: argument.type
             paths:
                 - core/class/energyManager.class.php
-                - core/class/energyManagerCycle.class.php
                 - core/class/energyManagerDialog.class.php
         # --- Redondances défensives voulues, sans effet : isset($x) && $x !== null (isset exclut déjà null),
         #     is_numeric() sur une valeur déjà numérique, branche « eau inconnue » d'un message. Le nombre
