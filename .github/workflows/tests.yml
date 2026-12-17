@@ -1,0 +1,66 @@
+name: Tests
+
+# Contrôles du dépôt à chaque envoi sur main et à chaque demande de fusion : syntaxe PHP, suites de tests,
+# test du widget, scripts des deux gabarits identiques, analyse statique (PHPStan niveau 6).
+# Rien n'est installé dans le plugin et aucun secret n'est utilisé.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          extensions: mbstring, curl, openssl
+          coverage: none
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+
+      - name: Syntaxe PHP
+        run: find . -name '*.php' -not -path './.git/*' -print0 | xargs -0 -n1 php -l > /dev/null
+
+      - name: Suites PHP
+        run: |
+          for f in tests/*_test.php; do
+            if out=$(php "$f" 2>&1); then
+              echo "OK     $f ($(printf '%s\n' "$out" | grep -c '^\[ OK \]') vérifications)"
+            else
+              echo "ECHEC  $f"
+              printf '%s\n' "$out" | grep -v '^\[ OK \]'
+              exit 1
+            fi
+          done
+
+      - name: Widget
+        run: |
+          if out=$(node tests/widget_check.js 2>&1); then
+            echo "OK     widget ($(printf '%s\n' "$out" | grep -c '^\[ OK \]') vérifications)"
+          else
+            printf '%s\n' "$out" | grep -v '^\[ OK \]'
+            exit 1
+          fi
+
+      - name: Scripts des gabarits dashboard et mobile identiques
+        run: |
+          diff <(sed -n '/<script/,/<\/script>/p' core/template/dashboard/energyManager.html) \
+               <(sed -n '/<script/,/<\/script>/p' core/template/mobile/energyManager.html)
+
+      - name: PHPStan niveau 6
+        run: |
+          curl -sSLf -o "$RUNNER_TEMP/phpstan.phar" https://github.com/phpstan/phpstan/releases/download/2.4.0/phpstan.phar
+          echo "1c11abdb3f030d51decea6c533be6d1f7145c672a06bb1213e466857c2a57b76  $RUNNER_TEMP/phpstan.phar" | sha256sum -c -
+          php "$RUNNER_TEMP/phpstan.phar" analyse --memory-limit=1G --no-progress
