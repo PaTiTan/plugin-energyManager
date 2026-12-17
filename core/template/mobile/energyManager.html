@@ -71,6 +71,7 @@
 		.emw-#uid# .sumrow svg { width:120px; height:30px; flex:0 0 120px }
 		.emw-#uid# .dayhd { display:flex; align-items:center; gap:4px; margin-top:6px } .emw-#uid# .dayhd .dayt { flex:1 1 auto; font-size:12px; color:#8fb0c4; text-transform:uppercase }
 		.emw-#uid# .dayhd .btn.active { background:#4ec9b0; color:#0b1620; border-color:#4ec9b0 }
+		.emw-#uid# .dayhd .auton { font-size:12px; font-weight:700; color:#8dffa9; text-transform:none; margin-right:6px; white-space:nowrap }
 		.emw-#uid# .leg { display:flex; flex-wrap:wrap; gap:12px; font-size:11px; color:#8fb0c4 }
 		.emw-#uid# .dtxt { font-size:12px; color:#e8f3fa; line-height:1.35; margin-top:4px }
 		/* v0.18 : bouton Messages, volets par-dessus le schéma, schéma ajusté au cadre */
@@ -162,7 +163,7 @@
 		<div class="limp" id="limp-#uid#"><div class="lrow"><div class="lhd"><span class="ll">solaire</span><span class="lm" id="limm-#uid#"></span></div><div class="lbw"><div class="ltk"><div class="lf lf0" id="limb-#uid#"></div><span class="lv" id="lim-#uid#">--</span><input type="range" class="lin" id="lin-#uid#" min="0" max="7600" step="50"></div><span class="led g" id="limk-#uid#" title="Piloté par le plugin"></span></div></div><div class="lrow"><div class="lhd"><span class="ll">charge</span><span class="lm" id="limm2-#uid#"></span></div><div class="lbw"><div class="ltk"><div class="lf lf1" id="limb2-#uid#"></div><span class="lv" id="lim2-#uid#">--</span><input type="range" class="lin" id="lin2-#uid#" min="0" max="3680" step="50"></div><span class="led g" id="limk2-#uid#" title="Piloté par le plugin"></span></div></div><div class="lrow"><div class="lhd"><span class="ll">décharge</span><span class="lm" id="limm3-#uid#"></span></div><div class="lbw"><div class="ltk"><div class="lf lf2" id="limb3-#uid#"></div><span class="lv" id="lim3-#uid#">--</span><input type="range" class="lin" id="lin3-#uid#" min="0" max="4000" step="50"></div><span class="led g" id="limk3-#uid#" title="Piloté par le plugin"></span></div></div></div>
 		<!-- journée et messages : par-dessus le schéma, un seul à la fois -->
 		<div class="ovl dayo" id="day-#uid#" style="display:none">
-			<div class="dayhd"><span class="dayt">Journée prévue</span><a class="btn btn-xs btn-default" id="dt-#uid#">Aujourd'hui</a><a class="btn btn-xs btn-default" id="dm-#uid#">Demain</a> <a class="btn btn-xs btn-default" id="dayx-#uid#">Fermer</a></div>
+			<div class="dayhd"><span class="dayt">Journée prévue</span><span class="auton" id="auto-#uid#"></span><a class="btn btn-xs btn-default" id="dt-#uid#">Aujourd'hui</a><a class="btn btn-xs btn-default" id="dm-#uid#">Demain</a> <a class="btn btn-xs btn-default" id="dayx-#uid#">Fermer</a></div>
 			<div class="chw"><svg id="chart-#uid#" viewBox="0 0 600 224" role="img" aria-label="Qui alimente la maison heure par heure (soleil direct, batterie, EDF) et niveau de la batterie, réels et prévus"></svg></div>
 			<input type="range" class="curin" id="cur-#uid#" min="0" max="23" step="1" value="12" aria-label="Heure détaillée dans la bulle">
 			<div class="leg"><span style="color:#f5a623">Soleil direct (pointillé : prévu, bande pâle : si plus de nuages)</span><span style="color:#3ecf63">Batterie</span><span style="color:#4a90d9">EDF heures creuses</span><span style="color:#e2574c">EDF heures pleines</span><span>Barres : maison hors équipements pilotés · hachuré = prévu</span></div>
@@ -462,6 +463,15 @@
 				if (Array.isArray(mx)) { return { s: num(mx[0]), b: num(mx[1]), e: num(mx[2]), x: 0, cons: cn, est: false } }
 				return estimate(cn, day.sun ? day.sun[h] : 0, day.soc ? day.soc[h] : null, day.soc ? day.soc[h + 1] : null)
 			}
+			// autonomie du jour : part de la consommation qui n'a pas été achetée à EDF. Aujourd'hui : compteurs « achat jour » et « conso jour » s'ils sont tous deux renseignés ; sinon, et pour demain : le plan.
+			function autonomy(plan, d) {
+				var dn = parseJ(V.den), day = plan.days[d] || {}, ok = function (v) { return v !== null && v !== undefined && v !== '' }
+				var pct = function (imp, cons) { return Math.max(0, Math.min(100, Math.round(100 * (1 - imp / cons)))) }
+				if (d === 0 && dn && ok(dn.imp) && ok(dn.house) && num(dn.house) > 0.05) { return { v: pct(num(dn.imp), num(dn.house)), src: 'compteurs du jour' } }
+				var cons = (day.cons || []).reduce(function (s, v) { return s + num(v) }, 0)
+				if (!(cons > 0)) { return null }
+				return { v: pct(num(day.edf_hc) + num(day.edf_hp), cons), src: 'plan' }
+			}
 			// heure montrée par le curseur : celle choisie, sinon l'heure courante (aujourd'hui) ou midi (demain)
 			function curHour(plan) { return (curH !== null) ? curH : (dayIdx === 0 ? Math.max(0, Math.min(23, Math.floor(num(plan.now_h)))) : 12) }
 			function setCurHour(v) { var n = parseInt(v, 10); curH = isFinite(n) ? Math.max(0, Math.min(23, n)) : 0; lastChart = null; render() }
@@ -577,6 +587,9 @@
 				h += '</g></g>'
 				el('cur').value = String(ch)
 				if (h !== lastChart) { el('chart').innerHTML = h; lastChart = h }
+				var au = autonomy(plan, dayIdx)
+				el('auto').textContent = au ? 'Autonomie ' + au.v + ' %' : ''
+				el('auto').setAttribute('title', au ? 'Part de la consommation non achetée à EDF : (consommation − achat) / consommation, d\'après les ' + au.src : '')
 				el('dtxt').textContent = String(d.text || '')
 				el('dt').className = 'btn btn-xs btn-default' + (today ? ' active' : '')
 				el('dm').className = 'btn btn-xs btn-default' + (today ? '' : ' active')

@@ -190,6 +190,17 @@ for (const version of ['dashboard', 'mobile']) {
 	check(version + ' W11g demain : curseur remis à midi, bulle « prévu »', cw['cur-u1'].value === '12' && /12 h · prévu/.test(cw['chart-u1'].innerHTML))
 	setCur(cw, 'abc'); const lo = cw['cur-u1'].value; setCur(cw, '99')
 	check(version + ' W11h valeur hors limites ou illisible : ramenée entre 0 et 23, sans erreur', lo === '0' && cw['cur-u1'].value === '23' && /23 h/.test(cw['chart-u1'].innerHTML))
+	// v0.29 : score d'autonomie du jour
+	const autoOf = (plan, den, tomorrow) => { const x = run(code, Object.assign({}, base, { plan_val: JSON.stringify(plan), flows_val: '[]', day_energy_val: den === undefined ? '' : JSON.stringify(den) }), []); x['tog-u1'].onclick(); if (tomorrow) { x['dm-u1'].onclick() } return x['auto-u1'] }
+	let au = autoOf(JSON.parse(planOk), { imp: 4.9, house: 14.8 })
+	check(version + ' W12 compteurs du jour : « Autonomie 67 % », infobulle sur les compteurs', au.textContent === 'Autonomie 67 %' && /compteurs/.test(au.attrs.title || ''))
+	check(version + ' W12b achat supérieur à la conso : borné à 0 %', autoOf(JSON.parse(planOk), { imp: 20, house: 10 }).textContent === 'Autonomie 0 %')
+	const planZero = JSON.parse(planOk); planZero.days[0].cons = Array(24).fill(0); planZero.days[1].cons = Array(24).fill(0)
+	check(version + ' W12c conso nulle partout (compteur et plan) : pas de score', autoOf(planZero, { imp: 0, house: 0 }).textContent === '')
+	au = autoOf(JSON.parse(planOk), undefined)
+	check(version + ' W12d sans compteurs : calculé depuis le plan (1 − 2,4 / 9,6 = 75 %), infobulle « plan »', au.textContent === 'Autonomie 75 %' && /plan/.test(au.attrs.title || ''))
+	check(version + ' W12e demain : toujours d\'après le plan, jamais les compteurs d\'aujourd\'hui (16 kWh d\'EDF pour 12 kWh : 0 %)', autoOf(JSON.parse(planOk), { imp: 4.9, house: 14.8 }, true).textContent === 'Autonomie 0 %')
+	check(version + ' W12f un seul compteur renseigné : retombe sur le plan', autoOf(JSON.parse(planOk), { imp: null, house: 14.8 }).textContent === 'Autonomie 75 %')
 	w = run(code, Object.assign({}, base, { plan_val: planOk, flows_val: JSON.stringify([{ n: '<b>x</b>', w: 500, s: 'soleil' }]) }), [])
 	check(version + ' W7 nom échappé', w['act-u1'].innerHTML.indexOf('<b>') === -1 && w['act-u1'].innerHTML.indexOf('&lt;b&gt;') !== -1)
 
