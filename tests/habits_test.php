@@ -69,6 +69,28 @@ check('C5 aucun relevé : rien', energyManagerHabits::hourlyFromCounter(array(),
 $c = energyManagerHabits::hourlyFromCounter(array(array($t(9), 100.0), array($t(10), 101.0), array($t(11), 103.5)), $t(9), $t(12));
 check('C6 compteur cumulé haut (jamais remis à zéro) : seule la différence compte', abs($c[$t(9)] - 1.0) < 1e-9 && abs($c[$t(10)] - 2.5) < 1e-9);
 
+// ---- clims : leur énergie n'est retirée de la maison que pendant les heures où le plugin les pilote (0.28.2) ----
+$cl = array();
+for ($hh = 0; $hh < 24; $hh++) { $cl[$t0 + $hh * 3600] = 0.8 + $hh / 100; }
+$hrs = function ($arr) { $o = array(); foreach ($arr as $ts => $v) { $o[] = (int) gmdate('G', $ts); } return $o; };
+$k = energyManagerHabits::pilotedHours($cl, 360, array(), 1140);
+check('K1 soir 19 h, marge 30 min : heures 6 à 19 gardées, la nuit et l\'heure de 20 h écartées', $hrs($k) === range(6, 19));
+check('K1b les valeurs gardées sont inchangées', abs($k[$t0 + 10 * 3600] - 0.9) < 1e-9);
+$k = energyManagerHabits::pilotedHours($cl, 360, array(), 1170);
+check('K2 soir 19 h 30 : la clim peut tourner jusqu\'à 20 h (arrêt après 30 min), l\'heure de 20 h est libre', $hrs($k) === range(6, 19));
+$k = energyManagerHabits::pilotedHours($cl, 360, array(), 1171);
+check('K3 soir 19 h 31 : l\'heure de 20 h est encore pilotée', $hrs($k) === range(6, 20));
+$d2 = $t0 + 86400;
+$both = $cl + array($d2 + 10 * 3600 => 1.0, $d2 + 17 * 3600 => 1.0, $d2 + 20 * 3600 => 1.0);
+$k = energyManagerHabits::pilotedHours($both, 360, array(gmdate('Ymd', $t0) => 1020, gmdate('Ymd', $d2) => 1260), 1140);
+check('K4 le soir de chaque jour compte : lundi (17 h) garde 17 h mais plus 18 h, mardi (21 h) garde 17 h et 20 h', isset($k[$t0 + 17 * 3600]) && !isset($k[$t0 + 18 * 3600]) && isset($k[$d2 + 17 * 3600]) && isset($k[$d2 + 20 * 3600]));
+$k = energyManagerHabits::pilotedHours($both, 360, array(gmdate('Ymd', $t0) => 1020), 1140);
+check('K5 jour sans soir connu : le soir par défaut', isset($k[$d2 + 17 * 3600]) && !isset($k[$d2 + 20 * 3600]));
+check('K6 série vide : vide', energyManagerHabits::pilotedHours(array(), 360, array(), 1140) === array());
+$house = array_fill_keys(array_keys($cl), 1.5);
+$s = energyManagerHabits::subtract($house, array(energyManagerHabits::pilotedHours($cl, 360, array(), 1140)));
+check('K7 maison moins clims pilotées : la clim de nuit et de soirée reste dans la maison (habitudes d\'été), celle de midi est retirée', abs($s[$t0 + 2 * 3600] - 1.5) < 1e-9 && abs($s[$t0 + 22 * 3600] - 1.5) < 1e-9 && abs($s[$t0 + 12 * 3600] - (1.5 - 0.92)) < 1e-9);
+
 // ---- compteurs d'énergie du jour : conversion en kWh d'après l'unité de la commande ----
 check('U1 en kWh : inchangé', energyManagerHabits::toKwh(4.84, 'kWh') === 4.84 && energyManagerHabits::toKwh(4.84, 'KWH') === 4.84);
 check('U2 en Wh : divisé par 1000', abs(energyManagerHabits::toKwh(5917, 'Wh') - 5.917) < 1e-9 && abs(energyManagerHabits::toKwh(5917, ' wh ') - 5.917) < 1e-9);

@@ -632,13 +632,8 @@ class energyManager extends eqLogic {
 	 */
 	public static function eveningMinute() {
 		$now = time();
-		$fallback = (int) round(self::cfgNum('evening_hour', 19) * 60);
 		$st = self::cacheJson('energyManager::solar_k');
-		$r = energyManagerSolar::evening(array(
-			'lat' => self::jeedomCoord('info::latitude'), 'lon' => self::jeedomCoord('info::longitude'),
-			'ts' => $now, 'tz' => (int) round((int) date('Z', $now) / 60),
-			'k' => energyManagerSolar::kValue($st, null), 'talon' => self::cfgNum('talon', 400), 'fallback' => $fallback,
-		));
+		$r = self::eveningFor($now);
 		$day = date('Ymd', $now);
 		if ((string) cache::byKey('energyManager::evening_log')->getValue('') !== $day) {
 			cache::set('energyManager::evening_log', $day);
@@ -647,6 +642,16 @@ class energyManager extends eqLogic {
 					: ' (valeur de repli : ' . $r['why'] . ')'));
 		}
 		return $r['min'];
+	}
+
+	/** Soir calculé pour le jour de l'horodatage $_ts (même calcul qu'eveningMinute) : array min, why. */
+	protected static function eveningFor($_ts) {
+		return energyManagerSolar::evening(array(
+			'lat' => self::jeedomCoord('info::latitude'), 'lon' => self::jeedomCoord('info::longitude'),
+			'ts' => $_ts, 'tz' => (int) round((int) date('Z', $_ts) / 60),
+			'k' => energyManagerSolar::kValue(self::cacheJson('energyManager::solar_k'), null), 'talon' => self::cfgNum('talon', 400),
+			'fallback' => (int) round(self::cfgNum('evening_hour', 19) * 60),
+		));
 	}
 
 	/** Latitude ou longitude saisie dans la configuration de Jeedom ; null si absente. */

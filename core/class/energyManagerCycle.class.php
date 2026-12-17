@@ -602,6 +602,7 @@ class energyManagerCycle extends energyManager {
 		$others = array();
 		$detail = array();
 		$partial = false;
+		$eveByDay = null; // soir de chaque jour de la période (calculé une fois, seulement s'il y a une clim)
 		foreach (self::eqList() as $eq) {
 			$type = $eq->getConfiguration('eqType', 'simple');
 			if ($type === 'manager') {
@@ -659,8 +660,18 @@ class energyManagerCycle extends energyManager {
 				$hourlyEq = $ownH;
 				$cmd = $ownCmd;
 			}
+			if ($type === 'clim') {
+				// une clim n'est retirée que pendant les heures où le plugin la pilote ; le reste (soirée, nuit d'été) fait partie des habitudes
+				if ($eveByDay === null) {
+					$eveByDay = array();
+					for ($d = $from; $d < $todayStart; $d += 86400) {
+						$eveByDay[date('Ymd', $d)] = (int) self::eveningFor($d + 43200)['min'];
+					}
+				}
+				$hourlyEq = energyManagerHabits::pilotedHours($hourlyEq, 360, $eveByDay, (int) self::eveningMinute());
+			}
 			$others[] = $hourlyEq;
-			$detail[] = '« ' . $eq->getName() . ' » ' . self::describeHourly(end($others), $weeks) . ' (' . $cmd->getHumanName() . ')';
+			$detail[] = '« ' . $eq->getName() . ' » ' . self::describeHourly(end($others), $weeks) . ' (' . $cmd->getHumanName() . ')' . ($type === 'clim' ? ' heures pilotées seulement' : '');
 		}
 		log::add('energyManager', 'info', 'Habitudes : maison ' . self::describeHourly($hourlyHouse, $weeks) . ' (' . $house->getHumanName() . ') ; à retirer : '
 			. (count($detail) ? implode(' ; ', $detail) : 'aucun équipement'));

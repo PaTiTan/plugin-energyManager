@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.28.2
+
+Habitudes : la consommation des clims hors des heures de pilotage est gardée.
+
+- **Une clim allumée à la main le soir ou la nuit entre maintenant dans les habitudes.** Jusqu'ici, le plugin retirait toute la consommation de chaque clim de celle de la maison pour apprendre les habitudes : une clim que vous allumiez vous-même en soirée, l'été surtout, n'apparaissait dans aucune prévision (SOC du soir, nuit, plan), et la batterie se vidait plus vite que prévu. Le plugin ne retire maintenant la clim que pendant les heures où il la pilote : de 6 h jusqu'au soir du jour (heure du soir calculée pour chaque jour de la période apprise) plus 30 minutes, le temps de l'arrêt du soir. Le reste de sa consommation fait partie des habitudes de la maison. Rien à régler. Les habitudes sont réapprises chaque nuit après 3 h : la ligne « Habitudes : maison … ; à retirer : … » du journal indique « heures pilotées seulement » pour chaque clim.
+- Tests : `tests/habits_test.php` (sélection des heures pilotées) et `tests/integration_test.php` (apprentissage complet avec une clim allumée à midi et à 22 h).
+
 ## 0.28.1
 
 Correctifs.

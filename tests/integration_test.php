@@ -1117,5 +1117,31 @@ pendingHoy($now - 100);
 call('checkFeedback', $now);
 check('I17 retour relevé après l\'ordre mais différent, délai passé : alerte', pendingLeft() && count(message::$lines) === 1 && strpos(message::$lines[0], 'Pas de retour de valeur') !== false);
 
+// ---- 18. Habitudes : la clim n'est retirée de la maison que pendant les heures où le plugin la pilote (0.28.2) ----
+$m = setup();
+$m['house']->setIsHistorized(1);
+$clim = eqLogic::add(new energyManager(), 'Clim', array('eqType' => 'clim', 'piloted' => 1));
+$pw = cmd::make('Puissance clim', 0);
+$pw->setLogicalId('power');
+$pw->setEqLogic($clim);
+$pw->setIsHistorized(1);
+for ($k = 40; $k >= 1; $k--) {
+	$t = strtotime('-' . $k . ' days');
+	for ($hh = 0; $hh < 24; $hh++) {
+		$ts = mktime($hh, 0, 0, (int) date('n', $t), (int) date('j', $t), (int) date('Y', $t));
+		$cw = ($hh === 12 || $hh === 22) ? 800 : 0; // clim allumée à midi (pilotée) et à 22 h (à la main, en soirée)
+		history::$series[$pw->getId()][] = array($ts, $cw);
+		history::$series[$m['house']->getId()][] = array($ts, 500 + $cw);
+	}
+}
+call('learnHabits', time());
+$grid = energyManagerHabits::fromText((string) config::$d['habits_grid']);
+$wdv = function ($hh) use ($grid) { return energyManagerHabits::cell($grid, 2, $hh, 0.0); };
+check('I18 habitudes apprises avec une clim', count($grid) === 168 && strpos((string) config::$d['habits_meta'], 'complete') !== false);
+check('I18 midi (heure pilotée) : la clim est retirée de la maison (0,5 kWh)', abs($wdv(12) - 0.5) < 0.01);
+check('I18 22 h (soirée, hors pilotage) : la clim reste dans les habitudes (1,3 kWh)', abs($wdv(22) - 1.3) < 0.01);
+check('I18 heure sans clim : 0,5 kWh', abs($wdv(15) - 0.5) < 0.01 && abs($wdv(3) - 0.5) < 0.01);
+check('I18 le journal dit que seules les heures pilotées sont retirées', count(array_filter(log::$lines, function ($l) { return strpos($l, 'heures pilotées seulement') !== false; })) === 1);
+
 echo PHP_EOL . ($fail === 0 ? 'Tous les tests passent.' : $fail . ' test(s) en échec.') . PHP_EOL;
 exit($fail === 0 ? 0 : 1);

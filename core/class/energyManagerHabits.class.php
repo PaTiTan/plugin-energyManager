@@ -137,6 +137,27 @@ class energyManagerHabits {
 		return count($source) > 0 && array_sum($source) > array_sum($house);
 	}
 
+	/**
+	 * Heures où le plugin pilote les clims : de $morningMin (minute du jour) jusqu'au soir du jour + $marginMin (arrêt du soir),
+	 * heure pleine suivante comprise si elle est entamée. Seules ces heures de la série d'une clim sont gardées : en dehors, la clim
+	 * (allumée à la main, l'été surtout) reste dans la consommation de la maison apprise, car aucune prévision ne la compte.
+	 * @param array $hourly horodatage du début de l'heure => kWh
+	 * @param array $eveningByDay « Ymd » => minute du soir de ce jour ; $defaultEvening pour les jours absents
+	 */
+	public static function pilotedHours(array $hourly, $morningMin, array $eveningByDay, $defaultEvening, $marginMin = 30) {
+		$out = array();
+		$fromHour = (int) floor((int) $morningMin / 60);
+		foreach ($hourly as $ts => $kwh) {
+			$day = date('Ymd', (int) $ts);
+			$evening = isset($eveningByDay[$day]) ? (int) $eveningByDay[$day] : (int) $defaultEvening;
+			$h = (int) date('G', (int) $ts);
+			if ($h >= $fromHour && $h < (int) ceil(($evening + (int) $marginMin) / 60)) {
+				$out[$ts] = $kwh;
+			}
+		}
+		return $out;
+	}
+
 	/** Maison moins équipements, heure par heure (heure absente chez un équipement = 0), jamais négatif. */
 	public static function subtract(array $house, array $others) {
 		$out = array();

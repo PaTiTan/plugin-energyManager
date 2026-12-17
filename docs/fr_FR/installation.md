@@ -94,6 +94,10 @@ Le simulateur (page du plugin) ne gère pas les clims.
 
 Quand une nouvelle version est publiée, relancez la mise à jour du plugin depuis **Plugins → Gestion des plugins**.
 
+### Vérifier la 0.28.2
+
+1. **Habitudes avec clims** : après la prochaine relève (premier cycle après 3 h), la ligne du journal « Habitudes : maison … ; à retirer : … » indique « heures pilotées seulement » pour chaque clim. Une clim que vous allumez à la main le soir ou la nuit est alors comptée dans les habitudes de ces heures.
+
 ### Vérifier la 0.28.1
 
 1. **Clics du dialogue** : le journal ne doit pas contenir « Dialogue : verrou de la file impossible ». Si cette ligne apparaît, le plugin ne peut pas écrire dans le dossier temporaire de Jeedom : il fonctionne quand même, sans le verrou qui empêche la perte d'un clic simultané ; vérifiez les droits de ce dossier.

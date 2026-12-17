@@ -43,4 +43,4 @@ Réponds en français, au tutoiement.
 ## Environnement
 
 - PHP doit avoir les extensions `mbstring`, `curl` et `openssl`.
-- Fins de ligne : les classes PHP en LF ; `tests/widget_check.js` et `tests/integration_test.php` en CRLF.
+- Fins de ligne : tout le texte est en LF dans l'index Git ; sous Windows (`core.autocrlf=true`, pas de `.gitattributes`) la copie de travail est en CRLF, sauf quelques fichiers en LF. Modifier avec l'outil Edit, pas avec un script qui écrit des `\n` à l'aveugle.
