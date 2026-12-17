@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.28.3
+
+Widget : voyant du ballon.
+
+- **Le voyant du ballon sur le schéma a maintenant le même aspect que les autres voyants vert / rouge du plugin** (liseré sombre, halo, mêmes teintes). Il était plus grand, sans liseré ni halo, et d'un rouge légèrement différent. La zone cliquable reste plus large que le point.
+- Tests : `tests/widget_check.js` (FB4, FB4b, FB5), dashboard et mobile.
+
 ## 0.28.2
 
 Habitudes : la consommation des clims hors des heures de pilotage est gardée.

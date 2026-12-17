@@ -563,10 +563,13 @@ for (const v of ['dashboard', 'mobile']) {
 	check(v + ' FB1 ballon : un rectangle large, un voyant, la clim garde sa petite bulle sans voyant', (a.match(/class="bub bubw"[^>]*width="132"|width="132"[^>]*class="bub bubw"/g) || []).length === 1 && (a.match(/data-ecled="0"/g) || []).length === 1 && (a.match(/class="bub"/g) || []).length === 1)
 	check(v + ' FB2 barre du ballon : vert 800, jaune 900, bleu 500 ; pas de ligne de texte « auto »', /class="bs bsb"/.test(a) && /class="bs bss"/.test(a) && /class="bs bse"/.test(a) && a.includes('800 W') && a.includes('900 W') && !a.includes('auto'))
 	check(v + ' FB3 la clim a la barre de ses sources (tout EDF) sans chiffres de segment', (a.match(/class="bs bse"/g) || []).length === 2 && (a.match(/class="bs bsb"/g) || []).length === 1)
-	check(v + ' FB4 voyant vert en auto, pas de trait ni de zone de glissement', /data-ecled="0"[^>]*fill="#3ecf63"|fill="#3ecf63"[^>]*data-ecled="0"/.test(a) && !a.includes('bcur') && !a.includes('data-ecdrag'))
+	check(v + ' FB4 voyant vert en auto, pas de trait ni de zone de glissement', /class="ledc g"/.test(a) && !/class="ledc r"/.test(a) && !a.includes('bcur') && !a.includes('data-ecdrag'))
 	w['act-u1'].onclick({ target: { getAttribute: (k) => (k === 'data-ecled' ? '0' : null) } })
 	const m = w['act-u1'].innerHTML
-	check(v + ' FB5 clic sur le voyant : passage en manuel à la décharge du moment (800 W), trait rouge et zone de glissement', w.__calls.filter((c) => String(c.id) === '89' && c.value.message === '800').length === 1 && m.includes('bcur') && m.includes('data-ecdrag="0"') && /data-ecled="0"[^>]*fill="#e24b4a"|fill="#e24b4a"[^>]*data-ecled="0"/.test(m))
+	check(v + ' FB5 clic sur le voyant : passage en manuel à la décharge du moment (800 W), trait rouge et zone de glissement', w.__calls.filter((c) => String(c.id) === '89' && c.value.message === '800').length === 1 && m.includes('bcur') && m.includes('data-ecdrag="0"') && /class="ledc r"/.test(m) && !/class="ledc g"/.test(m))
+	// le voyant du schéma est le même que les autres voyants du plugin : liseré sombre, halo, mêmes teintes (vert #3ecf63, rouge #d9534f)
+	const htmlV = fs.readFileSync(path.join(__dirname, '..', 'core', 'template', v, 'energyManager.html'), 'utf8')
+	check(v + ' FB4b voyant du ballon sur le schéma : même style que les autres voyants (liseré #0b1620, halo, vert #3ecf63 / rouge #d9534f)', /\.ledc \{[^}]*stroke:#0b1620/.test(htmlV) && /\.ledc\.g \{[^}]*fill:#3ecf63[^}]*drop-shadow\(0 0 \d+px #3ecf63\)/.test(htmlV) && /\.ledc\.r \{[^}]*fill:#d9534f[^}]*drop-shadow\(0 0 \d+px #d9534f\)/.test(htmlV) && !/<circle[^>]*data-ecled[^>]*fill="#(3ecf63|e24b4a)"/.test(htmlV))
 	const bar = { getBoundingClientRect: () => ({ left: 100, width: 200 }) }
 	const dr = (k, x) => ({ clientX: x, pointerId: 1, target: Object.assign({ getAttribute: (a) => (a === 'data-ecdrag' ? '0' : (a === 'data-sc' ? '2200' : null)) }, bar) })
 	w['act-u1'].onpointerdown(dr('d', 200))

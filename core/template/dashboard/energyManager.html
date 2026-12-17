@@ -45,6 +45,7 @@
 		.emw-#uid# .led { display:inline-block; width:16px; height:16px; border-radius:50%; cursor:pointer; border:2px solid #0b1620; vertical-align:middle }
 		.emw-#uid# .led.g { background:#3ecf63; box-shadow:0 0 6px #3ecf63 }
 		.emw-#uid# .led.r { background:#d9534f; box-shadow:0 0 6px #d9534f }
+		.emw-#uid# .ledc { stroke:#0b1620; stroke-width:1.3 } .emw-#uid# .ledc.g { fill:#3ecf63; filter:drop-shadow(0 0 2px #3ecf63) } .emw-#uid# .ledc.r { fill:#d9534f; filter:drop-shadow(0 0 2px #d9534f) } /* voyant du ballon sur le schéma : même aspect que .led */
 		.emw-#uid# .tile.unpiloted { color:#7f97a8; border-style:dashed }
 		.emw-#uid# .pvb { margin-top:4px; padding:2px 4px; border:1px solid #3b556b; border-radius:4px; background:#14202b; color:#cfe3ee; text-align:left; font-size:11px; line-height:1.25 }
 		.emw-#uid# .pvb .pvh { color:#8fb0c4; font-size:10px; text-transform:uppercase }
@@ -388,7 +389,7 @@
 							+ bar(f, 'w', 8, 28, 98, 32, sc, true)
 							+ (man ? '<rect class="bcur" x="' + nf(8 + 98 * cw / sc - 1.5, 2) + '" y="24" width="3" height="40" fill="#e24b4a"/><text class="bcl" x="' + nf(Math.min(100, Math.max(22, 8 + 98 * cw / sc)), 2) + '" y="23" text-anchor="middle" style="font-size:9px;font-weight:700;fill:#e24b4a">' + cw + ' W</text>'
 								+ '<rect data-ecdrag="' + ix + '" data-sc="' + sc + '" x="8" y="20" width="98" height="46" fill="#000" fill-opacity="0" style="cursor:ew-resize;touch-action:none"/>' : '')
-							+ '<circle data-ecled="' + ix + '" cx="118" cy="44" r="7" fill="' + (man ? '#e24b4a' : '#3ecf63') + '" style="cursor:pointer"><title>' + (man ? 'Plafond manuel ' + cw + ' W : clic pour rendre la main au plugin' : 'Le plugin décide ; clic pour régler la décharge de la batterie à la main') + '</title></circle></g>'
+							+ '<circle class="ledc ' + (man ? 'r' : 'g') + '" cx="118" cy="44" r="5" style="pointer-events:none"/><circle data-ecled="' + ix + '" cx="118" cy="44" r="9" fill="#000" fill-opacity="0" style="cursor:pointer"><title>' + (man ? 'Plafond manuel ' + cw + ' W : clic pour rendre la main au plugin' : 'Le plugin décide ; clic pour régler la décharge de la batterie à la main') + '</title></circle></g>'
 					} else {
 						var x0 = (wide >= 0) ? 346 - (others - 1 - oi) * 72 : 490 - (n - 1 - i) * 72, cx = x0 + 33
 						oi++
