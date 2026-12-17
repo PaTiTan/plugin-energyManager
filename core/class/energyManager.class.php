@@ -803,19 +803,82 @@ class energyManager extends eqLogic {
 
 	/** Clic du widget (« Dialogue lu », « Répondre ») mis en file : le démon l'applique au cycle suivant (une seule écriture du magasin). */
 	public static function dialogInbox($_kind, $_value) {
-		$in = self::cacheJson('energyManager::dialog_in');
-		if ($_kind === 'read') {
-			$in['read'] = (int) $_value;
-		} elseif ($_kind === 'forget') {
-			$in['forget'] = (isset($in['forget']) && is_array($in['forget'])) ? $in['forget'] : array();
-			$in['forget'][] = (string) $_value;
-			$in['forget'] = array_slice($in['forget'], -20); // démon arrêté et clics répétés : la file reste petite
-		} else {
-			$in['answers'] = (isset($in['answers']) && is_array($in['answers'])) ? $in['answers'] : array();
-			$in['answers'][] = $_value;
-			$in['answers'] = array_slice($in['answers'], -20);
+		self::dialogLocked(function () use ($_kind, $_value) {
+			$in = self::cacheJson('energyManager::dialog_in');
+			if ($_kind === 'read') {
+				$in['read'] = (int) $_value;
+			} elseif ($_kind === 'forget') {
+				$in['forget'] = (isset($in['forget']) && is_array($in['forget'])) ? $in['forget'] : array();
+				$in['forget'][] = (string) $_value;
+				$in['forget'] = array_slice($in['forget'], -20); // démon arrêté et clics répétés : la file reste petite
+			} else {
+				$in['answers'] = (isset($in['answers']) && is_array($in['answers'])) ? $in['answers'] : array();
+				$in['answers'][] = $_value;
+				$in['answers'] = array_slice($in['answers'], -20);
+			}
+			cache::set('energyManager::dialog_in', json_encode($in));
+		});
+	}
+
+	/**
+	 * Relève de la file par le démon : lue et vidée d'un seul tenant, sous le même verrou que les clics.
+	 * File vide : pas de verrou (un clic arrivé juste après est relevé au cycle suivant).
+	 */
+	protected static function dialogTake() {
+		if (count(self::cacheJson('energyManager::dialog_in')) === 0) {
+			return array();
 		}
-		cache::set('energyManager::dialog_in', json_encode($in));
+		return self::dialogLocked(function () {
+			$in = self::cacheJson('energyManager::dialog_in');
+			if (count($in) > 0) {
+				cache::set('energyManager::dialog_in', '');
+			}
+			return $in;
+		});
+	}
+
+	/** Dernier avertissement « verrou impossible » (une ligne toutes les 10 minutes au plus par processus). */
+	protected static $_dialogLockWarnAt = 0;
+
+	/**
+	 * Exécute $_fn sous un verrou court (fichier, flock) : le cache de Jeedom n'a aucune opération atomique, donc un clic arrivé entre
+	 * la lecture et le vidage de la file par le démon, ou deux clics presque simultanés, se perdaient. Le verrou lie les processus de la
+	 * machine (requêtes web, démon) et le système le libère si l'un d'eux meurt. Attente d'une seconde au plus ; verrou impossible
+	 * (dossier temporaire inutilisable, système de fichiers sans verrou) : on travaille comme avant plutôt que de bloquer le dialogue.
+	 */
+	protected static function dialogLocked($_fn) {
+		try {
+			$dir = jeedom::getTmpFolder('energyManager');
+		} catch (Throwable $e) {
+			$dir = sys_get_temp_dir(); // le cœur de Jeedom n'offre pas (ou plus) cette méthode
+		}
+		$file = $dir . '/dialog.lock';
+		$h = false;
+		if (is_dir($dir) && (file_exists($file) ? is_writable($file) : is_writable($dir))) {
+			$h = fopen($file, 'c');
+		}
+		$locked = false;
+		if (is_resource($h)) {
+			$tries = 0;
+			while (!($locked = flock($h, LOCK_EX | LOCK_NB)) && ++$tries < 50) {
+				usleep(20000);
+			}
+		}
+		if (!$locked && time() - self::$_dialogLockWarnAt >= 600) {
+			self::$_dialogLockWarnAt = time();
+			log::add('energyManager', 'warning', 'Dialogue : verrou de la file impossible (' . (is_resource($h) ? 'occupé depuis plus d\'une seconde' : 'dossier temporaire ' . $dir . ' inutilisable')
+				. '), la file est lue sans verrou : un clic simultané pourrait se perdre.');
+		}
+		try {
+			return $_fn();
+		} finally {
+			if (is_resource($h)) {
+				if ($locked) {
+					flock($h, LOCK_UN);
+				}
+				fclose($h);
+			}
+		}
 	}
 
 	/**

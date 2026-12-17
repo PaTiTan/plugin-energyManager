@@ -1000,9 +1000,8 @@ class energyManagerCycle extends energyManager {
 			return;
 		}
 		$st = energyManagerDialog::load(cache::byKey('energyManager::dialog')->getValue(''));
-		$in = self::cacheJson('energyManager::dialog_in');
+		$in = self::dialogTake();
 		if (count($in) > 0) {
-			cache::set('energyManager::dialog_in', '');
 			if (isset($in['read']) && (int) $in['read'] > 0) {
 				$st = energyManagerDialog::markRead($st, (int) $in['read']);
 			}

@@ -85,8 +85,24 @@ class message {
 }
 
 class jeedom {
+	/** Dossier temporaire imposé par un test (null : dossier propre à l'imitation, supprimé avec elle ; false : cœur sans cette méthode). */
+	public static $tmpFolder = null;
 	public static function versionAlias($_v) {
 		return $_v;
+	}
+	/** Dossier temporaire d'un plugin, créé au besoin comme celui de Jeedom. */
+	public static function getTmpFolder($_plugin = null) {
+		if (self::$tmpFolder === false) {
+			throw new Error('Call to undefined method jeedom::getTmpFolder()');
+		}
+		if (self::$tmpFolder !== null) {
+			return self::$tmpFolder;
+		}
+		$d = dirname(__DIR__, 2) . '/tmp' . (($_plugin !== null) ? '/' . $_plugin : '');
+		if (!is_dir($d)) {
+			mkdir($d, 0777, true);
+		}
+		return $d;
 	}
 }
 

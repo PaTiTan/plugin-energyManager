@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.28.1
+
+Correctifs.
+
+- **Dialogue : un clic ne se perd plus.** Une réponse (OUI / NON), « Dialogue lu » ou « Oublier » pouvait disparaître sans un mot quand un autre clic arrivait au même instant, ou pile au moment où le plugin relevait les clics (Jeedom ne sait pas protéger une valeur du cache lue puis réécrite). Les clics et la relève passent maintenant chacun à leur tour, grâce à un verrou dans le dossier temporaire de Jeedom. Si ce verrou est impossible (dossier illisible), le plugin travaille comme avant et écrit au journal une ligne d'avertissement « Dialogue : verrou de la file impossible » (au plus une toutes les 10 minutes).
+
 ## 0.28.0
 
 Widget : puissances affichées en direct.

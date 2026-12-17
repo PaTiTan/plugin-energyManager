@@ -951,5 +951,106 @@ energyManager::runCycle(false);
 $bv = json_decode((string) $m['main']->getCmd(null, 'bilan')->execCmd(), true);
 check('LB3b 3 jours : pas encore appris', $bv['prudence']['ratio'] === null && $bv['prudence']['n'] === 3);
 
+/* ---------- 16. File du dialogue : verrou entre les clics (requêtes web) et la relève du démon (v0.28.1) ---------- */
+// Le cache de Jeedom n'a aucune opération atomique : un clic arrivé entre la lecture et le vidage de la file par le démon, ou deux clics
+// presque simultanés, se perdaient. Un AUTRE PROCESSUS tient le verrou (fichier du dossier temporaire) : le clic et la relève doivent
+// l'attendre, puis aboutir. Seuls des processus distincts se bloquent vraiment, d'où le processus enfant.
+function dialogLockFile() {
+	return jeedom::getTmpFolder('energyManager') . '/dialog.lock';
+}
+/** Processus PHP qui prend le verrou sans attendre, le garde $_ms millisecondes, puis le rend. 'ok' : verrou pris. */
+function holdDialogLock($_ms) {
+	global $root;
+	$script = $root . '/hold_dialog_lock.php';
+	file_put_contents($script, <<<'CHILD'
+<?php
+$h = fopen($argv[1], 'c');
+if (!$h || !flock($h, LOCK_EX | LOCK_NB)) {
+	echo "BUSY\n";
+	exit(1);
+}
+echo "LOCKED\n";
+fflush(STDOUT);
+usleep((int) $argv[2] * 1000);
+flock($h, LOCK_UN);
+CHILD
+	);
+	$p = proc_open(array(PHP_BINARY, $script, dialogLockFile(), (string) (int) $_ms), array(1 => array('pipe', 'w'), 2 => array('pipe', 'w')), $pipes);
+	if (!is_resource($p)) {
+		return null;
+	}
+	return array('proc' => $p, 'pipes' => $pipes, 'ok' => trim((string) fgets($pipes[1])) === 'LOCKED');
+}
+/** Attend la fin du processus qui tenait le verrou. */
+function releaseDialogLock($_h) {
+	if ($_h === null) {
+		return;
+	}
+	foreach ($_h['pipes'] as $pp) {
+		fclose($pp);
+	}
+	proc_close($_h['proc']);
+}
+
+$m = setup();
+$h = holdDialogLock(600);
+check('I16 un autre processus tient le verrou (condition du test)', $h !== null && $h['ok']);
+$t0 = microtime(true);
+energyManager::dialogInbox('answer', array(7, 'OUI', time()));
+$waited = microtime(true) - $t0;
+releaseDialogLock($h);
+$in = json_decode((string) cache::$d['energyManager::dialog_in'], true);
+check('I16 un clic attend le verrou tenu ailleurs (' . round($waited * 1000) . ' ms)', $waited >= 0.15);
+check('I16 le clic attendu est bien enregistré ensuite', isset($in['answers'][0]) && (int) $in['answers'][0][0] === 7);
+
+$m = setup();
+energyManager::dialogInbox('read', time()); // file non vide : la relève du démon doit prendre le verrou
+$h = holdDialogLock(600);
+$t0 = microtime(true);
+energyManager::runCycle(false);
+$waited = microtime(true) - $t0;
+releaseDialogLock($h);
+check('I16 la relève du démon attend le verrou tenu ailleurs (' . round($waited * 1000) . ' ms)', $waited >= 0.15);
+check('I16 la relève a vidé la file', (string) cache::byKey('energyManager::dialog_in')->getValue('') === '');
+
+$m = setup();
+energyManager::dialogInbox('read', time());
+$h = holdDialogLock(0);
+check('I16 le verrou est rendu après un clic', $h !== null && $h['ok']);
+releaseDialogLock($h);
+energyManager::runCycle(false);
+$h = holdDialogLock(0);
+check('I16 le verrou est rendu après la relève du démon', $h !== null && $h['ok']);
+releaseDialogLock($h);
+
+$m = setup();
+$h = holdDialogLock(800); // verrou tenu ailleurs, mais file vide : la relève ne doit pas l'attendre
+$t0 = microtime(true);
+energyManager::runCycle(false);
+$idle = microtime(true) - $t0;
+releaseDialogLock($h);
+check('I16 file vide : le démon n\'attend pas le verrou (' . round($idle * 1000) . ' ms)', $idle < 0.5);
+
+$m = setup();
+jeedom::$tmpFolder = $root . '/dossier/absent'; // dossier temporaire inutilisable : pas de verrou possible
+energyManager::dialogInbox('answer', array(8, 'NON', time()));
+jeedom::$tmpFolder = null;
+$in = json_decode((string) cache::$d['energyManager::dialog_in'], true);
+check('I16 verrou impossible : le clic est quand même enregistré', isset($in['answers'][0]) && (int) $in['answers'][0][0] === 8);
+check('I16 verrou impossible : le journal le signale', count(array_filter(log::$lines, function ($l) {
+	return strpos($l, '[warning]') === 0 && stripos($l, 'verrou') !== false;
+})) === 1);
+
+$m = setup();
+jeedom::$tmpFolder = false; // cœur de Jeedom sans getTmpFolder : le verrou passe par le dossier temporaire du système
+energyManager::dialogInbox('answer', array(9, 'OUI', time()));
+jeedom::$tmpFolder = null;
+@unlink(sys_get_temp_dir() . '/dialog.lock');
+$in = json_decode((string) cache::$d['energyManager::dialog_in'], true);
+check('I16 getTmpFolder absent : le clic est enregistré, sans avertissement (verrou pris ailleurs)', isset($in['answers'][0]) && (int) $in['answers'][0][0] === 9
+	&& count(array_filter(log::$lines, function ($l) {
+		return stripos($l, 'verrou') !== false;
+	})) === 0);
+
 echo PHP_EOL . ($fail === 0 ? 'Tous les tests passent.' : $fail . ' test(s) en échec.') . PHP_EOL;
 exit($fail === 0 ? 0 : 1);
