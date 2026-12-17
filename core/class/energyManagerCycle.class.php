@@ -1962,9 +1962,10 @@ class energyManagerCycle extends energyManager {
 			$maxes = array('hoy' => array('hoy_max', 7600), 'charge' => array('charge_max', 3680), 'inv' => array('inv_max', 4000));
 			$fbW = self::fbWatts($name, $fb['value'], self::cfgNum($maxes[$name][0], $maxes[$name][1]));
 			$match = $fbW !== null && abs($fbW - (float) $p['value']) <= $tol;
-			// retour relevé avant l'ordre : il ne dit rien de l'ordre. 5 s après l'envoi, on demande une relecture (au plus toutes les 30 s).
+			// retour relevé avant l'ordre : il ne dit rien de l'ordre, même si sa valeur est la bonne (le retour n'est relu qu'à la demande).
+			// 5 s après l'envoi, on demande une relecture (au plus toutes les 30 s) ; si elle ne change rien, un retour conforme confirme l'ordre.
 			$staleFb = (time() - $fb['age']) < (int) $p['t'];
-			if (!$match && $staleFb && ($_now - $p['t']) >= 5 && ($_now - (int) (isset($p['refresh']) ? $p['refresh'] : 0)) >= 30) {
+			if ($staleFb && ($_now - $p['t']) >= 5 && ($_now - (int) (isset($p['refresh']) ? $p['refresh'] : 0)) >= 30) {
 				self::refreshFeedback(self::cfg($fbKey), $_now);
 				$p['refresh'] = $_now;
 				cache::set('energyManager::pending::' . $name, json_encode($p));

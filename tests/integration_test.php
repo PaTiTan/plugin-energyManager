@@ -1052,5 +1052,70 @@ check('I16 getTmpFolder absent : le clic est enregistré, sans avertissement (ve
 		return stripos($l, 'verrou') !== false;
 	})) === 0);
 
+/* ---------- 17. Retour d'une limite relevé avant l'ordre : relecture demandée même quand sa valeur est la bonne (v0.28.1) ---------- */
+// Un retour relevé AVANT l'ordre ne dit rien de l'ordre (le retour Modbus n'est relu qu'à la demande) : on demande sa relecture,
+// que sa valeur coïncide avec l'ordre ou non. Sans cela, un retour périmé qui avait par hasard la bonne valeur confirmait l'ordre.
+/** Équipement du retour « Retour Hoymiles » doté d'une commande Rafraîchir ; renvoie cette commande. */
+function feedbackWithRefresh(array $_m) {
+	$eq = eqLogic::add(new eqLogic(), 'Modbus', array(), 'modbus');
+	$_m['hoy_fb']->setEqLogic($eq);
+	$r = new cmd();
+	$r->setType('action');
+	$r->setLogicalId('refresh');
+	$r->setName('Rafraîchir');
+	$r->setEqLogic($eq);
+	return $r;
+}
+/** Ordre de 7600 W en attente de confirmation depuis $_t. */
+function pendingHoy($_t) {
+	cache::set('energyManager::pending::hoy', json_encode(array('value' => 7600, 't' => $_t, 'cmd' => '#[Test][Mock][Limite Hoymiles]#')));
+}
+function pendingLeft() {
+	$p = json_decode((string) cache::byKey('energyManager::pending::hoy')->getValue(''), true);
+	return is_array($p) && isset($p['value']);
+}
+$now = time();
+
+$m = setup();
+$ref = feedbackWithRefresh($m);
+$m['hoy_fb']->collect = date('Y-m-d H:i:s', $now - 600); // retour relevé il y a 10 min, valeur 7600 : celle de l'ordre
+pendingHoy($now - 10);
+call('checkFeedback', $now);
+check('I17 retour périmé de même valeur : relecture demandée', count($ref->calls) === 1);
+call('checkFeedback', $now + 5);
+check('I17 relecture demandée au plus toutes les 30 s', count($ref->calls) === 1);
+call('checkFeedback', $now + 40);
+check('I17 puis de nouveau après 30 s', count($ref->calls) === 2);
+
+$m = setup();
+$ref = feedbackWithRefresh($m);
+$m['hoy_fb']->collect = date('Y-m-d H:i:s', $now - 600);
+pendingHoy($now - 100);
+call('checkFeedback', $now);
+check('I17 retour périmé de même valeur resté tel quel après le délai : ordre confirmé, sans alerte', !pendingLeft() && count(message::$lines) === 0);
+
+$m = setup();
+$ref = feedbackWithRefresh($m);
+$m['hoy_fb']->collect = date('Y-m-d H:i:s', $now - 50); // relevé après l'ordre
+pendingHoy($now - 100);
+call('checkFeedback', $now);
+check('I17 retour relevé après l\'ordre et conforme : ordre confirmé, aucune relecture', !pendingLeft() && count($ref->calls) === 0 && count(message::$lines) === 0);
+
+$m = setup();
+$ref = feedbackWithRefresh($m);
+$m['hoy_fb']->value = 4000;
+$m['hoy_fb']->collect = date('Y-m-d H:i:s', $now - 600);
+pendingHoy($now - 10);
+call('checkFeedback', $now);
+check('I17 retour périmé de valeur différente : relecture demandée (comme avant)', count($ref->calls) === 1 && pendingLeft());
+
+$m = setup();
+$ref = feedbackWithRefresh($m);
+$m['hoy_fb']->value = 4000;
+$m['hoy_fb']->collect = date('Y-m-d H:i:s', $now - 50);
+pendingHoy($now - 100);
+call('checkFeedback', $now);
+check('I17 retour relevé après l\'ordre mais différent, délai passé : alerte', pendingLeft() && count(message::$lines) === 1 && strpos(message::$lines[0], 'Pas de retour de valeur') !== false);
+
 echo PHP_EOL . ($fail === 0 ? 'Tous les tests passent.' : $fail . ' test(s) en échec.') . PHP_EOL;
 exit($fail === 0 ? 0 : 1);

@@ -5,6 +5,8 @@
 Correctifs.
 
 - **Dialogue : un clic ne se perd plus.** Une réponse (OUI / NON), « Dialogue lu » ou « Oublier » pouvait disparaître sans un mot quand un autre clic arrivait au même instant, ou pile au moment où le plugin relevait les clics (Jeedom ne sait pas protéger une valeur du cache lue puis réécrite). Les clics et la relève passent maintenant chacun à leur tour, grâce à un verrou dans le dossier temporaire de Jeedom. Si ce verrou est impossible (dossier illisible), le plugin travaille comme avant et écrit au journal une ligne d'avertissement « Dialogue : verrou de la file impossible » (au plus une toutes les 10 minutes).
+- **Retour d'une limite (Hoymiles, charge batterie, onduleur) : relecture demandée même quand sa valeur paraît bonne.** Quand le retour d'information d'une limite avait été relevé avant l'ordre, le plugin ne demandait la relecture (action « Rafraîchir » de l'équipement) que si sa valeur différait de l'ordre. Un retour périmé qui portait par hasard la valeur ordonnée pouvait donc être pris pour une confirmation sans que rien n'ait été relu. La relecture est maintenant demandée dans tous les cas (5 s après l'ordre, au plus toutes les 30 s) et l'ordre est confirmé, ou signalé, d'après la valeur relue. Si le retour ne se met pas à jour malgré la relecture, rien ne change par rapport à avant : pas d'alerte en plus.
+- Tests : `tests/integration_test.php` (verrou du dialogue entre plusieurs processus, relecture du retour d'une limite) et `tests/mock/core.inc.php`. La configuration PHPStan ne contenait plus qu'une règle d'exclusion devenue sans objet : elle est retirée.
 
 ## 0.28.0
 
