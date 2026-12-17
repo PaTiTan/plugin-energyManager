@@ -98,7 +98,10 @@ class energyManagerSolar {
 		if (preg_match('/^(\d{1,2})\s*[:hH]\s*(\d{1,2})(?::\d{1,2})?$/', $s, $m)) {
 			$h = (int) $m[1];
 			$mn = (int) $m[2];
-		} elseif (is_numeric($s) && (float) $s >= 0) {
+		} elseif (preg_match('/^\d+(?:\.(\d+))?$/', $s, $m)) {
+			if (isset($m[1]) && trim($m[1], '0') !== '') {
+				return null; // « 17.05 » : heure décimale ou HH.MM, ambigu : on ne devine pas
+			}
 			$n = (int) floor((float) $s);
 			if ($n >= 100000) {
 				$mod = (intdiv($n, 60) + (int) $_tz) % 1440;

@@ -83,6 +83,8 @@ check('H5 « 0841 » et 1705 = 521 et 1025 min', $cm('0841') === 521 && $cm(1705
 check('H6 horodatage Unix : 7 h 41 UTC avec tz 60 = 8 h 41 = 521 min', $cm(gmmktime(7, 41, 0, 12, 17, 2026), 60) === 521);
 check('H7 valeurs illisibles : null', $cm('abc') === null && $cm('') === null && $cm(null) === null && $cm('25:00') === null && $cm(2575) === null && $cm('8:75') === null);
 check('H8 zéro (commande sans valeur) : null', $cm(0) === null && $cm('0') === null);
+check('H9 nombre décimal ambigu (« 17.05 », « 8,41 ») : null plutôt qu\'une heure fausse', $cm('17.05') === null && $cm(17.05) === null && $cm('8,41') === null);
+check('H10 entier écrit avec une décimale nulle (« 841.0 ») : lu comme 841', $cm('841.0') === 521);
 
 echo PHP_EOL . ($fail === 0 ? 'Tous les tests passent.' : $fail . ' test(s) en échec.') . PHP_EOL;
 exit($fail === 0 ? 0 : 1);
