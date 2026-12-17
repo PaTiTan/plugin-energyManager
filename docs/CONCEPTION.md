@@ -124,6 +124,7 @@ Livré (voir le changelog) :
 - **v0.28** : puissances du widget en direct (le widget s'abonne aux commandes sources).
 - **v0.28.1** : verrou de fichier de la file du dialogue (principe 16), relecture du retour d'une limite même quand sa valeur paraît bonne, SOC du soir du plan à la minute du soir (principe 15).
 - **v0.28.2** : les clims allumées à la main hors des heures de pilotage restent dans les habitudes (principe 15).
+- **v0.29.0** : journée prévue en barres par source (soleil direct, batterie, EDF), fond de ciel (lever et coucher lus sur deux commandes de la configuration), curseur à bulle et score d'autonomie ; le plan publie `mix` (découpage horaire par source), `rise`, `set`, `real.edf` et `real.bat` (voir docs/superpowers/specs/2026-12-17-journee-prevue-design.md).
 
 À venir :
 

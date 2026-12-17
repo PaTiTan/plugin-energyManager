@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.29.0
+
+Widget : la journée prévue se lit d'un coup d'œil.
+
+- **Qui alimente la maison, heure par heure.** Le graphique « Journée prévue » (bouton **Voir la journée**) montre maintenant une **barre par heure**, empilée par source : soleil direct (jaune), batterie (vert), EDF en heures creuses (bleu) et EDF en heures pleines (rouge). Les heures à venir sont hachurées ; le contour pointillé garde le soleil prévu et la bande pâle le scénario « plus de nuages ». Les barres représentent la maison hors équipements pilotés, comme avant. Dessous, la batterie a son propre étage (réel en trait plein, prévu en pointillés, réserve de nuit en vert pointillé).
+- **Ciel.** Le fond suit le jour : nuit, aube, jour, couchant, avec la lune la nuit et le soleil qui glisse sur son arc à l'heure affichée. Il est décoratif et assombri pour ne pas gêner la lecture. Il demande le lever et le coucher du soleil : **nouvelle section « Soleil (lever et coucher) » de la configuration**, deux commandes info (heure du lever, heure du coucher ; formats 8:41, 8h41, 841, 0841 ou horodatage Unix). Sans elles, ou avec une valeur illisible, le fond reste uni, sans soleil ni lune. Demain reprend les heures d'aujourd'hui.
+- **Curseur et bulle.** Une glissière sous le graphique (utilisable au clavier, ou en touchant une barre) choisit l'heure détaillée dans une bulle : soleil direct, EDF (heures creuses ou pleines), batterie en %, et la part de la maison couverte par le soleil. La bulle s'ouvre par défaut sur l'heure en cours (midi pour demain). « pas de mesure » quand l'heure n'a pas été mesurée.
+- **Score d'autonomie du jour**, à côté du titre : part de la consommation non achetée à EDF. Aujourd'hui, il vient de vos compteurs « achat jour » et « conso jour » (s'ils sont tous deux renseignés), sinon du plan ; demain, du plan.
+- **Découpage mesuré.** Le relevé horaire enregistre désormais aussi la décharge de la batterie, et le plan publie l'achat EDF et la batterie réels de chaque heure passée ; les heures à venir viennent de la simulation du plan. Les heures déjà relevées avant la mise à jour, sans mesure de la batterie, sont **estimées** (valeurs précédées de « ≈ » dans la bulle) : le soleil direct est connu, le reste est attribué à la batterie si son niveau baisse, à EDF sinon.
+- Aucun changement du pilotage. Plan publié : champs ajoutés seulement (`mix`, `rise`, `set`, `real.edf`, `real.bat`), un ancien widget continue de fonctionner.
+- Tests : `tests/plan_test.php` (découpage par source), `tests/solar_test.php` (lecture de l'heure), `tests/integration_test.php` (relevé réel, lever et coucher dans le plan), `tests/widget_check.js` (barres, ciel, curseur, bulle, autonomie).
+
 ## 0.28.3
 
 Widget : voyant du ballon.

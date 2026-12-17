@@ -94,6 +94,12 @@ Le simulateur (page du plugin) ne gère pas les clims.
 
 Quand une nouvelle version est publiée, relancez la mise à jour du plugin depuis **Plugins → Gestion des plugins**.
 
+### Vérifier la 0.29.0
+
+1. **Soleil (lever et coucher)** : dans la configuration, choisissez les deux commandes info (facultatif) puis enregistrez.
+2. Ouvrez **Voir la journée** : barres par source, ciel aux bonnes heures de lever et de coucher, curseur et bulle, « Autonomie N % » à côté du titre. Les heures déjà relevées aujourd'hui avant la mise à jour affichent « ≈ » dans la bulle.
+3. Le lendemain, plus aucun « ≈ » : les nouvelles heures sont mesurées (achat EDF et décharge de la batterie).
+
 ### Vérifier la 0.28.2
 
 1. **Habitudes avec clims** : après la prochaine relève (premier cycle après 3 h), la ligne du journal « Habitudes : maison … ; à retirer : … » indique « heures pilotées seulement » pour chaque clim. Une clim que vous allumez à la main le soir ou la nuit est alors comptée dans les habitudes de ces heures.
