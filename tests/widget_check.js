@@ -22,6 +22,8 @@ function jsStr (v) {
 
 // Exécute le script du widget dans un faux DOM et renvoie les éléments créés.
 function run (code, vals, consumers, pre) {
+	// Node récent : sessionStorage existe en natif et garderait le volet ouvert d'un essai à l'autre ; chaque essai repart d'un navigateur neuf
+	if (typeof sessionStorage !== 'undefined' && typeof sessionStorage.clear === 'function') { sessionStorage.clear() }
 	const els = Object.assign({}, pre || {})
 	const calls = []
 	const el = (id) => {
@@ -167,6 +169,27 @@ for (const version of ['dashboard', 'mobile']) {
 	ch = chartOf(planMix)
 	check(version + ' W10f EDF en heures creuses (bleu, 15 h) et en heures pleines (rouge, 17 h)', /class="bar" data-h="15"[^>]*fill="#4a90d9"/.test(ch) && /class="bar" data-h="17"[^>]*fill="#e2574c"/.test(ch))
 	{ const tmw = chartOf(planMix, true); check(version + ' W10g demain : toutes les heures prévues, trait « maintenant » absent', tmw.indexOf('class="bar" data-h="0"') !== -1 && tmw.indexOf('14:30') === -1) }
+	// v0.29 : curseur d'heure et bulle de détail
+	const dayOf = (plan) => { const x = run(code, Object.assign({}, base, { plan_val: JSON.stringify(plan), flows_val: '[]' }), []); x['tog-u1'].onclick(); return x }
+	const setCur = (x, v) => { x['cur-u1'].value = v; x['cur-u1'].oninput() }
+	let cw = dayOf(planMix)
+	check(version + ' W11 bulle ouverte sur l\'heure courante par défaut, curseur placé dessus', cw['chart-u1'].innerHTML.indexOf('data-k="bubble"') !== -1 && cw['cur-u1'].value === '14' && cw['chart-u1'].innerHTML.indexOf('14 h') !== -1)
+	setCur(cw, '0')
+	check(version + ' W11a heure mesurée : « 0 h · réel », soleil direct, EDF heures pleines, batterie en %', /0 h · réel/.test(cw['chart-u1'].innerHTML) && cw['chart-u1'].innerHTML.indexOf('Soleil direct') !== -1 && cw['chart-u1'].innerHTML.indexOf('EDF heures pleines') !== -1 && cw['chart-u1'].innerHTML.indexOf('60 %') !== -1 && cw['chart-u1'].innerHTML.indexOf('≈') === -1)
+	setCur(cw, '17')
+	check(version + ' W11b heure à venir : « 17 h · prévu »', /17 h · prévu/.test(cw['chart-u1'].innerHTML))
+	cw['chart-u1'].onclick({ target: { getAttribute: (k) => (k === 'data-h' ? '5' : null) } })
+	check(version + ' W11c toucher une barre (heure déjà passée) : bulle sur 5 h et curseur déplacé', /5 h · réel/.test(cw['chart-u1'].innerHTML) && cw['cur-u1'].value === '5')
+	cw['chart-u1'].onclick({ target: { getAttribute: () => null } })
+	check(version + ' W11d toucher le fond : rien ne change', /5 h · réel/.test(cw['chart-u1'].innerHTML))
+	setCur(cw, '13')
+	check(version + ' W11e heure réelle sans mesure : « pas de mesure »', cw['chart-u1'].innerHTML.indexOf('pas de mesure') !== -1)
+	cw = dayOf(JSON.parse(planOk)); setCur(cw, '17')
+	check(version + ' W11f plan ancien : valeurs estimées marquées ≈', cw['chart-u1'].innerHTML.indexOf('≈') !== -1)
+	cw = dayOf(planMix); setCur(cw, '3'); cw['dm-u1'].onclick()
+	check(version + ' W11g demain : curseur remis à midi, bulle « prévu »', cw['cur-u1'].value === '12' && /12 h · prévu/.test(cw['chart-u1'].innerHTML))
+	setCur(cw, 'abc'); const lo = cw['cur-u1'].value; setCur(cw, '99')
+	check(version + ' W11h valeur hors limites ou illisible : ramenée entre 0 et 23, sans erreur', lo === '0' && cw['cur-u1'].value === '23' && /23 h/.test(cw['chart-u1'].innerHTML))
 	w = run(code, Object.assign({}, base, { plan_val: planOk, flows_val: JSON.stringify([{ n: '<b>x</b>', w: 500, s: 'soleil' }]) }), [])
 	check(version + ' W7 nom échappé', w['act-u1'].innerHTML.indexOf('<b>') === -1 && w['act-u1'].innerHTML.indexOf('&lt;b&gt;') !== -1)
 
