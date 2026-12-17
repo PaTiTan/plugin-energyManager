@@ -200,6 +200,9 @@ function em_val_row($key, $label, $default, $help = '', $unit = '') {
 			</div>
 		</div>
 
+		<?php em_val_row('price_hc', '{{Prix du kWh heures creuses}}', '', '{{Sert au bilan (onglet Bilan du widget) : le coût de chaque jour est figé au prix du jour. Les deux prix sont nécessaires pour avoir les euros ; sans eux, le bilan donne seulement les kWh.}}', '€'); ?>
+		<?php em_val_row('price_hp', '{{Prix du kWh heures pleines}}', '', '{{Voir le prix des heures creuses : les deux sont nécessaires pour calculer la facture du bilan.}}', '€'); ?>
+
 		<legend><i class="fas fa-cloud-sun"></i> {{Prévisions et habitudes}}</legend>
 		<div class="form-group">
 			<label class="col-md-4 control-label">{{Équipement Solcast}}
@@ -262,8 +265,6 @@ function em_val_row($key, $label, $default, $help = '', $unit = '') {
 		<?php em_cmd_row('cmd_soc_min', '{{Ordre : SOC mini}}', 'action', '{{5 à 100 %.}}'); ?>
 		<?php em_cmd_row('cmd_soc_min_fb', '{{Retour : SOC mini}}'); ?>
 		<?php em_cmd_row('cmd_presence_parents', '{{Présence des parents (1 ou 0)}}'); ?>
-		<?php em_val_row('price_hc', '{{Prix du kWh heures creuses}}', '', '', '€'); ?>
-		<?php em_val_row('price_hp', '{{Prix du kWh heures pleines}}', '', '', '€'); ?>
 
 	</fieldset>
 </form>

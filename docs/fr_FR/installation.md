@@ -19,17 +19,10 @@ Ce tutoriel installe le plugin depuis GitHub, vérifie le code, puis le configur
 ```bash
 cd /var/www/html/plugins/energyManager
 find . -name "*.php" -exec php -l {} \;
-php tests/engine_test.php
-php tests/preview_test.php
-php tests/charge_test.php
-php tests/jeedom_rules_test.php
-php tests/clim_test.php
-php tests/habits_test.php
-php tests/plan_test.php
-php tests/dialog_test.php
+for f in tests/*_test.php; do echo "== $f"; php "$f" || break; done
 ```
 
-Attendu : « No syntax errors detected » pour chaque fichier, puis sept fois `Tous les tests passent.`
+Attendu : « No syntax errors detected » pour chaque fichier, puis `Tous les tests passent.` pour chaque fichier de tests (la boucle s'arrête au premier qui échoue).
 Si Node est installé, `node tests/widget_check.js` vérifie aussi le script du widget (attendu : `widget OK`).
 Si une ligne est en erreur, envoyez-la : c'est le premier contrôle du code.
 
@@ -37,12 +30,12 @@ Si une ligne est en erreur, envoyez-la : c'est le premier contrôle du code.
 
 **Plugins → Énergie → Energy Manager → icône Configuration.** Laissez **Mode simulation** coché.
 
-1. **Mesures** : puissance réseau (**positive = soutirage EDF**, négative = injection), production PV, puissance et SOC batterie, puissance maison. Utilisez le bouton à droite de chaque champ pour choisir la commande. Si votre installation fournit les compteurs **kWh du jour chargés** et **déchargés** de la batterie, renseignez-les : ils servent à mesurer le rendement de la batterie. La **puissance batterie** est importante : sans elle, le plugin ne voit pas quand un consommateur tire sur la batterie.
+1. **Mesures** : puissance réseau (**positive = soutirage EDF**, négative = injection), production PV, puissance et SOC batterie, puissance maison. Utilisez le bouton à droite de chaque champ pour choisir la commande. Si votre installation fournit des compteurs d'énergie du jour (**kWh produits, achetés à EDF, consommés par la maison, chargés et déchargés** par la batterie), renseignez-les dans la section « Compteurs d'énergie du jour » : ils s'affichent sur le schéma du widget (avec une flèche de comparaison avec la veille), et ceux de la batterie servent à mesurer son rendement. La **puissance batterie** est importante : sans elle, le plugin ne voit pas quand un consommateur tire sur la batterie.
    **Soleil direct et batterie** : les valeurs par défaut conviennent pour commencer ; les deux options (onduleur à 0 W pendant la chauffe EDF du ballon, période grise) sont cochées.
 2. **Victron** : pour la charge batterie et l'onduleur, une commande d'**ordre** et une commande de **retour**. Configurez bien les retours : sans eux, le plugin ne peut pas vérifier que les ordres sont appliqués. (Les champs « SOC mini » sont réservés pour une version future.)
 3. **Hoymiles** : le curseur de limite (ordre **et retour**, fortement recommandé), maximum 7600 W.
 4. **Températures** : les 2 sondes extérieures (la présence des parents est réservée pour une version future).
-5. **Tarification** : cliquez sur **Ajouter une plage** pour chaque période d'heures creuses, puis réglez le début et la fin avec le sélecteur d'heure (de 5 en 5 minutes). Par exemple : 01h00-07h00 et 14h00-16h00. Le reste du temps est en heures pleines.
+5. **Tarification** : cliquez sur **Ajouter une plage** pour chaque période d'heures creuses, puis réglez le début et la fin avec le sélecteur d'heure (de 5 en 5 minutes). Par exemple : 01h00-07h00 et 14h00-16h00. Le reste du temps est en heures pleines. Saisissez aussi le **prix du kWh** en heures creuses et en heures pleines : l'onglet **Bilan** du widget calcule la facture avec (sans les deux prix, il ne donne que les kWh).
 6. **Alertes** : webhook Discord (`https://discord.com/api/webhooks/...`) et, si vous voulez la question « compléter avec EDF ? », la commande de message du plugin Discord.
 7. Sauvegardez.
 
@@ -101,10 +94,23 @@ Le simulateur (page du plugin) ne gère pas les clims.
 
 Quand une nouvelle version est publiée, relancez la mise à jour du plugin depuis **Plugins → Gestion des plugins**.
 
+### Vérifier la 0.28.1
+
+1. **Clics du dialogue** : le journal ne doit pas contenir « Dialogue : verrou de la file impossible ». Si cette ligne apparaît, le plugin ne peut pas écrire dans le dossier temporaire de Jeedom : il fonctionne quand même, sans le verrou qui empêche la perte d'un clic simultané ; vérifiez les droits de ce dossier.
+2. **Retour d'une limite** (journal au niveau Debug) : après un ordre de limite (Hoymiles, charge, onduleur), si le retour avait été relevé avant l'ordre, une ligne « Relecture demandée à HH:MM:SS … » apparaît 5 s après l'ordre (au plus une toutes les 30 s), puis « Ordre confirmé » quand le retour relu est conforme. Un équipement de retour sans commande « Rafraîchir » donne un avertissement par jour.
+3. **Plan** : hors période grise, le niveau « Batterie à X % au soir » du plan et le « SOC prévu » du journal (texte de la période grise, raison du curseur de charge) sont calculés à la même minute du soir : ils concordent à un point ou deux près. Le plan n'annonce plus « période grise dès 6 h » quand le pilotage ne la déclenche pas.
+
+### Vérifier les versions 0.20 à 0.28
+
+1. **Limites** (encadré en bas à droite du widget) : glissez un curseur ; la valeur part au relâchement (journal « Plafond manuel … réglé à … W depuis le widget ») et le voyant passe au rouge. Un clic sur le voyant rouge le remet au vert (« Plafond manuel … effacé »).
+2. **Bilan** : l'onglet **Bilan** (bouton Messages) montre la journée en cours (« en cours ») dès les premiers cycles, puis chaque journée close à minuit. Sans les deux prix du kWh (configuration, Tarification EDF), il écrit « Prix du kWh non renseignés ». La prudence apprise ne s'active qu'à partir de 10 jours complets mesurés.
+3. **Ballon** : pendant une chauffe, la barre de la case montre la répartition en direct (vert batterie, jaune solaire, bleu EDF) ; le voyant en haut à gauche est rouge le matin et vert une fois le thermostat atteint ; un clic sur le voyant à droite de la barre passe le prêt de la batterie en manuel (trait rouge à glisser de 0 à 2 000 W), un second clic rend la main au plugin. Les messages « démarrage » et « thermostat atteint » arrivent dans l'onglet Messages.
+4. **Schéma** : les kWh du jour s'affichent sous Solaire, Soutirage EDF et Maison, avec une flèche de comparaison avec hier à partir du deuxième jour ; les watts changent dès que la mesure change, sans attendre le cycle du plugin.
+
 ### Vérifier la fenêtre de dialogue (0.18.0)
 
 1. Le bouton **Messages** apparaît à droite de « Pilotage actif ». Au premier soleil du matin (au plus tard 9 h), la pastille passe à 1 : le volet montre le **plan du jour**.
-2. À 20 h, le **bilan** arrive. Il faut que la commande Réseau soit lue ; sinon il est marqué « mesures incomplètes ».
+2. Le **bilan** du soir arrive 15 minutes après l'heure du soir (calculée chaque jour). Il faut que la commande Réseau soit lue ; sinon il est marqué « mesures incomplètes ».
 3. Si la taille du widget est fixée, ouvrez **Messages** puis **Voir la journée** : rien ne doit dépasser du cadre.
 4. Les messages Discord d'imprévu partent sur le canal des alertes, hors simulation.
 
@@ -128,7 +134,7 @@ En simulation, journal du plugin au niveau **Info** :
 
 Après la mise à jour, contrôlez dans cet ordre, le journal du plugin au niveau **Info** :
 
-1. **Interrupteur général rouge** : les cases vertes affichent l'encadré **Si piloté**, et la ligne « Si piloté : Hoymiles … » apparaît sous le schéma. Le journal ne contient que des lignes `[APERÇU]`, aucun ordre.
-2. **Interrupteur vert, simulation coupée, un seul voyant rouge** : seule la case rouge a un encadré. Les ordres réels concernent uniquement les équipements verts, et l'aperçu des limites disparaît.
+1. **Interrupteur général rouge** : les cases vertes affichent l'encadré **Si piloté**, et la case Batterie montre ce que deviendraient les limites de charge et de décharge (le texte complet, Hoymiles compris, est dans la commande **Aperçu des limites**). Le journal ne contient que des lignes `[APERÇU]`, aucun ordre.
+2. **Interrupteur vert, simulation coupée, un seul voyant rouge** : seule la case rouge a un encadré. Les ordres réels concernent uniquement les équipements verts, et l'encadré des limites de la case Batterie disparaît.
 3. **Simulation activée** : toutes les cases affichent l'encadré, et les lignes `[SIMULATION]` ne concernent que les équipements verts.
 4. **Tout au vert, simulation coupée** : plus aucun encadré.
