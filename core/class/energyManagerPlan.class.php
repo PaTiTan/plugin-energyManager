@@ -58,9 +58,11 @@ class energyManagerPlan {
 			$frac0 = ($d === 0) ? 1 - ($minute % 60) / 60 : 1.0;
 			$day['soc'][$startH] = round($st['soc'], 1);
 			$gm = (int) ceil((int) $p['grey_morning'] / 60);
-			$eveH = min(24, (int) ceil((int) $p['evening'] / 60));
-			if ($d === 0 && $startH >= $eveH) {
-				$day['evening_soc'] = (int) round($st['soc']);
+			// le soir est une MINUTE (comme dans le moteur) : heure pleine qui le contient et part de cette heure écoulée au soir (0 : il tombe pile)
+			$eveH = min(24, intdiv((int) $p['evening'], 60));
+			$eveFrac = ((int) $p['evening'] % 60) / 60;
+			if ($d === 0 && ($startH > $eveH || ($startH === $eveH && ($eveFrac <= 0 || ($minute % 60) / 60 >= $eveFrac)))) {
+				$day['evening_soc'] = (int) round($st['soc']); // le soir est déjà passé : c'est le SOC actuel
 			}
 			for ($h = $startH; $h < 24; $h++) {
 				$frac = ($h === $startH) ? $frac0 : 1.0;
@@ -72,6 +74,9 @@ class energyManagerPlan {
 					for ($k = $h; $k < $eveH; $k++) {
 						self::step($p, $probe, $probeNeeds, $probeDay, $k, 1.0, false);
 					}
+					if ($eveFrac > 0 && $h <= $eveH) {
+						self::step($p, $probe, $probeNeeds, $probeDay, $eveH, $eveFrac, false); // jusqu'à la minute du soir
+					}
 					if ($probe['soc'] < (float) $p['reserve']) {
 						$st['hold'] = true;
 						$day['grey_from'] = $h;
@@ -81,12 +86,22 @@ class energyManagerPlan {
 					$st['hold'] = false;
 				}
 				$before = $st['soc'];
-				self::step($p, $st, $needs, $day, $h, $frac, $st['hold'] || isset($holdSet[$d * 24 + $h]));
+				$holdNow = $st['hold'] || isset($holdSet[$d * 24 + $h]);
+				// l'heure du soir, jusqu'à la minute du soir seulement (depuis maintenant si c'est l'heure en cours)
+				$evePart = $eveFrac - (($d === 0 && $h === $startH) ? ($minute % 60) / 60 : 0.0);
+				if ($h === $eveH && $eveFrac > 0 && $evePart > 0) {
+					$eveSt = $st;
+					$eveNeeds = $needs;
+					$eveDay = $day;
+					self::step($p, $eveSt, $eveNeeds, $eveDay, $h, $evePart, $holdNow);
+					$day['evening_soc'] = (int) round($eveSt['soc']);
+				}
+				self::step($p, $st, $needs, $day, $h, $frac, $holdNow);
 				$day['soc'][$h + 1] = round($st['soc'], 1);
 				if ($day['full_at'] === null && $before < (float) $p['target'] - 0.01 && $st['soc'] >= (float) $p['target'] - 0.01) {
 					$day['full_at'] = $h + 1;
 				}
-				if ($h + 1 === $eveH) {
+				if ($eveFrac <= 0 && $h + 1 === $eveH) {
 					$day['evening_soc'] = (int) round($st['soc']);
 				}
 			}

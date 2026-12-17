@@ -78,5 +78,44 @@ check('P12 prudence apprise : phrase en fin du texte du jour, « si plus de nuag
 check('P12b sans prudence : texte inchangé ; demain : étiquette apprise mais sans la phrase', strpos($s0['today'], 'Prudence') === false && strpos($s0['tomorrow'], 'si plus de nuages') !== false
 	&& strpos($s1['tomorrow'], 'avec la prudence apprise') !== false && strpos($s1['tomorrow'], 'Prudence apprise') === false);
 
+// v0.28.1 : le SOC du soir du plan est celui de la MINUTE du soir, comme dans le moteur (il était arrondi à l'heure pleine suivante :
+// 4 à 5 points de moins, et une période grise annoncée par le plan que le moteur ne déclenchait pas)
+require_once __DIR__ . '/../core/class/energyManagerEngine.class.php';
+$bell = array(0, 0, 0, 0, 0, 0, 0, 0.3, 0.8, 1.4, 1.9, 2.2, 2.3, 2.2, 1.9, 1.4, 0.9, 0.5, 0.2, 0, 0, 0, 0, 0);
+$consH = array();
+for ($h = 0; $h < 24; $h++) {
+	$consH[] = ($h >= 18 && $h <= 21) ? 1.2 : (($h >= 7 && $h <= 17) ? 0.5 : 0.35);
+}
+/** Mêmes entrées pour le moteur (eveningSim) et pour le plan : array(SOC du soir du moteur, jour 0 du plan). */
+$both = function ($evening, $total, $soc, $minute) use ($bell, $consH) {
+	$k = $total / array_sum($bell);
+	$sunH = array_map(function ($v) use ($k) { return $v * $k; }, $bell);
+	$cfg = array_merge(energyManagerEngine::DEFAULTS, array('batt_kwh' => 16, 'batt_target' => 100, 'talon' => 400, 'charge_max' => 3680,
+		'batt_eff' => 0.85, 'evening' => $evening, 'night_reserve' => 53));
+	$s = array('forecast_hourly' => $sunH, 'forecast_kwh' => $total, 'forecast_low_kwh' => $total, 'soc' => $soc, 'minute' => $minute, 'cons_hourly' => $consH);
+	$eng = energyManagerEngine::eveningSim($s, $cfg, array(), 3680);
+	$pl = energyManagerPlan::build(array('minute' => $minute, 'soc' => $soc, 'cap_kwh' => 16, 'target' => 100, 'soc_min' => 10, 'reserve' => 53, 'eff' => 0.85,
+		'charge_max' => 3680, 'hc' => array(), 'hc_afternoon' => null, 'today' => array('sun' => $sunH, 'cons' => $consH),
+		'tomorrow' => array('sun' => null, 'cons' => $consH), 'ecs' => array(), 'grey' => false, 'evening' => $evening));
+	return array($eng['soc'], $pl['days'][0]);
+};
+list($e, $d) = $both(1107, 8, 40, 480); // soir à 18 h 27, jour gris
+check('P13 soir à 18 h 27 : SOC du soir du plan = celui du moteur (' . round($e, 1) . ' %)', abs($d['evening_soc'] - $e) < 0.6);
+list($e, $d) = $both(1139, 16, 30, 480); // soir à 18 h 59
+check('P13b soir à 18 h 59 : même SOC que le moteur (' . round($e, 1) . ' %)', abs($d['evening_soc'] - $e) < 0.6);
+list($e, $d) = $both(1107, 8, 60, 1090); // 18 h 10, soir à 18 h 27 : il reste 17 minutes
+check('P13c en cours d\'heure, soir dans la même heure : même SOC que le moteur (' . round($e, 1) . ' %)', abs($d['evening_soc'] - $e) < 0.6);
+list($e, $d) = $both(1080, 8, 40, 480); // soir pile à 18 h : déjà identiques avant
+check('P13d soir pile à l\'heure : même SOC que le moteur (' . round($e, 1) . ' %)', abs($d['evening_soc'] - $e) < 0.6);
+list($e, $d) = $both(1107, 8, 47, 1130); // 18 h 50 : le soir est passé
+check('P13e soir déjà passé (même heure) : le SOC du soir est le SOC actuel', $d['evening_soc'] === 47 && abs($e - 47) < 0.01);
+list($e, $d) = $both(1107, 8, 47, 1200); // 20 h : le soir est passé
+check('P13f soir déjà passé (heure suivante) : le SOC du soir est le SOC actuel', $d['evening_soc'] === 47 && abs($e - 47) < 0.01);
+// période grise : le plan l'annonce quand le moteur la déclenche, et pas autrement (réserve 53 %)
+list($e, $d) = $both(1107, 10, 36, 360);
+check('P13g SOC prévu 55 % ≥ réserve (moteur) : le plan n\'annonce pas de période grise (' . round($e, 1) . ' %)', $e >= 53 && $d['grey_from'] === null);
+list($e, $d) = $both(1107, 10, 31, 360);
+check('P13h SOC prévu 50 % < réserve (moteur) : le plan annonce la période grise dès 6 h (' . round($e, 1) . ' %)', $e < 53 && $d['grey_from'] === 6);
+
 echo PHP_EOL . ($fail === 0 ? 'Tous les tests passent.' : $fail . ' test(s) en échec.') . PHP_EOL;
 exit($fail === 0 ? 0 : 1);
