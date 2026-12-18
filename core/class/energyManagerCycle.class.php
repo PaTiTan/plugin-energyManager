@@ -1731,6 +1731,7 @@ class energyManagerCycle extends energyManager {
 		$fetchError = false;
 		$hourly = array_fill(0, 24, null);
 		$t1 = array('kwh' => null, 'low_kwh' => null, 'hourly' => array_fill(0, 24, null));
+		$t2 = array('kwh' => null, 'low_kwh' => null); // J+2 (totaux seulement) : le lendemain quand la prévision date d'hier
 		foreach ($eq->getCmd('info') as $cmd) {
 			$name = mb_strtolower(trim(preg_replace('/\s+/u', ' ', (string) $cmd->getName())), 'UTF-8');
 			$isJ0 = ($name === 'prévision j+0');
@@ -1741,6 +1742,15 @@ class energyManagerCycle extends energyManager {
 			$isJ1 = ($name === 'prévision j+1');
 			$isLow1 = ($name === 'prévision j+1 avec plus de nuages');
 			$hour1 = preg_match('/^jour 1 entre (\d{1,2}) ?h et \d{1,2} ?h$/u', $name, $m1) ? (int) $m1[1] : null;
+			if ($name === 'prévision j+2' || $name === 'prévision j+2 avec plus de nuages') {
+				try {
+					$v2 = $cmd->execCmd();
+				} catch (Throwable $e) {
+					continue;
+				}
+				$t2[($name === 'prévision j+2') ? 'kwh' : 'low_kwh'] = is_numeric($v2) ? (float) $v2 / 1000 : null;
+				continue;
+			}
 			if ($isJ1 || $isLow1 || $hour1 !== null) {
 				try {
 					$v1 = $cmd->execCmd();
@@ -1779,6 +1789,7 @@ class energyManagerCycle extends energyManager {
 		}
 		$seen = 'J+0 ' . (($kwh === null) ? '?' : round($kwh, 1) . ' kWh') . ', heures J0 ' . count(array_filter($hourly, 'is_numeric')) . '/24, J+1 '
 			. (($t1['kwh'] === null) ? '?' : round($t1['kwh'], 1) . ' kWh') . ', heures J1 ' . count(array_filter($t1['hourly'], 'is_numeric')) . '/24'
+			. (($t2['kwh'] === null) ? '' : ', J+2 ' . round($t2['kwh'], 1) . ' kWh')
 			. ($fetchError ? ', erreur de récupération signalée' : '');
 		$shift = energyManagerEngine::solcastShift($age, time());
 		if ($shift === null) {
@@ -1786,7 +1797,7 @@ class energyManagerCycle extends energyManager {
 		}
 		$spreadToday = false;
 		if ($shift === 1) {
-			// récupérée hier (Solcast n'a pas été rafraîchi depuis minuit) : son J+1 est la prévision d'aujourd'hui, demain est inconnu.
+			// récupérée hier (Solcast n'a pas été rafraîchi depuis minuit) : son J+1 est la prévision d'aujourd'hui, son J+2 celle de demain.
 			// Le plugin Solcast ne donne pas d'heures pour J+1 : le total J+1 est réparti selon la forme horaire d'hier, exactement
 			// comme « demain » l'était juste avant minuit (sinon le jour n'avait plus de prévision horaire jusqu'au rafraîchissement du matin).
 			$kwh = $t1['kwh'];
@@ -1798,7 +1809,8 @@ class energyManagerCycle extends energyManager {
 			} else {
 				$hourly = $t1['hourly'];
 			}
-			$t1 = array('kwh' => null, 'low_kwh' => null, 'hourly' => array_fill(0, 24, null));
+			// demain = J+2 de la prévision d'hier (totaux seulement : réparti plus bas selon la forme horaire du jour)
+			$t1 = array('kwh' => $t2['kwh'], 'low_kwh' => $t2['low_kwh'], 'hourly' => array_fill(0, 24, null));
 		}
 		if ($kwh === null) {
 			return self::solcastNone($none, 'total « Prévision J+' . $shift . ' » illisible (récupérée le ' . (($age === null) ? '?' : date('d/m H:i', (int) $age)) . ') ; ' . $seen);
@@ -1825,7 +1837,7 @@ class energyManagerCycle extends energyManager {
 			$tomorrow = array('kwh' => $t1['kwh'], 'low_kwh' => $t1['low_kwh'], 'hourly' => $spread);
 		}
 		$whyTomorrow = ($tomorrow !== null) ? null : (($shift === 1)
-			? 'Solcast n\'a pas encore été rafraîchi depuis minuit (demain sera connu à son prochain rafraîchissement)'
+			? 'Solcast n\'a pas encore été rafraîchi depuis minuit et sa « Prévision J+2 » est illisible (demain sera connu à son prochain rafraîchissement)'
 			: 'ni « Prévision J+1 » ni « Jour 1 entre XXh et YYh » lisibles dans l\'équipement Solcast');
 		self::solcastWhy($whyToday, $whyTomorrow);
 		if ((string) cache::byKey('energyManager::solcast_ok')->getValue('') !== date('YmdH')) {

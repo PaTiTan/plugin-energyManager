@@ -3,7 +3,8 @@
 ## 0.30.1
 
 - **Prévision Solcast la nuit** : de minuit au premier rafraîchissement de Solcast le matin (vers 6 h), le plugin n'avait plus de prévision heure par heure pour la journée et l'écrivait chaque nuit au journal (« aucune commande « Jour 1 entre XXh et YYh » lisible, prévision horaire ignorée »). Le plugin Solcast du market ne donne en effet des heures que pour le jour même, pas pour J+1. Le total J+1 est maintenant réparti selon la forme horaire de la veille, exactement comme le plugin le faisait déjà pour « demain » juste avant minuit : le plan, le curseur de charge et le plan du ballon gardent une prévision horaire toute la nuit, et l'avertissement disparaît. Le journal l'indique (« heures du jour réparties selon la forme d'hier »).
-- Tests : `tests/integration_test.php` (SC1, SC2 : équipement Solcast sans heures J+1, récupéré hier soir ou aujourd'hui).
+- **Demain connu toute la nuit** : pendant ce même créneau, le lendemain était inconnu jusqu'au rafraîchissement du matin. Le plugin prend maintenant la « Prévision J+2 » de Solcast (et son scénario « avec plus de nuages »), répartie elle aussi selon la forme horaire de la veille. Le journal donne le total J+2 lu.
+- Tests : `tests/integration_test.php` (SC1 à SC3 : équipement Solcast sans heures J+1, récupéré hier soir ou aujourd'hui, avec ou sans J+2).
 
 ## 0.30.0
 
