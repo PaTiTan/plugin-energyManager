@@ -182,6 +182,160 @@ class energyManagerAudit extends energyManager {
 		return $out;
 	}
 
+	/* ****************************** Instantané ***************************** */
+
+	/**
+	 * Photo de l'installation au moment de l'envoi : versions, réglages Jeedom utiles, démon, configuration du plugin (en clair,
+	 * sauf le jeton GitHub et l'URL du webhook Discord), équipements et leurs commandes, commandes liées, état interne (cache).
+	 * @return array<string, mixed>
+	 */
+	public static function snapshot($_now) {
+		$infoFile = dirname(__DIR__, 2) . '/plugin_info/info.json';
+		$info = is_file($infoFile) ? json_decode((string) file_get_contents($infoFile), true) : null;
+		$demon = '';
+		try {
+			$di = self::deamon_info();
+			$demon = (string) $di['state'];
+		} catch (Throwable $e) {
+		}
+		$cfg = self::pluginConfig();
+		$eqs = self::eqList();
+		$ids = array();
+		$equips = array();
+		foreach ($eqs as $eq) {
+			$ids[] = $eq->getId();
+			$cmds = array();
+			foreach (cmd::byEqLogicId($eq->getId()) as $c) {
+				$cmds[] = self::cmdInfo($c);
+			}
+			$equips[] = array('id' => (int) $eq->getId(), 'nom' => $eq->getName(), 'type' => $eq->getConfiguration('eqType', ''),
+				'actif' => (int) $eq->getIsEnable(), 'configuration' => $eq->getConfiguration(), 'commandes' => $cmds);
+		}
+		return array(
+			'genere' => date('c', (int) $_now),
+			'fuseau' => date_default_timezone_get(),
+			'versions' => array(
+				'plugin' => (is_array($info) && isset($info['version'])) ? (string) $info['version'] : '',
+				'jeedom' => self::safe(function () { return (string) jeedom::version(); }, ''),
+				'php' => PHP_VERSION,
+			),
+			'jeedom' => array(
+				'log_niveau' => self::safe(function () { return log::getLogLevel('energyManager'); }, null),
+				'maxLineLog' => config::byKey('maxLineLog'),
+				'historyArchiveTime' => config::byKey('historyArchiveTime'),
+			),
+			'demon' => $demon,
+			'reglages' => energyManagerJournal::mask($cfg),
+			'equipements' => $equips,
+			'commandes_externes' => self::linkedCommands($cfg, $eqs),
+			'cache' => self::cacheValues($ids),
+		);
+	}
+
+	/** Contenu du journal Jeedom du plugin (ce que Jeedom en a gardé), '' s'il est illisible. */
+	public static function jeedomLog() {
+		try {
+			$f = (string) log::getPathToLog('energyManager');
+			return is_file($f) ? (string) file_get_contents($f) : '';
+		} catch (Throwable $e) {
+			return '';
+		}
+	}
+
+	/**
+	 * Valeur rendue par $_fn, ou $_default si elle échoue (méthode du cœur absente d'une ancienne version de Jeedom...).
+	 * @return mixed
+	 */
+	private static function safe(callable $_fn, $_default) {
+		try {
+			return $_fn();
+		} catch (Throwable $e) {
+			return $_default;
+		}
+	}
+
+	/**
+	 * Description et valeur d'une commande.
+	 * @return array<string, mixed>
+	 */
+	private static function cmdInfo($_cmd) {
+		$isInfo = ($_cmd->getType() === 'info');
+		$r = $isInfo ? self::readCmdObj($_cmd) : null;
+		return array(
+			'id' => (int) $_cmd->getId(), 'logicalId' => (string) $_cmd->getLogicalId(), 'nom' => (string) $_cmd->getName(),
+			'type' => (string) $_cmd->getType(), 'sousType' => (string) $_cmd->getSubType(), 'unite' => (string) $_cmd->getUnite(),
+			'valeur' => ($r === null) ? null : $r['value'], 'date' => $isInfo ? $_cmd->getCollectDate() : null,
+			'historisee' => (int) $_cmd->getIsHistorized(),
+		);
+	}
+
+	/**
+	 * Commandes liées au plugin : références #…# de ses réglages et des réglages des équipements, et toutes les commandes des
+	 * équipements désignés par leur identifiant (Solcast, split MQTT d'une clim, voiture). « sources » : où elles sont citées.
+	 * @param array<string, mixed> $_cfg
+	 * @param array<int, mixed> $_eqs
+	 * @return array<int, array<string, mixed>>
+	 */
+	private static function linkedCommands(array $_cfg, array $_eqs) {
+		$out = array();
+		$add = function ($ref, $cmd, $source) use (&$out) {
+			if (!isset($out[$ref])) {
+				$e = is_object($cmd) ? self::cmdInfo($cmd) : array('id' => null, 'valeur' => null);
+				$out[$ref] = array('ref' => $ref, 'nom' => is_object($cmd) ? (string) $cmd->getHumanName() : '', 'sources' => array()) + $e;
+			}
+			if (!in_array($source, $out[$ref]['sources'], true)) {
+				$out[$ref]['sources'][] = $source;
+			}
+		};
+		$byEq = function ($eqId, $source) use ($add) {
+			if (!is_numeric($eqId) || (int) $eqId <= 0) {
+				return;
+			}
+			foreach (cmd::byEqLogicId((int) $eqId) as $c) {
+				$add('#' . $c->getId() . '#', $c, $source);
+			}
+		};
+		foreach ($_cfg as $k => $v) {
+			foreach (energyManagerJournal::cmdRefs($v) as $ref) {
+				$add($ref, self::resolveCmd($ref), (string) $k);
+			}
+		}
+		$byEq(isset($_cfg['solcast_eqlogic']) ? $_cfg['solcast_eqlogic'] : '', 'solcast_eqlogic');
+		foreach ($_eqs as $eq) {
+			foreach ((array) $eq->getConfiguration() as $k => $v) {
+				$src = 'eq' . $eq->getId() . ':' . $k;
+				foreach (energyManagerJournal::cmdRefs($v) as $ref) {
+					$add($ref, self::resolveCmd($ref), $src);
+				}
+				if ($k === 'clim_eqlogic' || $k === 'tesla_eqlogic_id') {
+					$byEq($v, $src);
+				}
+			}
+		}
+		return array_values($out);
+	}
+
+	/**
+	 * Valeurs du cache du plugin (JSON décodé), clés vides omises.
+	 * @param array<int|string> $_ids
+	 * @return array<string, mixed>
+	 */
+	private static function cacheValues(array $_ids) {
+		$out = array();
+		foreach (energyManagerJournal::cacheKeys($_ids) as $k) {
+			$v = cache::byKey($k)->getValue('');
+			if ($v === '' || $v === null) {
+				continue;
+			}
+			if (is_string($v) && ($v[0] === '{' || $v[0] === '[')) {
+				$d = json_decode($v, true);
+				$v = is_array($d) ? $d : $v;
+			}
+			$out[$k] = $v;
+		}
+		return $out;
+	}
+
 	/**
 	 * Données lentes suivies par les lignes « maj ».
 	 * @param array<string, mixed> $_state

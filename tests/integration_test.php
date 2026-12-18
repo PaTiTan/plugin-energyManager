@@ -32,6 +32,8 @@ copy(__DIR__ . '/mock/core.inc.php', $root . '/core/php/core.inc.php');
 foreach (glob(__DIR__ . '/../core/class/*.php') as $f) {
 	copy($f, $cls . '/' . basename($f));
 }
+@mkdir($root . '/plugins/energyManager/plugin_info', 0777, true);
+copy(__DIR__ . '/../plugin_info/info.json', $root . '/plugins/energyManager/plugin_info/info.json'); // version lue par l'instantané du journal
 register_shutdown_function(function () use ($root) {
 	$it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($root, FilesystemIterator::SKIP_DOTS), RecursiveIteratorIterator::CHILD_FIRST);
 	foreach ($it as $f) {
@@ -62,6 +64,7 @@ function call($_m, ...$_a) {
 /** Installation type : gestionnaire, mesures fraîches, limites pilotables avec retour, mode réel. */
 function setup(array $_cfg = array()) {
 	journalWipe();
+	cron::$all = array();
 	cache::$d = array();
 	config::$d = array();
 	log::$lines = array();
@@ -1313,6 +1316,48 @@ foreach ($all as $i => $l) {
 check('JR7 valeurs des commandes externes à chaque ligne', count($cl) === 2 && isset($cl[0]['x'][cmd::human('Production')]) && $cl[0]['x'][cmd::human('Production')] == 2000
 	&& array_key_exists(cmd::human('Limite Hoymiles'), $cl[0]['x']) === false);
 check('JR7b mises à jour : écrites au 1er cycle, pas au 2e sans changement', $second > 0 && $majCfg(0, $second) === 1 && $majCfg($second, count($all)) === 0);
+
+/* ---------- Instantané : configuration, équipements, commandes liées, état interne (v0.30) ---------- */
+$m = setup(array('github_token' => 'ghp_test_secret', 'discord_webhook' => 'https://discord.com/api/webhooks/1/secret', 'discord_user_id' => '<@42>'));
+$x = fullInstall($m);
+energyManager::runCycle(false);
+$ecsPower = $x['ecs']->getCmd('info', 'power');
+if (is_object($ecsPower)) {
+	$ecsPower->setIsHistorized(1);
+}
+$snap = energyManagerAudit::snapshot(time());
+$sj = (string) json_encode($snap, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+check('SN1 jeton et URL du webhook absents ; le reste en clair (identifiant Discord)', $sj !== '' && strpos($sj, 'ghp_test_secret') === false
+	&& strpos($sj, 'webhooks/1/secret') === false && $snap['reglages']['discord_webhook'] === 'masqué' && $snap['reglages']['discord_user_id'] === '<@42>'
+	&& !array_key_exists('github_token', $snap['reglages']));
+$infoJson = json_decode((string) file_get_contents(__DIR__ . '/../plugin_info/info.json'), true);
+check('SN2 versions du plugin, de Jeedom et de PHP', $snap['versions']['plugin'] === $infoJson['version'] && $snap['versions']['php'] === PHP_VERSION
+	&& $snap['versions']['jeedom'] === '4.4.0' && $snap['fuseau'] === date_default_timezone_get() && isset($snap['genere'], $snap['demon'], $snap['jeedom']));
+$snEq = array();
+foreach ($snap['equipements'] as $e) {
+	$snEq[$e['nom']] = $e;
+}
+$snPow = array();
+foreach (isset($snEq['Ballon']) ? $snEq['Ballon']['commandes'] : array() as $c) {
+	if ($c['logicalId'] === 'power') {
+		$snPow = $c;
+	}
+}
+check('SN3 chaque équipement avec sa configuration et ses commandes', isset($snEq['Gestionnaire'], $snEq['Ballon'], $snEq['Radiateur'], $snEq['Voiture'], $snEq['Clim'])
+	&& $snEq['Ballon']['type'] === 'ecs' && $snEq['Ballon']['configuration']['min_temp'] === 50 && count($snEq['Gestionnaire']['commandes']) > 5
+	&& isset($snPow['historisee']) && $snPow['historisee'] === 1);
+$snExt = array();
+foreach ($snap['commandes_externes'] as $c) {
+	$snExt[$c['nom']] = $c;
+}
+check('SN4 commandes liées : réglages (réseau), Solcast et split de la clim (par identifiant d\'équipement)',
+	isset($snExt['[Test][Mock][Réseau]']) && $snExt['[Test][Mock][Réseau]']['valeur'] === 0 && in_array('cmd_grid', $snExt['[Test][Mock][Réseau]']['sources'], true)
+	&& isset($snExt['[Test][Mock][Prévision J+0]']) && isset($snExt['[Test][Mock][Split consigne lue]']));
+check('SN5 état interne : cache décodé, sans les horodatages d\'alerte', isset($snap['cache']['energyManager::mem']) && is_array($snap['cache']['energyManager::mem'])
+	&& count(array_filter(array_keys($snap['cache']), function ($k) { return strpos($k, 'alert::') !== false; })) === 0);
+@mkdir(dirname($cls, 4) . '/log', 0777, true);
+file_put_contents(dirname($cls, 4) . '/log/energyManager', "[info] ligne du journal\n");
+check('SN6 journal Jeedom du plugin lu tel quel', energyManagerAudit::jeedomLog() === "[info] ligne du journal\n");
 
 echo PHP_EOL . ($fail === 0 ? 'Tous les tests passent.' : $fail . ' test(s) en échec.') . PHP_EOL;
 exit($fail === 0 ? 0 : 1);

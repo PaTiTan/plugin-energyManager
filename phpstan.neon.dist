@@ -20,7 +20,6 @@ parameters:
         # --- Faux positifs : symboles du cœur Jeedom que l'imitation des tests ne définit pas ---
         - '#^Function (include_file|isConnect|init|displayException|sendVarToJS) not found\.$#'
         - '#unknown class (ajax|cron|plugin|jeeObject)\.$#'
-        - '#^Instantiated class cron not found\.$#'
         # --- Faux positifs : array_filter($t, 'strlen') garde les chaînes non vides ;
         #     strlen() renvoie un entier, PHP l'accepte comme booléen (PHPStan veut un bool strict). ---
         -

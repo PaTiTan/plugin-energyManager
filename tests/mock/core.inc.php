@@ -75,6 +75,75 @@ class log {
 	public static function add($_p, $_lvl, $_m) {
 		self::$lines[] = '[' . $_lvl . '] ' . $_m;
 	}
+	public static function getLogLevel($_log) {
+		return 200;
+	}
+	/** Fichier du journal d'un plugin : dossier log/ de l'arborescence de test. */
+	public static function getPathToLog($_log = 'core') {
+		return dirname(__DIR__, 2) . '/log/' . $_log;
+	}
+}
+
+/** Tâches planifiées (démon, envoi du journal) : gardées en mémoire. */
+class cron {
+	/** @var cron[] */
+	public static $all = array();
+	public $class = '';
+	public $function = '';
+	public $enable = 0;
+	public $deamon = 0;
+	public $schedule = '';
+	public $timeout = 0;
+	public $sleep = 0;
+	public static function byClassAndFunction($_class, $_function) {
+		foreach (self::$all as $c) {
+			if ($c->class === $_class && $c->function === $_function) {
+				return $c;
+			}
+		}
+		return null;
+	}
+	public function setClass($_c) {
+		$this->class = $_c;
+	}
+	public function setFunction($_f) {
+		$this->function = $_f;
+	}
+	public function setEnable($_e) {
+		$this->enable = $_e;
+	}
+	public function setDeamon($_d) {
+		$this->deamon = $_d;
+	}
+	public function setSchedule($_s) {
+		$this->schedule = $_s;
+	}
+	public function getSchedule() {
+		return $this->schedule;
+	}
+	public function setTimeout($_t) {
+		$this->timeout = $_t;
+	}
+	public function setDeamonSleepTime($_s) {
+		$this->sleep = $_s;
+	}
+	public function running() {
+		return false;
+	}
+	public function save() {
+		if (!in_array($this, self::$all, true)) {
+			self::$all[] = $this;
+		}
+	}
+	public function remove() {
+		self::$all = array_values(array_filter(self::$all, function ($c) {
+			return $c !== $this;
+		}));
+	}
+	public function halt() {
+	}
+	public function run() {
+	}
 }
 
 class message {
@@ -89,6 +158,9 @@ class jeedom {
 	public static $tmpFolder = null;
 	public static function versionAlias($_v) {
 		return $_v;
+	}
+	public static function version() {
+		return '4.4.0';
 	}
 	/** Dossier temporaire d'un plugin, créé au besoin comme celui de Jeedom. */
 	public static function getTmpFolder($_plugin = null) {
