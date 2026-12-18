@@ -23,6 +23,9 @@
  */
 class energyManagerCycle extends energyManager {
 
+	/** Étapes protégées (guard) en échec pendant le cycle en cours : écrites dans la ligne du journal détaillé. */
+	private static $_cycleKo = array();
+
 	/** Charge toute la configuration du plugin en mémoire pour la durée d'un cycle ; false si la lecture est impossible. */
 	private static function loadCfgMemo() {
 		self::$_cfgMemo = null;
@@ -67,6 +70,7 @@ class energyManagerCycle extends energyManager {
 			}
 			return true;
 		} catch (Throwable $e) {
+			self::$_cycleKo[] = $_label;
 			$line = $_label . ' : ' . $e->getMessage() . ' (' . basename($e->getFile()) . ':' . $e->getLine() . ')';
 			$now = time();
 			if (!isset(self::$_guardFails[$_label])) {
@@ -134,6 +138,8 @@ class energyManagerCycle extends energyManager {
 	 * @param bool $_dry true : ne rien envoyer (utilisé par le simulateur côté serveur)
 	 */
 	public static function runCycle($_dry = false) {
+		$t0 = microtime(true);
+		self::$_cycleKo = array();
 		$cfgOk = self::loadCfgMemo(); // la configuration est lue une seule fois pour tout le cycle
 		try {
 			$now = time();
@@ -287,6 +293,9 @@ class energyManagerCycle extends energyManager {
 				self::guard('Aperçu', function () use ($state, $simulation) {
 					self::runPreview($state, array(), false, $simulation);
 				});
+				if (!$_dry) {
+					self::journal($state, $result, $t0, $simulation, false, array());
+				}
 				return $result;
 			}
 			if ((int) cache::byKey('energyManager::safe_done')->getValue(0) === 1) {
@@ -308,10 +317,12 @@ class energyManagerCycle extends energyManager {
 					unset($simlog[$sk]);
 				}
 			}
-			foreach ($result['actions'] as $a) {
+			$sent = array(); // sort de chaque ordre, pour le journal détaillé : simule, repete, envoye, echec
+			foreach ($result['actions'] as $ai => $a) {
 				if ($simulation && $a['type'] === 'tesla_mode') {
 					$sk = 'energyManager::tesla_sim_logged::' . $a['id'];
 					if ((int) cache::byKey($sk)->getValue(0) === 1) {
+						$sent[$ai] = 'repete';
 						continue;
 					}
 					cache::set($sk, 1);
@@ -320,16 +331,19 @@ class energyManagerCycle extends energyManager {
 				if ($simulation) {
 					$sig = md5($a['type'] . '|' . (isset($a['id']) ? $a['id'] : '') . '|' . (isset($a['cmd']) ? $a['cmd'] : '') . '|' . (isset($a['value']) ? $a['value'] : ''));
 					if (isset($simlog[$sig])) {
+						$sent[$ai] = 'repete';
 						continue;
 					}
 					$simlog[$sig] = $now;
 				}
 				if ($simulation) {
 					log::add('energyManager', 'info', '[SIMULATION] Ordre non envoyé : ' . $line);
+					$sent[$ai] = 'simule';
 				} else {
 					try {
-						self::applyAction($a, $now);
+						$sent[$ai] = (self::applyAction($a, $now) === false) ? 'echec' : 'envoye';
 					} catch (Throwable $e) {
+						$sent[$ai] = 'echec';
 						log::add('energyManager', 'error', 'Ordre en échec : ' . $line . ' : ' . $e->getMessage());
 						self::sendAlert('order_' . $a['type'] . (isset($a['id']) ? '_' . $a['id'] : ''), 'critical', 'Ordre non exécuté (' . $line . ') : ' . $e->getMessage(), $now);
 					}
@@ -374,12 +388,34 @@ class energyManagerCycle extends energyManager {
 			self::guard('Aperçu', function () use ($state, $result, $simulation) {
 				self::runPreview($state, $result['mem'], true, $simulation);
 			});
+			if (!$_dry) {
+				self::journal($state, $result, $t0, $simulation, true, $sent);
+			}
 			return $result;
 		} finally {
 			self::$_cfgMemo = null;
 		self::$_eqMemo = array();
 		self::$_cmdMemo = array();
 		}
+	}
+
+	/**
+	 * Journal détaillé : la ligne du cycle (tout ce que le moteur a vu et produit), en dernière étape protégée.
+	 * @param array<string, mixed> $_state
+	 * @param array<string, mixed> $_result
+	 * @param array<int|string, string> $_sent sort de chaque ordre, indexé comme $_result['actions']
+	 */
+	private static function journal(array $_state, array $_result, $_t0, $_simulation, $_active, array $_sent) {
+		self::guard('Journal', function () use ($_state, $_result, $_t0, $_simulation, $_active, $_sent) {
+			$sent = array();
+			foreach (array_keys(isset($_result['actions']) && is_array($_result['actions']) ? $_result['actions'] : array()) as $k) {
+				$sent[] = isset($_sent[$k]) ? $_sent[$k] : '';
+			}
+			energyManagerAudit::writeCycle($_state, $_result, array(
+				'ms' => (int) round((microtime(true) - $_t0) * 1000), 'sim' => $_simulation, 'active' => $_active, 'sent' => $sent,
+				'ko' => self::$_cycleKo, 'charge_choice' => (string) self::cfg('charge_choice', 'high'),
+			));
+		});
 	}
 
 	/**

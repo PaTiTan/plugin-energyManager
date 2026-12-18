@@ -245,6 +245,10 @@ class energyManager extends eqLogic {
 				self::sendAlert('cycle_error', 'critical', 'Cycle du démon en erreur : ' . $e->getMessage(), time());
 			} catch (Throwable $e2) {
 			}
+			try {
+				energyManagerAudit::writeEvent(time(), 'erreur_cycle', array('m' => $e->getMessage() . ' (' . basename($e->getFile()) . ':' . $e->getLine() . ')'));
+			} catch (Throwable $e3) {
+			}
 			self::cycleFailed();
 		}
 	}
@@ -1987,6 +1991,10 @@ class energyManagerCmd extends cmd {
 		$eq = $this->getEqLogic();
 		$id = $this->getLogicalId();
 		$type = $eq->getConfiguration('eqType');
+		try {
+			energyManagerAudit::userEvent($eq, (string) $id, is_array($_options) ? $_options : array()); // journal détaillé : qui a changé quoi
+		} catch (Throwable $e) {
+		}
 
 		if ($type === 'manager') {
 			switch ($id) {

@@ -17,7 +17,8 @@ function check($name, $cond) {
 
 $file = __DIR__ . '/../core/class/energyManager.class.php';
 $cycleFile = __DIR__ . '/../core/class/energyManagerCycle.class.php'; // le cycle du démon prolonge la classe eqLogic du plugin
-$tokens = array_merge(token_get_all(file_get_contents($file)), token_get_all(file_get_contents($cycleFile)));
+$auditFile = __DIR__ . '/../core/class/energyManagerAudit.class.php'; // le journal détaillé prolonge aussi la classe eqLogic du plugin
+$tokens = array_merge(token_get_all(file_get_contents($file)), token_get_all(file_get_contents($cycleFile)), token_get_all((string) @file_get_contents($auditFile)));
 $bad = array();
 $depth = 0;         // profondeur d'accolades
 $classDepth = -1;   // profondeur du corps de la classe en cours

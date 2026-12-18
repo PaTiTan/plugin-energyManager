@@ -61,6 +61,7 @@ function call($_m, ...$_a) {
 
 /** Installation type : gestionnaire, mesures fraîches, limites pilotables avec retour, mode réel. */
 function setup(array $_cfg = array()) {
+	journalWipe();
 	cache::$d = array();
 	config::$d = array();
 	log::$lines = array();
@@ -1171,6 +1172,147 @@ check('I18 midi (heure pilotée) : la clim est retirée de la maison (0,5 kWh)',
 check('I18 22 h (soirée, hors pilotage) : la clim reste dans les habitudes (1,3 kWh)', abs($wdv(22) - 1.3) < 0.01);
 check('I18 heure sans clim : 0,5 kWh', abs($wdv(15) - 0.5) < 0.01 && abs($wdv(3) - 0.5) < 0.01);
 check('I18 le journal dit que seules les heures pilotées sont retirées', count(array_filter(log::$lines, function ($l) { return strpos($l, 'heures pilotées seulement') !== false; })) === 1);
+
+/* ---------- Journal détaillé : une ligne par cycle et par action (v0.30) ---------- */
+/** Dossier du journal dans l'arborescence de test (sans charger energyManagerAudit). */
+function journalDir() {
+	global $cls;
+	return dirname($cls, 2) . '/data/journal';
+}
+/** Vide le dossier du journal (ou le fichier mis à sa place par un test). */
+function journalWipe() {
+	$d = journalDir();
+	if (is_file($d)) {
+		unlink($d);
+	} elseif (is_dir($d)) {
+		foreach (glob($d . '/{,.}*', GLOB_BRACE) as $f) {
+			if (is_file($f)) {
+				unlink($f);
+			}
+		}
+	}
+}
+/** Lignes décodées du fichier d'un jour (aujourd'hui par défaut). */
+function journalLines($_day = null) {
+	$f = journalDir() . '/' . ($_day === null ? date('Y-m-d') : $_day) . '.jsonl';
+	if (!is_file($f)) {
+		return array();
+	}
+	return array_map(function ($l) {
+		return json_decode($l, true);
+	}, array_values(array_filter(explode("\n", (string) file_get_contents($f)), 'strlen')));
+}
+/** Lignes de cycle seulement (sans les événements ni les mises à jour). */
+function cycleLines($_day = null) {
+	return array_values(array_filter(journalLines($_day), function ($l) {
+		return is_array($l) && !isset($l['ev']);
+	}));
+}
+function statuses(array $_line) {
+	return array_values(array_unique(array_map(function ($a) { return $a['s']; }, $_line['ac'])));
+}
+
+$m = setup();
+energyManager::runCycle(false);
+$cl = cycleLines();
+check('JR1 cycle réel : une ligne avec l\'en-tête, les mesures brutes et la sortie du moteur', count($cl) === 1 && $cl[0]['sim'] === 0 && $cl[0]['act'] === 1
+	&& $cl[0]['m']['pv'] === 2000.0 && $cl[0]['m']['grid'] === 0.0 && $cl[0]['ms'] >= 0 && $cl[0]['dec'] !== ''
+	&& isset($cl[0]['t'], $cl[0]['lim'], $cl[0]['eq'], $cl[0]['inf'], $cl[0]['mem'], $cl[0]['ac'], $cl[0]['ko'], $cl[0]['x']));
+check('JR1b dossier du journal : data/journal du plugin', realpath(energyManagerAudit::dir()) === realpath(journalDir()));
+check('JR1c aucune erreur au journal Jeedom', count(errors()) === 0);
+
+$jrSituation = function (array &$m) {
+	$m['pv']->event(5000);
+	$m['grid']->event(-2500);
+	$m['soc']->event(95);
+	$m['batt']->event(0);
+};
+$m = setup();
+fullInstall($m);
+config::$d['simulation'] = 1;
+$jrSituation($m);
+energyManager::runCycle(false);
+energyManager::runCycle(false);
+$cl = cycleLines();
+$s2 = count($cl) === 2 ? statuses($cl[1]) : array();
+check('JR2 simulation : chaque ordre du 1er cycle est « simule »', count($cl) === 2 && count($cl[0]['ac']) > 0 && statuses($cl[0]) === array('simule') && $cl[0]['sim'] === 1);
+check('JR2b simulation : le même ordre au cycle suivant est « repete »', in_array('repete', $s2, true) && array_diff($s2, array('simule', 'repete')) === array());
+$m = setup();
+fullInstall($m);
+$jrSituation($m);
+energyManager::runCycle(false);
+$cl = cycleLines();
+check('JR2c réel : chaque ordre est « envoye »', count($cl) === 1 && count($cl[0]['ac']) > 0 && statuses($cl[0]) === array('envoye'));
+
+$m = setup(array('pilot_active' => 0));
+energyManager::runCycle(false);
+$cl = cycleLines();
+check('JR3 interrupteur rouge : la ligne est écrite, pilotage inactif', count($cl) === 1 && $cl[0]['act'] === 0 && $cl[0]['dec'] === 'Pilotage désactivé (interrupteur rouge)');
+$m = setup(array('journal_on' => 0));
+energyManager::runCycle(false);
+check('JR3b journal détaillé décoché : aucun fichier', !is_file(journalDir() . '/' . date('Y-m-d') . '.jsonl'));
+
+$m = setup();
+if (!is_dir(dirname(journalDir()))) {
+	mkdir(dirname(journalDir()), 0777, true);
+}
+journalWipe();
+if (is_dir(journalDir())) {
+	rmdir(journalDir());
+}
+file_put_contents(journalDir(), 'un fichier à la place du dossier');
+$jrOk = true;
+try {
+	$r1 = energyManager::runCycle(false);
+	$r2 = energyManager::runCycle(false);
+	$jrOk = isset($r1['info']['decision'], $r2['info']['decision']);
+} catch (Throwable $e) {
+	$jrOk = false;
+}
+$jrMsg = array_values(array_filter(message::$lines, function ($l) { return strpos($l, 'Journal détaillé') !== false; }));
+check('JR4 écriture impossible : le pilotage continue, sans erreur au journal Jeedom', $jrOk && count(errors()) === 0);
+check('JR4b écriture impossible : une seule alerte par jour', count($jrMsg) === 1);
+journalWipe();
+
+$m = setup();
+$c = new energyManagerCmd();
+$c->setLogicalId('limit_set');
+$c->setType('action');
+$c->setEqLogic($m['main']);
+$c->execute(array('message' => 'hoy;3000'));
+$ev = array_values(array_filter(journalLines(), function ($l) { return isset($l['ev']) && $l['ev'] === 'action'; }));
+check('JR5 clic sur une commande : ligne « action » avec la commande et la valeur', count($ev) === 1 && $ev[0]['cmd'] === 'limit_set' && $ev[0]['v'] === 'hoy;3000'
+	&& $ev[0]['eq'] === (int) $m['main']->getId());
+
+$m = setup();
+$jrT = mktime(23, 59, 58, 12, 18, 2026);
+energyManagerAudit::writeCycle(array('now' => $jrT), array(), array());
+$cl = cycleLines('2026-12-18');
+check('JR6 ligne rangée au jour de son horodatage, pas de l\'heure d\'écriture', count($cl) === 1 && $cl[0]['t'] === $jrT);
+
+$m = setup();
+energyManager::runCycle(false);
+energyManager::runCycle(false);
+$all = journalLines();
+$cl = cycleLines();
+$majCfg = function ($from, $to) use ($all) {
+	$n = 0;
+	foreach ($all as $i => $l) {
+		if ($i >= $from && $i < $to && isset($l['ev'], $l['k']) && $l['ev'] === 'maj' && $l['k'] === 'cfg') {
+			$n++;
+		}
+	}
+	return $n;
+};
+$second = 0;
+foreach ($all as $i => $l) {
+	if ($i > 0 && !isset($l['ev'])) {
+		$second = $i;
+	}
+}
+check('JR7 valeurs des commandes externes à chaque ligne', count($cl) === 2 && isset($cl[0]['x'][cmd::human('Production')]) && $cl[0]['x'][cmd::human('Production')] == 2000
+	&& array_key_exists(cmd::human('Limite Hoymiles'), $cl[0]['x']) === false);
+check('JR7b mises à jour : écrites au 1er cycle, pas au 2e sans changement', $second > 0 && $majCfg(0, $second) === 1 && $majCfg($second, count($all)) === 0);
 
 echo PHP_EOL . ($fail === 0 ? 'Tous les tests passent.' : $fail . ' test(s) en échec.') . PHP_EOL;
 exit($fail === 0 ? 0 : 1);
