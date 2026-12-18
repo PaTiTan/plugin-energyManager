@@ -1521,5 +1521,46 @@ energyManagerAudit::task($ghNow, fakeGithub(array(), $calls));
 check('GH13 sans journal détaillé : la veille reçoit quand même l\'état et le journal Jeedom', puts($calls) === array('2026/12/2026-12-17/etat.json.gz', '2026/12/2026-12-17/jeedom.log.gz')
 	&& config::$d['github_last_day'] === '2026-12-17');
 
+/* ---------- Solcast : pas d'heures pour J+1 ; de minuit au premier rafraîchissement du matin (v0.30.1) ---------- */
+/**
+ * Équipement Solcast comme celui du plugin du market : heures du jour seulement (« Jour 0 entre 06h et 07h » … 20h-21h),
+ * totaux J+0 et J+1, aucune commande « Jour 1 entre … ». Toutes les valeurs récupérées à $_collect.
+ */
+function realSolcast($_collect) {
+	$sc = eqLogic::add(new eqLogic(), 'Solcast réel', array(), 'solcast');
+	$sv = function ($n, $v) use ($sc, $_collect) {
+		$c = cmd::make('SolcastR ' . $n . ' ' . $_collect, $v);
+		$c->setName($n);
+		$c->setEqLogic($sc);
+		$c->collect = $_collect;
+		return $c;
+	};
+	$sv('Prévision J+0', 8000);
+	$sv('Prévision J+0 avec plus de nuages', 5000);
+	$sv('Prévision J+1', 6000);
+	$sv('Prévision J+1 avec plus de nuages', 2000);
+	$shape = array(9 => 500, 10 => 1500, 11 => 2500, 12 => 2500, 13 => 1000);
+	for ($h = 6; $h < 21; $h++) {
+		$sv(sprintf('Jour 0 entre %02dh et %02dh', $h, $h + 1), isset($shape[$h]) ? $shape[$h] : 0);
+	}
+	$sv('Erreur de récupération des données', 0);
+	config::$d['solcast_eqlogic'] = $sc->getId();
+}
+$m = setup();
+realSolcast(date('Y-m-d', strtotime('yesterday')) . ' 20:45:00');
+class_exists('energyManagerCycle');
+$fc = energyManagerCycle::readSolcast();
+check('SC1 récupérée hier soir : le total J+1 devient celui du jour', is_array($fc) && abs((float) $fc['kwh'] - 6.0) < 1e-9 && abs((float) $fc['low_kwh'] - 2.0) < 1e-9);
+check('SC1b heures du jour réparties selon la forme d\'hier (comme « demain » avant minuit)', is_array($fc['hourly']) && abs(array_sum($fc['hourly']) - 6.0) < 1e-6
+	&& abs($fc['hourly'][11] - 1.875) < 1e-9 && abs($fc['hourly'][9] - 0.375) < 1e-9 && (float) $fc['hourly'][3] === 0.0);
+check('SC1c pas d\'avertissement « prévision horaire ignorée »', count(array_filter(log::$lines, function ($l) { return strpos($l, 'prévision horaire ignorée') !== false; })) === 0);
+check('SC1d le journal dit que les heures du jour sont estimées', count(array_filter(log::$lines, function ($l) { return strpos($l, 'heures du jour réparties selon la forme d\'hier') !== false; })) === 1);
+check('SC1e demain reste inconnu jusqu\'au prochain rafraîchissement de Solcast', $fc['tomorrow'] === null);
+$m = setup();
+realSolcast(date('Y-m-d') . ' 00:00:01');
+$fc = energyManagerCycle::readSolcast();
+check('SC2 récupérée aujourd\'hui : heures du jour telles quelles, demain réparti selon la forme du jour', abs($fc['hourly'][11] - 2.5) < 1e-9 && abs((float) $fc['kwh'] - 8.0) < 1e-9
+	&& is_array($fc['tomorrow']) && abs(array_sum($fc['tomorrow']['hourly']) - 6.0) < 1e-6 && abs($fc['tomorrow']['hourly'][11] - 1.875) < 1e-9);
+
 echo PHP_EOL . ($fail === 0 ? 'Tous les tests passent.' : $fail . ' test(s) en échec.') . PHP_EOL;
 exit($fail === 0 ? 0 : 1);

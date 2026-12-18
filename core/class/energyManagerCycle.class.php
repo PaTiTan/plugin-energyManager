@@ -1784,11 +1784,20 @@ class energyManagerCycle extends energyManager {
 		if ($shift === null) {
 			return self::solcastNone($none, 'prévision récupérée le ' . date('d/m H:i', (int) $age) . ' (plus de 1 jour) ; ' . $seen);
 		}
+		$spreadToday = false;
 		if ($shift === 1) {
-			// récupérée hier (Solcast n'a pas été rafraîchi depuis minuit) : son J+1 est la prévision d'aujourd'hui, demain est inconnu
+			// récupérée hier (Solcast n'a pas été rafraîchi depuis minuit) : son J+1 est la prévision d'aujourd'hui, demain est inconnu.
+			// Le plugin Solcast ne donne pas d'heures pour J+1 : le total J+1 est réparti selon la forme horaire d'hier, exactement
+			// comme « demain » l'était juste avant minuit (sinon le jour n'avait plus de prévision horaire jusqu'au rafraîchissement du matin).
 			$kwh = $t1['kwh'];
 			$low = $t1['low_kwh'];
-			$hourly = $t1['hourly'];
+			if (count(array_filter($t1['hourly'], 'is_numeric')) === 0) {
+				$spread = self::spreadByShape($hourly, $t1['kwh']);
+				$spreadToday = ($spread !== null);
+				$hourly = ($spread !== null) ? $spread : $t1['hourly'];
+			} else {
+				$hourly = $t1['hourly'];
+			}
 			$t1 = array('kwh' => null, 'low_kwh' => null, 'hourly' => array_fill(0, 24, null));
 		}
 		if ($kwh === null) {
@@ -1812,12 +1821,7 @@ class energyManagerCycle extends energyManager {
 		$tomorrow = null;
 		if (count(array_filter($t1['hourly'], 'is_numeric')) > 0) {
 			$tomorrow = array('kwh' => $t1['kwh'], 'low_kwh' => $t1['low_kwh'], 'hourly' => $t1['hourly']);
-		} elseif (is_numeric($t1['kwh']) && is_array($hourly) && array_sum(array_filter($hourly, 'is_numeric')) > 0) {
-			$tot = array_sum(array_filter($hourly, 'is_numeric'));
-			$spread = array();
-			foreach ($hourly as $v) {
-				$spread[] = is_numeric($v) ? (float) $v / $tot * (float) $t1['kwh'] : 0.0;
-			}
+		} elseif (is_array($hourly) && ($spread = self::spreadByShape($hourly, $t1['kwh'])) !== null) {
 			$tomorrow = array('kwh' => $t1['kwh'], 'low_kwh' => $t1['low_kwh'], 'hourly' => $spread);
 		}
 		$whyTomorrow = ($tomorrow !== null) ? null : (($shift === 1)
@@ -1826,9 +1830,28 @@ class energyManagerCycle extends energyManager {
 		self::solcastWhy($whyToday, $whyTomorrow);
 		if ((string) cache::byKey('energyManager::solcast_ok')->getValue('') !== date('YmdH')) {
 			cache::set('energyManager::solcast_ok', date('YmdH')); // une ligne par heure : le journal dit toujours où en est la prévision
-			log::add('energyManager', 'info', 'Solcast : prévision utilisée (' . $seen . ($shift === 1 ? ' ; récupérée hier, J+1 pris comme aujourd\'hui' : '') . ').');
+			log::add('energyManager', 'info', 'Solcast : prévision utilisée (' . $seen . ($shift === 1 ? ' ; récupérée hier, J+1 pris comme aujourd\'hui' : '')
+				. ($spreadToday ? ', heures du jour réparties selon la forme d\'hier (Solcast ne donne pas d\'heures pour J+1)' : '') . ').');
 		}
 		return array('kwh' => $kwh, 'low_kwh' => $low, 'hourly' => $hourly, 'tomorrow' => $tomorrow);
+	}
+
+	/**
+	 * Répartit un total (kWh) heure par heure selon une forme horaire (valeurs de Solcast d'un autre jour).
+	 * @param array<int, mixed> $_shape heure 0-23 => kWh ou null
+	 * @param mixed $_kwh total à répartir
+	 * @return array<int, float>|null 24 valeurs (0 là où la forme est vide) ; null sans total ou sans forme
+	 */
+	private static function spreadByShape(array $_shape, $_kwh) {
+		$tot = array_sum(array_filter($_shape, 'is_numeric'));
+		if (!is_numeric($_kwh) || $tot <= 0) {
+			return null;
+		}
+		$out = array();
+		foreach ($_shape as $v) {
+			$out[] = is_numeric($v) ? (float) $v / $tot * (float) $_kwh : 0.0;
+		}
+		return $out;
 	}
 
 	/**

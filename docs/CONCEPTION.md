@@ -139,7 +139,7 @@ Livré (voir le changelog) :
 
 ## 6. Points ouverts
 
-- Habitudes et prévision du lendemain (0.17) : à vérifier sur un Jeedom réel, la lecture de l'historique (`history::all`) et les noms des commandes Solcast du lendemain (« Prévision J+1 », « Prévision J+1 avec plus de nuages », « Jour 1 entre XXh et YYh »).
+- Habitudes et prévision du lendemain (0.17) : à vérifier sur un Jeedom réel, la lecture de l'historique (`history::all`). Vérifié sur un Jeedom réel (0.30.1) : le plugin Solcast du market donne « Prévision J+1 » et « Prévision J+1 avec plus de nuages », mais **aucune** commande « Jour 1 entre XXh et YYh » (heures du jour seulement, de 06 h à 21 h). Le lendemain est donc toujours le total J+1 réparti selon la forme horaire du jour, et de minuit au premier rafraîchissement du matin, le jour lui-même est le total J+1 réparti selon la forme d'hier.
 - Rendement de la batterie (0.16) : selon les compteurs choisis (côté batterie en continu, ou côté alternatif), la mesure inclut ou non les pertes du chargeur et de l'onduleur ; à confirmer sur une installation réelle.
 - Climatisation tri-split : codée en 0.15, à valider sur la clim réelle (consigne de repos pièce ∓ 1 °C : la clim coupe-t-elle bien son compresseur sans s'arrêter ? délai d'écho de l'ESP à confirmer) ; mise en service en simulation d'abord. Essai réel en attente de journées ensoleillées (avec la mesure de puissance du capteur externe).
 - Prévisions : Solcast en place pour le ballon (0.12) ; MeteoFull réservé à la clim et aux radiateurs ; la prévision J+1 de Solcast sert au plan de demain (0.17).
