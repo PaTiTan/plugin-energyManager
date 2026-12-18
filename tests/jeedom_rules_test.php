@@ -94,6 +94,37 @@ foreach (array('core/ajax/energyManager.ajax.php', 'plugin_info/configuration.ph
 	check('R-LOAD ' . $f . ' : la classe du plugin est chargée avant ses classes d\'aide', $first < 0 || ($load !== false && $load < $first));
 }
 
+// instantané du journal détaillé : chaque clé de cache écrite par le plugin doit être listée dans energyManagerJournal,
+// sinon elle manquerait à l'audit sans que personne ne s'en aperçoive
+require_once __DIR__ . '/../core/class/energyManagerJournal.class.php';
+$listed = array_merge(energyManagerJournal::CACHE_FIXED, energyManagerJournal::CACHE_BY_EQ, energyManagerJournal::CACHE_BY_LIMIT, energyManagerJournal::CACHE_SKIPPED);
+$srcFiles = array();
+foreach (array('core', 'plugin_info', 'desktop') as $dir) {
+	$it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator(__DIR__ . '/../' . $dir, FilesystemIterator::SKIP_DOTS));
+	foreach ($it as $f) {
+		if (substr($f->getFilename(), -4) === '.php') {
+			$srcFiles[] = $f->getPathname();
+		}
+	}
+}
+$unlisted = array();
+foreach ($srcFiles as $f) {
+	preg_match_all("/'energyManager::([a-zA-Z0-9_:]+)'/", (string) file_get_contents($f), $ck);
+	foreach (array_unique($ck[1]) as $x) {
+		$ok = false;
+		foreach ($listed as $L) {
+			if ($x === $L || strpos($L, $x) === 0 || (substr($L, -2) === '::' && strpos($x, $L) === 0)) {
+				$ok = true;
+				break;
+			}
+		}
+		if (!$ok) {
+			$unlisted[] = $x;
+		}
+	}
+}
+check('R-CACHE clés de cache listées pour l\'instantané' . ($unlisted ? ' (manque : ' . implode(', ', array_unique($unlisted)) . ')' : ''), count($srcFiles) > 10 && $unlisted === array());
+
 $info = json_decode((string) file_get_contents(__DIR__ . '/../plugin_info/info.json'), true);
 check('R-INFO plugin_info/info.json est un JSON valide avec id et version', is_array($info) && ($info['id'] ?? '') === 'energyManager' && preg_match('/^\d+\.\d+\.\d+$/', (string) ($info['version'] ?? '')) === 1);
 
