@@ -28,6 +28,17 @@ function energyManager_install() {
 	} catch (Throwable $e) {
 		log::add('energyManager', 'error', 'Installation : ' . $e->getMessage() . ' (' . basename($e->getFile()) . ':' . $e->getLine() . ')');
 	}
+	energyManager_journalCron();
+}
+
+/** Tâche Jeedom du journal détaillé (rangement des fichiers, envoi vers GitHub) : toutes les heures à hh:05. */
+function energyManager_journalCron() {
+	try {
+		class_exists('energyManager'); // charge la classe du plugin et son chargeur des classes d'aide
+		energyManagerAudit::ensureCron();
+	} catch (Throwable $e) {
+		log::add('energyManager', 'error', 'Tâche du journal détaillé : ' . $e->getMessage() . ' (' . basename($e->getFile()) . ':' . $e->getLine() . ')');
+	}
 }
 
 function energyManager_update() {
@@ -50,6 +61,7 @@ function energyManager_update() {
 			log::add('energyManager', 'error', 'Mise à jour de « ' . $eq->getName() . ' » : ' . $e->getMessage() . ' (' . basename($e->getFile()) . ':' . $e->getLine() . ')');
 		}
 	}
+	energyManager_journalCron();
 }
 
 /**
@@ -57,7 +69,7 @@ function energyManager_update() {
  * enregistrée sans y toucher les désactiverait (case vide = 0).
  */
 function energyManager_defaults() {
-	foreach (array('inv_zero_ecs_edf', 'grey_hold') as $k) {
+	foreach (array('inv_zero_ecs_edf', 'grey_hold', 'journal_on') as $k) {
 		$v = config::byKey($k, 'energyManager', '');
 		if ($v === '' || $v === null) {
 			config::save($k, 1, 'energyManager');
@@ -81,8 +93,10 @@ function energyManager_defaults() {
 }
 
 function energyManager_remove() {
-	$cron = cron::byClassAndFunction('energyManager', 'daemon');
-	if (is_object($cron)) {
-		$cron->remove();
+	foreach (array('daemon', 'journalTask') as $fn) {
+		$cron = cron::byClassAndFunction('energyManager', $fn);
+		if (is_object($cron)) {
+			$cron->remove();
+		}
 	}
 }

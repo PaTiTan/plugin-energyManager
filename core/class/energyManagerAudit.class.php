@@ -182,6 +182,307 @@ class energyManagerAudit extends energyManager {
 		return $out;
 	}
 
+	/* ****************************** Envoi vers GitHub ***************************** */
+
+	/** Texte de refus quand le dépôt est public (les données révèlent les habitudes du foyer). */
+	const PUBLIC_REFUSED = 'dépôt public : envoi refusé (les données révèlent les habitudes du foyer)';
+
+	/**
+	 * Tâche horaire (hh:05, tâche Jeedom propre au plugin) : compresse les jours terminés, purge au-delà de 7 jours, puis envoie
+	 * chaque jour terminé pas encore envoyé (rattrapage), l'état et le journal Jeedom avec le dernier. Un échec est retenté l'heure suivante.
+	 */
+	public static function task($_now, ?callable $_http = null) {
+		$_now = (int) $_now;
+		$today = energyManagerJournal::dayOf($_now);
+		try {
+			self::compressClosedDays($today);
+			self::purge($today);
+		} catch (Throwable $e) {
+			log::add('energyManager', 'warning', 'Journal détaillé : rangement des fichiers impossible (' . $e->getMessage() . ').');
+		}
+		if ((string) self::cfg('github_on', 0) !== '1') {
+			return;
+		}
+		try {
+			self::sendDays($_now, $today, $_http);
+		} catch (Throwable $e) {
+			log::add('energyManager', 'error', 'Envoi GitHub : ' . $e->getMessage());
+		}
+		// la veille n'est toujours pas envoyée en début d'après-midi : on prévient (une alerte par jour au plus)
+		$yesterday = energyManagerJournal::dayOf((int) strtotime($today . ' 12:00:00 -1 day'));
+		if ((int) date('G', $_now) >= 12 && (string) self::cfg('github_last_day', '') < $yesterday) {
+			$err = (string) self::cfg('github_last_err', '');
+			self::alertOnce('Envoi GitHub : la journée du ' . $yesterday . ' n\'est pas encore envoyée' . ($err !== '' ? ' (' . $err . ')' : '') . '.', $_now);
+		}
+	}
+
+	/**
+	 * Bouton « Envoyer maintenant » : journal du jour en cours, état et journal Jeedom, dans le dossier du jour (l'envoi de la nuit
+	 * les remplacera par la journée complète). Ne demande pas que l'envoi quotidien soit coché : il sert aussi de test.
+	 * @return array{ok: bool, text: string}
+	 */
+	public static function sendNow($_now, ?callable $_http = null) {
+		$_now = (int) $_now;
+		@set_time_limit(300);
+		$gh = self::client($_http);
+		if ($gh === null) {
+			return array('ok' => false, 'text' => 'Renseigne le dépôt GitHub (privé) et le jeton, puis sauvegarde la configuration.');
+		}
+		$lock = self::lock();
+		if ($lock === null) {
+			return array('ok' => false, 'text' => 'Un envoi est déjà en cours, réessaie dans une minute.');
+		}
+		try {
+			$err = self::repoCheck($gh, $_now, false);
+			if ($err === '') {
+				$day = energyManagerJournal::dayOf($_now);
+				$files = array();
+				$j = self::dayFile($day);
+				if ($j !== null) {
+					$files['journal.jsonl.gz'] = $j;
+				}
+				$files += self::stateFiles($_now);
+				$err = self::upload($gh, $day, $files, 'energyManager : envoi immédiat ' . date('Y-m-d H:i', $_now), $_now);
+			}
+		} catch (Throwable $e) {
+			$err = 'erreur interne : ' . $e->getMessage();
+		} finally {
+			self::unlock($lock);
+		}
+		config::save('github_last_err', $err, 'energyManager');
+		if ($err !== '') {
+			return array('ok' => false, 'text' => 'Envoi impossible : ' . $err . '.');
+		}
+		config::save('github_last_ok', date('Y-m-d H:i', $_now), 'energyManager');
+		return array('ok' => true, 'text' => 'Envoyé à ' . date('H:i', $_now) . ' dans ' . dirname(energyManagerJournal::repoPath(energyManagerJournal::dayOf($_now), 'x')) . '/.');
+	}
+
+	/** Tâche Jeedom de l'envoi (energyManager::journalTask, hh:05), créée ou corrigée à l'installation et à la mise à jour. */
+	public static function ensureCron() {
+		$c = cron::byClassAndFunction('energyManager', 'journalTask');
+		if (!is_object($c)) {
+			$c = new cron();
+			$c->setClass('energyManager');
+			$c->setFunction('journalTask');
+		}
+		$c->setEnable(1);
+		$c->setDeamon(0);
+		$c->setSchedule('5 * * * *');
+		$c->setTimeout(10);
+		$c->save();
+	}
+
+	private static function sendDays($_now, $_today, ?callable $_http) {
+		$gh = self::client($_http);
+		if ($gh === null) {
+			config::save('github_last_err', 'dépôt ou jeton GitHub non renseigné', 'energyManager');
+			return;
+		}
+		$lock = self::lock();
+		if ($lock === null) {
+			return; // le bouton « Envoyer maintenant » est en train d'envoyer : on réessaiera l'heure suivante
+		}
+		try {
+			$err = self::repoCheck($gh, $_now, true);
+			if ($err !== '') {
+				config::save('github_last_err', $err, 'energyManager');
+				return;
+			}
+			$yesterday = energyManagerJournal::dayOf((int) strtotime($_today . ' 12:00:00 -1 day'));
+			$days = energyManagerJournal::daysToSend(array_merge(self::localDays(), array($yesterday)), (string) self::cfg('github_last_day', ''), $_today);
+			$last = count($days) - 1;
+			foreach ($days as $i => $day) {
+				$files = array();
+				$j = self::dayFile($day);
+				if ($j !== null) {
+					$files['journal.jsonl.gz'] = $j;
+				}
+				if ($i === $last) {
+					$files += self::stateFiles($_now);
+				}
+				$err = self::upload($gh, $day, $files, 'energyManager : journée ' . $day, $_now);
+				if ($err !== '') {
+					config::save('github_last_err', $err, 'energyManager');
+					log::add('energyManager', 'warning', 'Envoi GitHub de la journée du ' . $day . ' : ' . $err . ' (nouvel essai dans une heure).');
+					return;
+				}
+				config::save('github_last_day', $day, 'energyManager');
+				config::save('github_last_ok', date('Y-m-d H:i', $_now), 'energyManager');
+				config::save('github_last_err', '', 'energyManager');
+				log::add('energyManager', 'info', 'Envoi GitHub : journée du ' . $day . ' envoyée (' . implode(', ', array_keys($files)) . ').');
+			}
+		} finally {
+			self::unlock($lock);
+		}
+	}
+
+	/** Client GitHub d'après la configuration ; null si le dépôt ou le jeton manque. */
+	private static function client(?callable $_http) {
+		$repo = energyManagerGithub::normalizeRepo((string) self::cfg('github_repo', ''));
+		$token = trim((string) self::cfg('github_token', ''));
+		if ($repo === '' || $token === '') {
+			return null;
+		}
+		return new energyManagerGithub($repo, $token, $_http);
+	}
+
+	/**
+	 * Dépôt lisible et privé ? '' si oui, sinon le texte de l'erreur ; jeton refusé, dépôt introuvable ou public : alerte du jour.
+	 */
+	private static function repoCheck(energyManagerGithub $_gh, $_now, $_alert) {
+		$r = $_gh->repo();
+		if (!$r['ok']) {
+			if ($_alert && in_array($r['code'], array(401, 403, 404), true)) {
+				self::alertOnce('Envoi GitHub impossible : ' . $r['error'] . '.', $_now);
+			}
+			return $r['error'];
+		}
+		if ($r['private'] !== true) {
+			if ($_alert) {
+				self::alertOnce('Envoi GitHub refusé : ' . self::PUBLIC_REFUSED . '.', $_now);
+			}
+			return self::PUBLIC_REFUSED;
+		}
+		return '';
+	}
+
+	/**
+	 * Dépose les fichiers d'un jour. Un fichier anormalement gros est sauté (alerte), les autres partent.
+	 * @param array<string, string> $_files nom => contenu compressé
+	 * @return string '' si tout est parti, sinon le texte de la première erreur
+	 */
+	private static function upload(energyManagerGithub $_gh, $_day, array $_files, $_message, $_now) {
+		foreach ($_files as $name => $bytes) {
+			$path = energyManagerJournal::repoPath($_day, $name);
+			if (energyManagerJournal::tooBig(strlen($bytes))) {
+				self::alertOnce('Envoi GitHub : ' . $path . ' fait ' . round(strlen($bytes) / 1048576) . ' Mo compressé, il n\'est pas envoyé (anormal).', $_now);
+				continue;
+			}
+			$r = $_gh->put($path, $bytes, $_message);
+			if (!$r['ok']) {
+				return $r['error'];
+			}
+		}
+		return '';
+	}
+
+	/**
+	 * État et journal Jeedom, compressés.
+	 * @return array<string, string>
+	 */
+	private static function stateFiles($_now) {
+		$state = json_encode(self::snapshot($_now), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE | JSON_PARTIAL_OUTPUT_ON_ERROR | JSON_PRESERVE_ZERO_FRACTION);
+		return array('etat.json.gz' => (string) gzencode((string) $state, 6), 'jeedom.log.gz' => (string) gzencode(self::jeedomLog(), 6));
+	}
+
+	/** Journal compressé d'un jour (fichier .gz du jour terminé, ou fichier du jour en cours compressé à la volée) ; null s'il n'existe pas. */
+	private static function dayFile($_day) {
+		$gz = self::dir() . '/' . $_day . '.jsonl.gz';
+		$raw = self::dir() . '/' . $_day . '.jsonl';
+		if (is_file($gz) && !is_file($raw)) {
+			return (string) file_get_contents($gz);
+		}
+		if (is_file($raw)) {
+			$prev = is_file($gz) ? (string) gzdecode((string) file_get_contents($gz)) : '';
+			return self::gzFile($raw, $prev);
+		}
+		return null;
+	}
+
+	/** Compresse un fichier par morceaux (un journal du jour peut peser des dizaines de Mo), précédé de $_prefix. */
+	private static function gzFile($_path, $_prefix = '') {
+		$z = deflate_init(ZLIB_ENCODING_GZIP, array('level' => 6));
+		$out = ($_prefix !== '') ? (string) deflate_add($z, $_prefix, ZLIB_NO_FLUSH) : '';
+		$h = fopen($_path, 'rb');
+		if ($h !== false) {
+			while (!feof($h)) {
+				$chunk = fread($h, 1048576);
+				if ($chunk === false) {
+					break;
+				}
+				$out .= (string) deflate_add($z, $chunk, ZLIB_NO_FLUSH);
+			}
+			fclose($h);
+		}
+		return $out . (string) deflate_add($z, '', ZLIB_FINISH);
+	}
+
+	/** Jours terminés : AAAA-MM-JJ.jsonl compressé en AAAA-MM-JJ.jsonl.gz (un .gz déjà là est complété). */
+	private static function compressClosedDays($_today) {
+		$list = glob(self::dir() . '/????-??-??.jsonl');
+		foreach (is_array($list) ? $list : array() as $f) {
+			$day = basename((string) $f, '.jsonl');
+			if ($day >= $_today) {
+				continue;
+			}
+			$gz = self::dayFile($day);
+			$tmp = self::dir() . '/' . $day . '.jsonl.gz.tmp';
+			if ($gz !== null && file_put_contents($tmp, $gz) !== false && rename($tmp, self::dir() . '/' . $day . '.jsonl.gz')) {
+				unlink((string) $f);
+			}
+		}
+	}
+
+	/** Supprime les jours de plus de 7 jours. */
+	private static function purge($_today) {
+		foreach (energyManagerJournal::toPurge(self::localDays(), $_today) as $day) {
+			foreach (array('.jsonl', '.jsonl.gz') as $ext) {
+				if (is_file(self::dir() . '/' . $day . $ext)) {
+					unlink(self::dir() . '/' . $day . $ext);
+				}
+			}
+		}
+	}
+
+	/**
+	 * Jours présents sur le serveur.
+	 * @return string[]
+	 */
+	private static function localDays() {
+		$out = array();
+		$list = glob(self::dir() . '/????-??-??.jsonl*');
+		foreach (is_array($list) ? $list : array() as $f) {
+			if (preg_match('/(\d{4}-\d{2}-\d{2})\.jsonl(\.gz)?$/', (string) $f, $m)) {
+				$out[$m[1]] = true;
+			}
+		}
+		return array_keys($out);
+	}
+
+	/** Verrou des envois (nuit et bouton) ; null s'il est déjà pris. @return resource|null */
+	private static function lock() {
+		$dir = self::dir();
+		if (!is_dir($dir) && (file_exists($dir) || (!@mkdir($dir, 0775, true) && !is_dir($dir)))) {
+			return null;
+		}
+		$h = @fopen($dir . '/send.lock', 'c');
+		if ($h === false) {
+			return null;
+		}
+		if (!flock($h, LOCK_EX | LOCK_NB)) {
+			fclose($h);
+			return null;
+		}
+		return $h;
+	}
+
+	/** @param resource $_h */
+	private static function unlock($_h) {
+		flock($_h, LOCK_UN);
+		fclose($_h);
+	}
+
+	/** Alerte d'envoi : une par jour au plus (journal Jeedom, message, Discord). */
+	private static function alertOnce($_text, $_now) {
+		$day = energyManagerJournal::dayOf((int) $_now);
+		if ((string) cache::byKey('energyManager::journal_alert')->getValue('') === $day) {
+			log::add('energyManager', 'warning', $_text);
+			return;
+		}
+		cache::set('energyManager::journal_alert', $day);
+		self::notify('warning', $_text);
+	}
+
 	/* ****************************** Instantané ***************************** */
 
 	/**

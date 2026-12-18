@@ -1359,5 +1359,166 @@ check('SN5 état interne : cache décodé, sans les horodatages d\'alerte', isse
 file_put_contents(dirname($cls, 4) . '/log/energyManager', "[info] ligne du journal\n");
 check('SN6 journal Jeedom du plugin lu tel quel', energyManagerAudit::jeedomLog() === "[info] ligne du journal\n");
 
+/* ---------- Envoi vers GitHub : nuit, rattrapage, envoi immédiat, tâche Jeedom (v0.30) ---------- */
+/**
+ * Faux GitHub : dépôt privé, fichiers absents, dépôt accepté ; $_opt : 'repo' => code de la lecture du dépôt, 'public' => true,
+ * 'put' => code du dépôt d'un fichier. $_calls garde chaque requête.
+ */
+function fakeGithub(array $_opt, array &$_calls) {
+	return function ($method, $url, array $headers, $body) use ($_opt, &$_calls) {
+		$_calls[] = array('method' => $method, 'url' => $url, 'headers' => $headers, 'body' => $body);
+		if ($method === 'GET' && substr($url, -strlen('/repos/o/r')) === '/repos/o/r') {
+			if (isset($_opt['repo'])) {
+				return array('code' => $_opt['repo'], 'body' => '', 'error' => '');
+			}
+			return array('code' => 200, 'body' => json_encode(array('private' => empty($_opt['public']))), 'error' => '');
+		}
+		if ($method === 'GET') {
+			return array('code' => 404, 'body' => '', 'error' => '');
+		}
+		return isset($_opt['put']) ? array('code' => $_opt['put'], 'body' => '', 'error' => '') : array('code' => 201, 'body' => '{}', 'error' => '');
+	};
+}
+/** Chemins des fichiers déposés (PUT), dans l'ordre. */
+function puts(array $_calls) {
+	$out = array();
+	foreach ($_calls as $c) {
+		if ($c['method'] === 'PUT') {
+			$out[] = substr($c['url'], strpos($c['url'], '/contents/') + strlen('/contents/'));
+		}
+	}
+	return $out;
+}
+/** Contenu décompressé du fichier déposé à ce chemin. */
+function putContent(array $_calls, $_path) {
+	foreach ($_calls as $c) {
+		if ($c['method'] === 'PUT' && substr($c['url'], -strlen($_path)) === $_path) {
+			$b = json_decode((string) $c['body'], true);
+			return (string) gzdecode(base64_decode($b['content']));
+		}
+	}
+	return null;
+}
+function journalFile($_name, $_content = "{\"t\":1}\n") {
+	if (!is_dir(journalDir())) {
+		mkdir(journalDir(), 0777, true);
+	}
+	file_put_contents(journalDir() . '/' . $_name, $_content);
+}
+function sendAlerts() {
+	return array_values(array_filter(message::$lines, function ($l) { return strpos($l, 'Envoi GitHub') !== false; }));
+}
+$ghCfg = array('github_on' => 1, 'github_repo' => 'o/r', 'github_token' => 'ghp_test_secret');
+$ghNow = mktime(0, 5, 0, 12, 18, 2026);
+
+$m = setup($ghCfg);
+journalFile('2026-12-16.jsonl', "{\"t\":16}\n");
+journalFile('2026-12-17.jsonl', "{\"t\":17}\n");
+journalFile('2026-12-18.jsonl', "{\"t\":18}\n");
+$calls = array();
+energyManagerAudit::task($ghNow, fakeGithub(array(), $calls));
+check('GH1 jours terminés compressés', is_file(journalDir() . '/2026-12-16.jsonl.gz') && is_file(journalDir() . '/2026-12-17.jsonl.gz')
+	&& !is_file(journalDir() . '/2026-12-16.jsonl') && !is_file(journalDir() . '/2026-12-17.jsonl'));
+check('GH1b envoi dans l\'ordre ; état et journal Jeedom avec le dernier jour', puts($calls) === array('2026/12/2026-12-16/journal.jsonl.gz', '2026/12/2026-12-17/journal.jsonl.gz',
+	'2026/12/2026-12-17/etat.json.gz', '2026/12/2026-12-17/jeedom.log.gz'));
+check('GH1c contenu du journal intact', putContent($calls, '2026-12-16/journal.jsonl.gz') === "{\"t\":16}\n");
+check('GH1d dernier jour envoyé, heure du succès, pas d\'erreur', config::$d['github_last_day'] === '2026-12-17' && config::$d['github_last_ok'] === '2026-12-18 00:05'
+	&& config::$d['github_last_err'] === '' && count(sendAlerts()) === 0);
+check('GH2 jour en cours ni compressé ni envoyé', is_file(journalDir() . '/2026-12-18.jsonl') && !is_file(journalDir() . '/2026-12-18.jsonl.gz')
+	&& count(array_filter(puts($calls), function ($p) { return strpos($p, '2026-12-18') !== false; })) === 0);
+$calls = array();
+energyManagerAudit::task($ghNow + 3600, fakeGithub(array(), $calls));
+check('GH2b passage suivant : rien de nouveau, aucun dépôt', puts($calls) === array());
+
+$m = setup(array('github_on' => 0));
+journalFile('2026-12-10.jsonl.gz', gzencode('x'));
+journalFile('2026-12-11.jsonl.gz', gzencode('x'));
+journalFile('2026-12-17.jsonl');
+$calls = array();
+energyManagerAudit::task($ghNow, fakeGithub(array(), $calls));
+check('GH3 purge : plus de 7 jours supprimés, le 7e gardé', !is_file(journalDir() . '/2026-12-10.jsonl.gz') && is_file(journalDir() . '/2026-12-11.jsonl.gz'));
+check('GH7 envoi désactivé : aucune requête, compression faite quand même', count($calls) === 0 && is_file(journalDir() . '/2026-12-17.jsonl.gz'));
+
+$m = setup($ghCfg);
+journalFile('2026-12-17.jsonl');
+$calls = array();
+energyManagerAudit::task($ghNow, fakeGithub(array('public' => true), $calls));
+check('GH4 dépôt public : rien d\'envoyé, erreur et alerte', puts($calls) === array() && strpos(config::$d['github_last_err'], 'dépôt public') === 0 && count(sendAlerts()) === 1);
+energyManagerAudit::task($ghNow + 3600, fakeGithub(array('public' => true), $calls));
+check('GH4b même jour : pas de deuxième alerte', count(sendAlerts()) === 1);
+
+$m = setup($ghCfg);
+journalFile('2026-12-17.jsonl');
+$calls = array();
+energyManagerAudit::task($ghNow, fakeGithub(array('repo' => 401), $calls));
+check('GH5 jeton refusé : rien d\'envoyé, erreur exacte, une alerte', puts($calls) === array() && config::$d['github_last_err'] === 'jeton GitHub refusé ou expiré (401)' && count(sendAlerts()) === 1);
+
+$m = setup($ghCfg);
+journalFile('2026-12-16.jsonl');
+journalFile('2026-12-17.jsonl');
+$calls = array();
+energyManagerAudit::task($ghNow, fakeGithub(array('put' => 500), $calls));
+check('GH6 GitHub en panne : arrêt au premier échec, rien de marqué envoyé', count(puts($calls)) === 1 && (string) config::byKey('github_last_day', 'energyManager', '') === ''
+	&& config::$d['github_last_err'] === 'GitHub a répondu 500');
+$calls = array();
+energyManagerAudit::task($ghNow + 3600, fakeGithub(array(), $calls));
+check('GH6b GitHub rétabli : les deux jours rattrapés', in_array('2026/12/2026-12-16/journal.jsonl.gz', puts($calls), true) && in_array('2026/12/2026-12-17/journal.jsonl.gz', puts($calls), true)
+	&& config::$d['github_last_day'] === '2026-12-17');
+
+$m = setup($ghCfg);
+journalFile('2026-12-17.jsonl');
+journalFile('send.lock', '');
+$lockH = fopen(journalDir() . '/send.lock', 'c');
+flock($lockH, LOCK_EX);
+$calls = array();
+$sn = energyManagerAudit::sendNow($ghNow, fakeGithub(array(), $calls));
+energyManagerAudit::task($ghNow, fakeGithub(array(), $calls));
+check('GH8 envoi déjà en cours : refusé poliment, aucune requête', $sn['ok'] === false && $sn['text'] === 'Un envoi est déjà en cours, réessaie dans une minute.' && count($calls) === 0);
+flock($lockH, LOCK_UN);
+fclose($lockH);
+
+$m = setup(array('github_repo' => 'https://github.com/o/r', 'github_token' => 'ghp_test_secret', 'github_last_day' => '2026-12-16',
+	'discord_webhook' => 'https://discord.com/api/webhooks/1/secret'));
+journalFile('2026-12-18.jsonl', "{\"t\":18}\n");
+$calls = array();
+$sn = energyManagerAudit::sendNow($ghNow, fakeGithub(array(), $calls));
+check('GH9 envoi immédiat (sans l\'envoi quotidien coché) : dossier du jour en cours', $sn['ok'] === true && strpos($sn['text'], 'Envoyé à 00:05') === 0
+	&& puts($calls) === array('2026/12/2026-12-18/journal.jsonl.gz', '2026/12/2026-12-18/etat.json.gz', '2026/12/2026-12-18/jeedom.log.gz')
+	&& putContent($calls, '2026-12-18/journal.jsonl.gz') === "{\"t\":18}\n");
+check('GH9b envoi immédiat : le dernier jour envoyé la nuit ne bouge pas', config::$d['github_last_day'] === '2026-12-16' && config::$d['github_last_ok'] === '2026-12-18 00:05');
+$etat = (string) putContent($calls, '2026-12-18/etat.json.gz');
+$leak = false;
+foreach (array_merge(log::$lines, message::$lines, array((string) config::byKey('github_last_err', 'energyManager', ''), $etat)) as $l) {
+	if (strpos($l, 'ghp_test_secret') !== false || strpos($l, 'webhooks/1/secret') !== false) {
+		$leak = true;
+	}
+}
+check('GH10 jeton et URL du webhook absents des journaux, messages, erreurs et de l\'état envoyé', !$leak && strpos($etat, '"reglages"') !== false);
+$sn = energyManagerAudit::sendNow($ghNow, fakeGithub(array('repo' => 404), $calls));
+check('GH10b envoi immédiat en échec : texte clair', $sn['ok'] === false && strpos($sn['text'], 'dépôt GitHub introuvable (404)') !== false);
+$m = setup(array('github_token' => 'ghp_test_secret'));
+$sn = energyManagerAudit::sendNow($ghNow, fakeGithub(array(), $calls));
+check('GH10c envoi immédiat sans dépôt : on dit quoi renseigner', $sn['ok'] === false && strpos($sn['text'], 'dépôt') !== false);
+
+$m = setup();
+energyManagerAudit::ensureCron();
+energyManagerAudit::ensureCron();
+$jc = array_values(array_filter(cron::$all, function ($c) { return $c->class === 'energyManager' && $c->function === 'journalTask'; }));
+check('GH11 tâche Jeedom unique, toutes les heures à hh:05', count($jc) === 1 && $jc[0]->schedule === '5 * * * *' && $jc[0]->enable === 1 && $jc[0]->deamon === 0
+	&& method_exists('energyManager', 'journalTask'));
+
+$m = setup(array_merge($ghCfg, array('github_last_day' => '2026-12-16')));
+journalFile('2026-12-17.jsonl');
+$calls = array();
+energyManagerAudit::task(mktime(13, 5, 0, 12, 18, 2026), fakeGithub(array('put' => 500), $calls));
+$al = sendAlerts();
+check('GH12 après midi, la veille toujours pas envoyée : une alerte', count($al) === 1 && strpos($al[0], 'la journée du 2026-12-17 n\'est pas encore envoyée') !== false);
+
+$m = setup(array_merge($ghCfg, array('journal_on' => 0, 'github_last_day' => '2026-12-16')));
+$calls = array();
+energyManagerAudit::task($ghNow, fakeGithub(array(), $calls));
+check('GH13 sans journal détaillé : la veille reçoit quand même l\'état et le journal Jeedom', puts($calls) === array('2026/12/2026-12-17/etat.json.gz', '2026/12/2026-12-17/jeedom.log.gz')
+	&& config::$d['github_last_day'] === '2026-12-17');
+
 echo PHP_EOL . ($fail === 0 ? 'Tous les tests passent.' : $fail . ' test(s) en échec.') . PHP_EOL;
 exit($fail === 0 ? 0 : 1);

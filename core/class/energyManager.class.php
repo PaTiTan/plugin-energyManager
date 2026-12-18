@@ -231,6 +231,11 @@ class energyManager extends eqLogic {
 		return energyManagerCycle::runCycle($_dry);
 	}
 
+	/** Tâche Jeedom du journal détaillé (hh:05) : rangement des fichiers et envoi vers GitHub, hors du démon. */
+	public static function journalTask($_options = null) {
+		energyManagerAudit::task(time());
+	}
+
 	/** Un tour de boucle du démon (Jeedom le rappelle toutes les "cycle" secondes). */
 	public static function daemon() {
 		try {

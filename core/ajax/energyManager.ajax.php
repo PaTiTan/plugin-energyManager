@@ -36,6 +36,11 @@ try {
 		ajax::success();
 	}
 
+	/* Journal détaillé : envoi immédiat vers le dépôt GitHub privé (jour en cours, état, journal Jeedom). */
+	if (init('action') == 'journal_send_now') {
+		ajax::success(energyManagerAudit::sendNow(time()));
+	}
+
 	/* Équipement clim : commandes retrouvées sur l'équipement jMQTT choisi (rôle => libellé, trouvée, nom de la commande). */
 	if (init('action') == 'clim_detect') {
 		$det = energyManager::climCommandsById((int) init('eqlogic'));

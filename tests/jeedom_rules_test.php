@@ -88,7 +88,7 @@ foreach (array_unique($cm[1]) as $cls) {
 check('classes utilisées par energyManager.class.php : chargeur à la demande enregistré et fichiers présents' . ($missingReq ? ' (manque : ' . implode(', ', $missingReq) . ')' : ''),
 	count($missingReq) === 0 && strpos($src, 'spl_autoload_register(') !== false);
 // hors de la classe du plugin (ajax, page de configuration), elle doit être chargée avant toute classe d'aide : sinon le chargeur n'existe pas encore
-foreach (array('core/ajax/energyManager.ajax.php', 'plugin_info/configuration.php') as $f) {
+foreach (array('core/ajax/energyManager.ajax.php', 'plugin_info/configuration.php', 'plugin_info/install.php') as $f) {
 	$t = (string) file_get_contents(__DIR__ . '/../' . $f);
 	$first = preg_match('/\benergyManager[A-Z][A-Za-z]*::/', $t, $mm2, PREG_OFFSET_CAPTURE) ? $mm2[0][1] : -1;
 	$load = strpos($t, "class_exists('energyManager')");
