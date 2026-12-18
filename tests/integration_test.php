@@ -1506,6 +1506,7 @@ energyManagerAudit::ensureCron();
 $jc = array_values(array_filter(cron::$all, function ($c) { return $c->class === 'energyManager' && $c->function === 'journalTask'; }));
 check('GH11 tâche Jeedom unique, toutes les heures à hh:05', count($jc) === 1 && $jc[0]->schedule === '5 * * * *' && $jc[0]->enable === 1 && $jc[0]->deamon === 0
 	&& method_exists('energyManager', 'journalTask'));
+check('GH11b journal exclu des sauvegardes de Jeedom (déjà envoyé vers GitHub)', energyManager::backupExclude() === array('data/journal'));
 
 $m = setup(array_merge($ghCfg, array('github_last_day' => '2026-12-16')));
 journalFile('2026-12-17.jsonl');

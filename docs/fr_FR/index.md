@@ -191,7 +191,7 @@ Le journal Jeedom ne garde que ses 500 dernières lignes et l'historique de Jeed
 - **une ligne « maj »** quand une donnée lente change (et au premier cycle de chaque jour) : configuration du moteur, prévision Solcast heure par heure d'aujourd'hui et de demain, consommation habituelle, saison, plan, plan du ballon, bilan, dialogue, habitudes, réserve de nuit, rendement batterie, limites, énergie du jour, vacances ;
 - **une ligne « action »** à chaque commande du plugin exécutée (widget, scénario) : quoi, sur quel équipement, avec quelle valeur ; et une ligne « erreur_cycle » si un cycle entier échoue.
 
-Les fichiers sont dans le dossier `data/journal` du plugin, un par jour (`AAAA-MM-JJ.jsonl`, une ligne JSON par enregistrement), compressés une fois la journée terminée (`.jsonl.gz`) et gardés **7 jours**. Compter environ 40 Mo par jour en clair et quelques Mo une fois compressé. Une écriture impossible (disque plein, droits) n'arrête jamais le pilotage : une alerte par jour au plus.
+Les fichiers sont dans le dossier `data/journal` du plugin, un par jour (`AAAA-MM-JJ.jsonl`, une ligne JSON par enregistrement), compressés une fois la journée terminée (`.jsonl.gz`) et gardés **7 jours**. Ce dossier est exclu des sauvegardes de Jeedom, pour ne pas les alourdir. Compter environ 40 Mo par jour en clair et quelques Mo une fois compressé. Une écriture impossible (disque plein, droits) n'arrête jamais le pilotage : une alerte par jour au plus.
 
 **Envoi vers un dépôt GitHub privé** :
 

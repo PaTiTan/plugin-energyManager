@@ -231,6 +231,15 @@ class energyManager extends eqLogic {
 		return energyManagerCycle::runCycle($_dry);
 	}
 
+	/**
+	 * Dossiers du plugin exclus des sauvegardes de Jeedom : le journal détaillé (plusieurs dizaines de Mo) gonflerait chaque
+	 * sauvegarde et la sauvegarde en ligne ; il est déjà envoyé vers GitHub.
+	 * @return string[]
+	 */
+	public static function backupExclude() {
+		return array('data/journal');
+	}
+
 	/** Tâche Jeedom du journal détaillé (hh:05) : rangement des fichiers et envoi vers GitHub, hors du démon. */
 	public static function journalTask($_options = null) {
 		energyManagerAudit::task(time());

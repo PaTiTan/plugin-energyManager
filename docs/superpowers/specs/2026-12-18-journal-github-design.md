@@ -73,7 +73,7 @@ Le plugin tiendra donc **son propre journal, à la résolution du cycle**, et po
 ### 1. Journal détaillé
 
 - **Écriture** : à la fin de chaque cycle du démon, dans tous les cas (réel, simulation, pilotage désactivé), dans une étape isolée comme les autres (`guard`). Une erreur d'écriture ne touche jamais au pilotage ; elle est signalée au plus une fois par jour.
-- **Fichier** : `data/journal/AAAA-MM-JJ.jsonl` (date locale de Jeedom), une ligne JSON par enregistrement, ajout avec verrou. Le jour terminé est compressé en `.jsonl.gz`. Les fichiers de plus de 7 jours sont supprimés.
+- **Fichier** : `data/journal/AAAA-MM-JJ.jsonl` (date locale de Jeedom), une ligne JSON par enregistrement, ajout avec verrou. Le jour terminé est compressé en `.jsonl.gz`. Les fichiers de plus de 7 jours sont supprimés. Le dossier est exclu des sauvegardes de Jeedom (`backupExclude`), qu'il alourdirait de plusieurs dizaines de Mo.
 - **Ligne de cycle** : le propriétaire veut **le plus d'informations possible** (révision du 2026-12-18) : les valeurs sont écrites brutes, sans arrondi, et la ligne reprend tout ce que le moteur a vu et produit. Elle contient :
   - l'heure (horodatage Unix), la durée du cycle (ms), simulation 0/1, pilotage actif 0/1, vacances 0/1, créneau HC/HP ;
   - les mesures telles que le moteur les a vues : réseau, PV, batterie, SOC, maison, et la liste des mesures périmées ;

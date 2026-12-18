@@ -30,7 +30,7 @@ class energyManagerAudit extends energyManager {
 	/** Parties lentes de l'état du cycle réécrites quand elles changent (lignes « maj »). */
 	const MAJ_STATE = array('cfg', 'forecast_hourly', 'forecast_tomorrow', 'cons_hourly', 'season', 'clim_group_modes');
 
-	/** Dossier du journal : data/journal du plugin (gardé par la sauvegarde de Jeedom, ignoré par Git). */
+	/** Dossier du journal : data/journal du plugin (exclu des sauvegardes de Jeedom, voir energyManager::backupExclude ; ignoré par Git). */
 	public static function dir() {
 		return dirname(__DIR__, 2) . '/data/journal';
 	}
