@@ -265,6 +265,54 @@ function em_val_row($key, $label, $default, $help = '', $unit = '') {
 		<?php em_val_row('inj_critical', '{{Injection critique}}', '500', '', 'W'); ?>
 		<?php em_val_row('inj_legal', '{{Injection maximale légale}}', '3000', '', 'W'); ?>
 
+		<legend><i class="fas fa-clipboard-list"></i> {{Audit et journal}}</legend>
+		<div class="alert alert-info">{{Le journal détaillé garde, à chaque cycle, tout ce que le plugin a lu et décidé (sans moyenne), 7 jours sur ce serveur (dossier data/journal du plugin). Il peut être envoyé chaque nuit dans un dépôt GitHub privé, pour étudier et améliorer le pilotage. Le jeton GitHub et l'URL du webhook Discord ne sont jamais envoyés ; tout le reste l'est, en clair : le dépôt doit être privé (un dépôt public est refusé).}}</div>
+		<div class="form-group">
+			<label class="col-md-4 control-label">{{Journal détaillé}}
+				<sup><i class="fas fa-question-circle tooltips" title="{{Une ligne par cycle : mesures, état de chaque équipement, décision et raisonnement du moteur, ordres et leur sort, valeurs des commandes liées. Environ 40 Mo par jour en clair, quelques Mo une fois compressé.}}"></i></sup>
+			</label>
+			<div class="col-md-3"><input type="checkbox" class="configKey" data-l1key="journal_on"/> {{Activé}}</div>
+		</div>
+		<div class="form-group">
+			<label class="col-md-4 control-label">{{Envoi quotidien vers GitHub}}
+				<sup><i class="fas fa-question-circle tooltips" title="{{Chaque nuit à 00 h 05, la journée de la veille (journal, état de l'installation, journal Jeedom du plugin). En cas d'échec, nouvel essai toutes les heures et rattrapage des jours manqués.}}"></i></sup>
+			</label>
+			<div class="col-md-3"><input type="checkbox" class="configKey" data-l1key="github_on"/> {{Activé}}</div>
+		</div>
+		<div class="form-group">
+			<label class="col-md-4 control-label">{{Dépôt GitHub (privé)}}
+				<sup><i class="fas fa-question-circle tooltips" title="{{propriétaire/dépôt, ou l'adresse du dépôt copiée depuis le navigateur.}}"></i></sup>
+			</label>
+			<div class="col-md-4"><input class="configKey form-control" data-l1key="github_repo" placeholder="proprietaire/depot"/></div>
+		</div>
+		<div class="form-group">
+			<label class="col-md-4 control-label">{{Jeton GitHub}}
+				<sup><i class="fas fa-question-circle tooltips" title="{{Jeton « fine-grained » limité à ce seul dépôt, avec le droit Contents : Read and write (GitHub → Settings → Developer settings → Personal access tokens → Fine-grained tokens).}}"></i></sup>
+			</label>
+			<div class="col-md-4"><input type="password" class="configKey form-control" data-l1key="github_token" autocomplete="new-password"/></div>
+		</div>
+		<div class="form-group">
+			<label class="col-md-4 control-label">{{Envoi}}</label>
+			<div class="col-md-8">
+				<a class="btn btn-default btn-sm" id="emSendNow"><i class="fas fa-cloud-upload-alt"></i> {{Envoyer maintenant}}</a>
+				<span id="emSendNowResult" style="margin-left:8px"></span>
+				<p class="form-control-static" style="opacity:0.8">
+					<?php
+					$emLastOk = (string) config::byKey('github_last_ok', 'energyManager', '');
+					$emLastDay = (string) config::byKey('github_last_day', 'energyManager', '');
+					$emLastErr = (string) config::byKey('github_last_err', 'energyManager', '');
+					echo ($emLastOk !== '')
+						? '{{Dernier envoi réussi :}} ' . htmlspecialchars($emLastOk, ENT_QUOTES, 'UTF-8') . ($emLastDay !== '' ? ' ({{dernière journée envoyée :}} ' . htmlspecialchars($emLastDay, ENT_QUOTES, 'UTF-8') . ')' : '')
+						: '{{Aucun envoi pour l\'instant.}}';
+					if ($emLastErr !== '') {
+						echo '<br/><span style="color:#d9534f">{{Dernière erreur :}} ' . htmlspecialchars($emLastErr, ENT_QUOTES, 'UTF-8') . '</span>';
+					}
+					?>
+				</p>
+				<p class="help-block">{{« Envoyer maintenant » envoie le journal du jour en cours avec l'état de l'installation, sans attendre la nuit (sauvegarde d'abord la configuration). Il sert aussi de test.}}</p>
+			</div>
+		</div>
+
 		<legend><i class="fas fa-hourglass-half"></i> {{Réservés (pas encore utilisés par le plugin)}}</legend>
 		<div class="alert alert-warning">{{Ces champs sont enregistrés mais aucune règle ne les lit encore.}}</div>
 		<?php em_cmd_row('cmd_soc_min', '{{Ordre : SOC mini}}', 'action', '{{5 à 100 %.}}'); ?>
@@ -349,6 +397,20 @@ function em_val_row($key, $label, $default, $help = '', $unit = '') {
 })();
 
 // règles apprises : « Oublier » (appliqué par le démon au cycle suivant)
+$('#emSendNow').off('click').on('click', function () {
+	var $btn = $(this);
+	var $out = $('#emSendNowResult');
+	if ($btn.hasClass('disabled')) { return; }
+	$btn.addClass('disabled');
+	$out.css('color', '').text('{{Envoi en cours…}}');
+	$.ajax({ type: 'POST', url: 'plugins/energyManager/core/ajax/energyManager.ajax.php', data: { action: 'journal_send_now' }, dataType: 'json', timeout: 330000,
+		success: function (d) {
+			var r = (d && d.state === 'ok' && d.result) ? d.result : { ok: false, text: String((d && d.result) || '{{Erreur}}') };
+			$out.css('color', r.ok ? '#5cb85c' : '#d9534f').text(String(r.text));
+		},
+		error: function () { $out.css('color', '#d9534f').text('{{Pas de réponse de Jeedom.}}'); },
+		complete: function () { $btn.removeClass('disabled'); } });
+});
 $('#emRules').off('click', '.emForget').on('click', '.emForget', function () {
 	var $row = $(this).closest('.emRule');
 	$.ajax({ type: 'POST', url: 'plugins/energyManager/core/ajax/energyManager.ajax.php', data: { action: 'forget_rule', sit: $(this).attr('data-sit') }, dataType: 'json',

@@ -126,6 +126,15 @@ foreach ($srcFiles as $f) {
 }
 check('R-CACHE clés de cache listées pour l\'instantané' . ($unlisted ? ' (manque : ' . implode(', ', array_unique($unlisted)) . ')' : ''), count($srcFiles) > 10 && $unlisted === array());
 
+// journal détaillé : réglages et bouton d'envoi présents dans la configuration ; données locales hors du dépôt Git
+$conf = (string) file_get_contents(__DIR__ . '/../plugin_info/configuration.php');
+check('R-CONF configuration : journal, envoi GitHub, dépôt, jeton masqué, bouton « Envoyer maintenant »',
+	strpos($conf, 'data-l1key="journal_on"') !== false && strpos($conf, 'data-l1key="github_on"') !== false && strpos($conf, 'data-l1key="github_repo"') !== false
+	&& preg_match('/<input[^>]*type="password"[^>]*data-l1key="github_token"|<input[^>]*data-l1key="github_token"[^>]*type="password"/', $conf) === 1
+	&& strpos($conf, 'id="emSendNow"') !== false && strpos($conf, "action: 'journal_send_now'") !== false);
+$gi = (string) @file_get_contents(__DIR__ . '/../.gitignore');
+check('R-CONF .gitignore : le dossier data/ (journal local) n\'est jamais versé au dépôt public', preg_match('/^data\/\s*$/m', $gi) === 1);
+
 $info = json_decode((string) file_get_contents(__DIR__ . '/../plugin_info/info.json'), true);
 check('R-INFO plugin_info/info.json est un JSON valide avec id et version', is_array($info) && ($info['id'] ?? '') === 'energyManager' && preg_match('/^\d+\.\d+\.\d+$/', (string) ($info['version'] ?? '')) === 1);
 

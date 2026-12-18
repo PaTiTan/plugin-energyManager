@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.30.0
+
+Audit : un journal détaillé de tout ce que fait le plugin, envoyé chaque nuit dans un dépôt GitHub privé.
+
+- **Journal détaillé** (nouvelle section **Audit et journal** de la configuration, activé par défaut). À chaque cycle, une ligne garde tout ce que le plugin a lu et décidé, valeurs brutes et sans moyenne : mesures, limites, plafonds, curseur de charge, prévision, état complet de chaque équipement, décision et raisonnement du moteur, sa mémoire (minuteries), chaque ordre avec son sort (envoyé, simulé, répété, en échec), alertes, étapes en erreur, durée du cycle, et la valeur de chaque commande liée dans la configuration. Les données lentes (plan, prévision Solcast heure par heure, bilan, dialogue, habitudes, configuration du moteur…) sont écrites quand elles changent, et chaque clic sur une commande du plugin est noté. Jusqu'ici, le journal Jeedom ne gardait que ses 500 dernières lignes et l'historique ne gardait que des moyennes horaires au-delà de 2 heures : une décision de la veille ne pouvait plus être expliquée.
+- Les fichiers sont dans `data/journal` (un par jour, compressé une fois la journée finie), **7 jours** gardés. Une écriture impossible n'arrête jamais le pilotage (une alerte par jour au plus).
+- **Envoi vers GitHub** : chaque nuit à 00 h 05, la journée de la veille part dans un **dépôt GitHub privé** que vous choisissez (dépôt et jeton « fine-grained » à renseigner), avec l'état complet de l'installation et ce qu'il reste du journal Jeedom du plugin. Rattrapage des jours manqués, nouvel essai toutes les heures, alerte si le jeton est refusé ou si la veille n'est pas envoyée à midi. Bouton **Envoyer maintenant** pour envoyer le jour en cours sans attendre (il sert aussi de test). L'envoi a sa propre tâche Jeedom, hors du démon.
+- **Confidentialité** : tout est envoyé en clair sauf le jeton GitHub (jamais envoyé ni journalisé) et l'URL du webhook Discord (masquée). Un dépôt public est refusé.
+- Aucun changement du pilotage.
+- Tests : `tests/journal_test.php` (lignes, mises à jour, jours, purge, clés d'accès), `tests/github_test.php` (client GitHub, jeton jamais affiché), `tests/integration_test.php` (écriture par le démon et les clics, instantané, envoi de nuit, rattrapage, envoi immédiat, verrou, alertes), `tests/jeedom_rules_test.php` (clés de cache toutes listées, configuration, dossier `data/` ignoré par Git).
+
 ## 0.29.0
 
 Widget : la journée prévue se lit d'un coup d'œil.

@@ -22,6 +22,7 @@ Menu **Plugins → Énergie → Energy Manager → Configuration**.
 - **Tarification** : plages d'heures creuses ajoutées avec le bouton **Ajouter une plage** et un sélecteur d'heure. Le reste du temps est en heures pleines. teslasmartcharge peut reprendre ces plages. Les **prix du kWh** (heures creuses et heures pleines) servent au bilan : il faut les deux pour obtenir les euros (voir **Bilan et prudence apprise**).
 - **Climatisations** : marge au-dessus du talon (200 W), délai de démarrage du matin (10 min), délai d'arrêt du soir (30 min), délai entre deux pas de consigne (4 min), pas de consigne (0,5 °C), surplus perdu pour monter d'un pas (200 W), soutirage EDF ramenant la clim au repos (1 000 W). Les délais se saisissent en minutes.
 - **Soleil (lever et coucher)** : deux commandes info donnant l'heure du lever et du coucher du soleil (8:41, 8h41, 841, 0841 ou horodatage Unix), utilisées pour le fond de ciel du graphique « Journée prévue ». Facultatif : sans elles, le fond reste uni.
+- **Audit et journal** : journal détaillé (une ligne par cycle, 7 jours sur le serveur) et envoi quotidien vers un dépôt GitHub privé, avec un bouton **Envoyer maintenant**. Voir **Journal détaillé et envoi vers GitHub** plus bas.
 - **Prévisions** : ID de l'équipement du plugin Solcast (bouton de sélection). Ses commandes sont retrouvées par leur nom (« Prévision J+0 », « Prévision J+0 avec plus de nuages », « Jour 0 entre 14h et 15h »…) : ne pas les renommer. En heure creuse de l'après-midi, le ballon attend le soleil si la prévision pessimiste couvre son besoin avant l'échéance, et bascule sur EDF au plus tard à l'heure qui permet de finir ; le plan est affiché dans l'info « Plan du ballon ». Sans Solcast, une commande donnant les kWh restants du jour peut servir à la réserve de nuit.
 
 ## Équipements
@@ -179,6 +180,29 @@ Ordre : Voiture → priorité de charge « voiture » : choix Tesla / Batterie d
 ```
 
 Cela couvre les marches et arrêts des équipements, les limites Victron et Hoymiles, les modes de la Tesla, les consignes et modes des clims, le passage au rouge (voyant, mode vacances) et les retours à l'état sûr. Filtre le journal sur « Ordre : » pour ne voir qu'eux. Un ordre impossible (commande absente) n'est pas écrit comme envoyé : il donne une alerte. Le même ordre renvoyé dans les 5 minutes (retour pas encore confirmé) n'est répété qu'au niveau Debug, avec la commande Jeedom exacte et la valeur du retour avant l'ordre. En simulation, la ligne commence par `[SIMULATION] Ordre non envoyé :`. La dernière raison de chaque équipement est aussi dans sa commande info **Dernière décision**.
+
+## Journal détaillé et envoi vers GitHub
+
+Le journal Jeedom ne garde que ses 500 dernières lignes et l'historique de Jeedom moyenne les valeurs par heure au bout de 2 heures : impossible, avec eux seuls, de retrouver pourquoi le plugin a coupé le ballon hier à 14 h 32. Le **journal détaillé** garde tout, à la résolution du cycle.
+
+**Ce qui est enregistré** (section **Audit et journal** de la configuration, case **Journal détaillé**, activée par défaut) :
+
+- **une ligne par cycle** (toutes les 10 s par défaut), valeurs brutes, sans moyenne : mesures (réseau, PV, batterie, SOC, maison), mesures périmées, limites lues (onduleur, Hoymiles, charge), plafonds manuels, curseur de charge (choix et niveau appliqué), prévision utilisée et prudence, **tout l'état de chaque équipement** (piloté ou non), **toute la sortie du moteur** (décision, avis par équipement, flux, prêt de la batterie, période grise, budget Hoymiles, projection de la nuit…) et **sa mémoire** (minuteries de délestage, de décharge, de démarrage), chaque ordre avec son sort (`envoye`, `simule`, `repete`, `echec`), les alertes, les étapes en erreur, la durée du cycle et la valeur de **chaque commande liée** dans la configuration (températures, compteurs du jour, lever et coucher du soleil, retours Victron et Hoymiles…) ;
+- **une ligne « maj »** quand une donnée lente change (et au premier cycle de chaque jour) : configuration du moteur, prévision Solcast heure par heure d'aujourd'hui et de demain, consommation habituelle, saison, plan, plan du ballon, bilan, dialogue, habitudes, réserve de nuit, rendement batterie, limites, énergie du jour, vacances ;
+- **une ligne « action »** à chaque commande du plugin exécutée (widget, scénario) : quoi, sur quel équipement, avec quelle valeur ; et une ligne « erreur_cycle » si un cycle entier échoue.
+
+Les fichiers sont dans le dossier `data/journal` du plugin, un par jour (`AAAA-MM-JJ.jsonl`, une ligne JSON par enregistrement), compressés une fois la journée terminée (`.jsonl.gz`) et gardés **7 jours**. Compter environ 40 Mo par jour en clair et quelques Mo une fois compressé. Une écriture impossible (disque plein, droits) n'arrête jamais le pilotage : une alerte par jour au plus.
+
+**Envoi vers un dépôt GitHub privé** :
+
+1. Sur GitHub, crée un **nouveau dépôt privé** vide (par exemple `energyManager-data`).
+2. Crée un **jeton** : *Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token* ; *Repository access* : **Only select repositories**, ce seul dépôt ; *Permissions → Repository permissions → Contents* : **Read and write**. Choisis une date d'expiration et note-la : à l'expiration, l'envoi s'arrête avec une alerte.
+3. Dans la configuration du plugin, section **Audit et journal** : renseigne le **dépôt** (`proprietaire/depot`, ou l'adresse copiée du navigateur) et le **jeton**, coche **Envoi quotidien vers GitHub**, sauvegarde.
+4. Clique **Envoyer maintenant** : le journal du jour en cours part tout de suite, avec l'état de l'installation. Le résultat s'affiche à côté du bouton.
+
+Chaque nuit à **00 h 05**, la journée de la veille est envoyée dans `AAAA/MM/AAAA-MM-JJ/` : `journal.jsonl.gz`, `etat.json.gz` (versions, réglages Jeedom utiles, configuration du plugin, équipements et commandes avec leurs valeurs, commandes liées, état interne du plugin) et `jeedom.log.gz` (ce qu'il reste du journal Jeedom du plugin). En cas d'échec (internet coupé, GitHub indisponible), le plugin réessaie toutes les heures et rattrape les jours manqués tant qu'ils sont encore sur le serveur. Il prévient (Discord, message Jeedom ; une alerte par jour au plus) si GitHub refuse le jeton ou ne trouve pas le dépôt, et si la journée de la veille n'est toujours pas envoyée à midi. L'envoi tourne dans sa propre tâche Jeedom : il ne ralentit jamais le pilotage.
+
+**Confidentialité** : l'état envoyé est **en clair** (noms des équipements, réglages, identifiant Discord…), sauf les deux clés d'accès : le **jeton GitHub** n'est jamais envoyé ni écrit dans un journal, et l'**URL du webhook Discord** est remplacée par « masqué ». Comme ces données révèlent les habitudes du foyer (présences, absences, vacances), **le plugin refuse d'envoyer vers un dépôt public**.
 
 ## Aperçu « si piloté »
 
