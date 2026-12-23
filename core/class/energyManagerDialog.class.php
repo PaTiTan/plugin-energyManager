@@ -618,6 +618,7 @@ class energyManagerDialog {
 			'charge' => $lv,
 			'grey' => empty($_cur['grey']) ? 0 : 1,
 			'inv_edf' => empty($_cur['inv_edf']) ? 0 : 1,
+			'inv_loan' => (isset($_cur['inv_loan']) && is_numeric($_cur['inv_loan']) && (float) $_cur['inv_loan'] > 0) ? (int) round((float) $_cur['inv_loan']) : 0, // prêt manuel au ballon (W)
 			'loan' => (isset($_cur['loan']) && is_array($_cur['loan']) && count($_cur['loan']) > 0) ? 1 : 0,
 			'cut' => (isset($_cur['cut']) && is_array($_cur['cut'])) ? array_map('strval', array_keys($_cur['cut'])) : array(),
 		);
@@ -642,6 +643,12 @@ class energyManagerDialog {
 		}
 		if ($next['inv_edf'] === 1 && (int) (isset($_prev['inv_edf']) ? $_prev['inv_edf'] : 0) === 0) {
 			$ev[] = array('s' => 'inv_edf', 'x' => 'Chauffe EDF du ballon : onduleur à 0 W, la batterie garde sa charge pour la soirée.');
+		}
+		$prevLoan = (int) (isset($_prev['inv_loan']) ? $_prev['inv_loan'] : 0);
+		if ($next['inv_loan'] > 0 && $prevLoan === 0) {
+			$ev[] = array('s' => 'inv_loan', 'x' => 'Prêt manuel au ballon : la batterie le sert jusqu\'à ' . $next['inv_loan'] . ' W (onduleur limité à ' . $next['inv_loan'] . ' W), tant qu\'il chauffe.');
+		} elseif ($next['inv_loan'] === 0 && $prevLoan > 0) {
+			$ev[] = array('s' => 'inv_loan', 'x' => 'Fin du prêt manuel au ballon : la batterie reprend son pilotage.');
 		}
 		if ($next['loan'] === 1 && (int) (isset($_prev['loan']) ? $_prev['loan'] : 0) === 0) {
 			$ev[] = array('s' => 'loan', 'x' => 'La batterie prête son énergie à ' . implode(', ', $_cur['loan'])

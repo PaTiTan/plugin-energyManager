@@ -1170,5 +1170,47 @@ if ($ok) {
 	check('CAP6 decide applique les plafonds de l\'état', $found);
 }
 
+// 31. Prêt manuel au ballon (curseur de la case, v0.30.2) : un ORDRE de prêt tant que le ballon chauffe, plus fort que les gardes
+$pmR = function ($ecsOver, $over = array()) use ($hcR) { return $hcR(15 * 60, $over, array_merge(array('loan_cap' => 1000), $ecsOver)); };
+$r = energyManagerEngine::decide($pmR(array()));
+$a = find_action($r, 'inv_limit');
+check('PM1 ballon en chauffe EDF (HC), prêt réglé à 1000 W : onduleur limité à 1000 W, raison « prêt manuel »', $a !== null && $a['value'] == 1000 && strpos($a['reason'], 'prêt manuel au ballon') === 0);
+check('PM1b la raison de la garde mémorisée est celle du prêt', strpos((string) $r['mem']['inv_hold'], 'prêt manuel au ballon') === 0);
+check('PM1c texte de décision : « prêt manuel au ballon : onduleur limité à 1000 W », jamais « onduleur à 0 W : prêt… »', strpos($r['info']['decision'], 'prêt manuel au ballon : onduleur limité à 1000 W') !== false && strpos($r['info']['decision'], 'onduleur à 0 W : prêt') === false);
+$r = energyManagerEngine::decide($pmR(array('loan_cap' => 5000)));
+$a = find_action($r, 'inv_limit');
+check('PM2 plafond au-dessus du maximum de l\'onduleur : borné à inv_max', $a !== null && $a['value'] == 4000);
+$r = energyManagerEngine::decide($pmR(array(), array('inv_limit' => 1000)));
+check('PM3 onduleur déjà à 1000 W : aucune écriture', find_action($r, 'inv_limit') === null);
+$r = energyManagerEngine::decide($pmR(array('loan_cap' => 0)));
+check('PM4 curseur à 0 W : pas de prêt, la garde tient (onduleur à 0 W, aucune écriture)', find_action($r, 'inv_limit') === null);
+$r = energyManagerEngine::decide($pmR(array('loan_cap' => null)));
+check('PM5 sans curseur (le plugin décide) : la garde tient, comme avant', find_action($r, 'inv_limit') === null);
+$r = energyManagerEngine::decide($pmR(array('mode' => 'off')));
+check('PM6 ballon pas en mode auto : pas de prêt manuel', find_action($r, 'inv_limit', array('value' => 1000)) === null);
+// thermostat atteint : le relais est encore allumé mais la puissance est tombée, le ballon est chaud : la batterie reprend son pilotage d'avant
+$stop = array('power_real' => 0, 'done_today' => true, 'hot_today' => true, 'water_temp' => 57);
+$r = energyManagerEngine::decide($pmR($stop, array('inv_limit' => 1000, 'night_hold' => true)));
+$a = find_action($r, 'inv_limit');
+check('PM7 thermostat atteint, garde des heures creuses de la nuit : l\'onduleur repasse à 0 W', $a !== null && $a['value'] == 0);
+$r = energyManagerEngine::decide($pmR($stop, array('inv_limit' => 1000, 'hc_afternoon' => false, 'minute' => 17 * 60, 'cfg' => array('grey_hold' => 0), 'mem' => array('tesla_off_since' => 1000000 - 86400, 'inv_hold' => 'prêt manuel au ballon : onduleur limité à 1000 W'))));
+$a = find_action($r, 'inv_limit');
+check('PM8 thermostat atteint, aucune garde : onduleur remis au maximum, « fin de la garde (prêt manuel au ballon) »', $a !== null && $a['value'] == 4000 && strpos($a['reason'], 'fin de la garde de la batterie (prêt manuel au ballon)') === 0);
+$r = energyManagerEngine::decide($pmR($stop, array('inv_limit' => 1000, 'hc_afternoon' => false, 'minute' => 17 * 60, 'mem' => array('tesla_off_since' => 1000000 - 86400, 'inv_hold' => 'prêt manuel au ballon : onduleur limité à 1000 W'))));
+$a = find_action($r, 'inv_limit');
+check('PM8b thermostat atteint, période grise (SOC 45 % < réserve) : l\'onduleur repasse à 0 W, raison « période grise »', $a !== null && $a['value'] == 0 && strpos($a['reason'], 'période grise') === 0);
+$r = energyManagerEngine::decide($pmR(array(), array('equips' => array($teslaEnCharge, ecs(array('is_on' => true, 'power_real' => 2300, 'water_temp' => 46, 'loan_cap' => 1000))))));
+check('PM9 Tesla en charge : sa garde reste prioritaire (onduleur à 0 W, pas 1000 W)', find_action($r, 'inv_limit', array('value' => 1000)) === null);
+// prévisions : la simulation du soir compte la décharge du prêt
+$zero = array_fill(0, 24, 0.0);
+$sP = base(array('soc' => 80, 'minute' => 14 * 60, 'forecast_kwh' => 0, 'forecast_low_kwh' => 0, 'forecast_hourly' => $zero, 'cons_hourly' => $zero));
+$cfgP = array_merge(energyManagerEngine::DEFAULTS, array());
+$ecsOn = ecs(array('is_on' => true, 'power_real' => 2300, 'water_temp' => 30));
+$s0 = energyManagerEngine::eveningSim($sP, $cfgP, array($ecsOn), 3680);
+$s1 = energyManagerEngine::eveningSim($sP, $cfgP, array(array_merge($ecsOn, array('loan_cap' => 1000))), 3680);
+check('PM10 simulation du soir : le prêt de 1000 W fait baisser le SOC prévu', $s1['soc'] < $s0['soc'] - 1);
+$s2 = energyManagerEngine::eveningSim($sP, $cfgP, array(array_merge($ecsOn, array('loan_cap' => 1000, 'is_on' => false, 'power_real' => 0))), 3680);
+check('PM11 ballon arrêté : le curseur ne retire rien du SOC prévu', abs($s2['soc'] - $s0['soc']) < 0.01);
+
 echo PHP_EOL . ($fail === 0 ? 'Tous les tests passent.' : $fail . ' test(s) en échec.') . PHP_EOL;
 exit($fail === 0 ? 0 : 1);

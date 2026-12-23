@@ -50,7 +50,9 @@ class energyManagerPlan {
 			$cons = (isset($src['cons']) && is_array($src['cons'])) ? array_values($src['cons']) : array_fill(0, 24, 0.0);
 			$needs = array();
 			foreach ($p['ecs'] as $e) {
-				$needs[] = array('kw' => max(0.0, (float) $e['power']) / 1000, 'need' => max(0.0, (float) ($d === 0 ? $e['today'] : $e['tomorrow'])));
+				// 'loan' (W, facultatif) : prêt manuel de la batterie au ballon (curseur de sa case), appliqué pendant sa chauffe EDF de l'heure creuse
+				$needs[] = array('kw' => max(0.0, (float) $e['power']) / 1000, 'need' => max(0.0, (float) ($d === 0 ? $e['today'] : $e['tomorrow'])),
+					'loan' => (isset($e['loan']) && is_numeric($e['loan'])) ? max(0.0, (float) $e['loan']) / 1000 : 0.0);
 			}
 			$day = array('sun' => $sun, 'cons' => $cons, 'soc' => array_fill(0, 25, null), 'edf_hc' => 0.0, 'edf_hp' => 0.0, 'lost' => 0.0,
 				'full_at' => null, 'grey_from' => null, 'evening_soc' => null, 'known' => ($sun !== null),
@@ -138,7 +140,14 @@ class energyManagerPlan {
 				$buy = min($b['need'], $b['kw'] * $frac);
 				if ($buy > 0) {
 					$needs[$i]['need'] -= $buy;
-					$day['edf_hc'] += $buy;
+					// prêt manuel : la batterie fournit jusqu'au plafond (et jusqu'à son SOC mini), EDF le reste
+					$lend = 0.0;
+					if ($b['loan'] > 0) {
+						$avail = max(0.0, ($st['soc'] - (float) $p['soc_min']) / 100 * (float) $p['cap_kwh']) * (float) $p['ec'];
+						$lend = min($buy, $b['loan'] * $frac, $avail);
+						$st['soc'] -= $lend / (float) $p['ec'] / (float) $p['cap_kwh'] * 100;
+					}
+					$day['edf_hc'] += $buy - $lend;
 					$ecsEdf = true;
 				}
 			}

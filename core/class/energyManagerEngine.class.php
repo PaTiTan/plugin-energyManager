@@ -832,12 +832,26 @@ class energyManagerEngine {
 		// la batterie garde sa charge pour les heures pleines du lendemain
 		$nightWhy = !empty($s['night_hold']) ? 'garde des heures creuses de la nuit : la maison prend EDF au tarif creux, la batterie garde sa charge pour les heures pleines' : '';
 
+		// Prêt manuel au ballon (curseur de sa case) : un ORDRE tant que le ballon chauffe (voulu ON, ou allumé et qui tire de la puissance),
+		// plus fort que les gardes ci-dessous (période grise, chauffe EDF, nuit) mais pas que celle de la Tesla. Dès que le ballon s'arrête
+		// (thermostat atteint, ordre OFF), cette branche ne s'applique plus : la batterie reprend le pilotage d'avant.
+		$loanW = 0.0;
+		foreach ($cands as $e) {
+			if ($e['type'] === 'ecs' && $e['mode'] === 'auto' && isset($e['loan_cap']) && is_numeric($e['loan_cap']) && (float) $e['loan_cap'] > 0
+				&& ($e['_want'] || (!empty($e['is_on']) && (float) $e['power_real'] >= 100))) {
+				$loanW = max($loanW, (float) $e['loan_cap']);
+			}
+		}
 		$wantInv = (float) $cfg['inv_max'];
 		$reasonInv = 'la Tesla ne charge plus : onduleur remis à sa valeur maximale';
 		$invWhy = '';
 		if ($teslaChargingAny) {
 			$wantInv = 0.0;
 			$reasonInv = 'Tesla en charge : la batterie ne doit pas décharger (onduleur à 0 W)';
+			$invWhy = $reasonInv;
+		} elseif ($loanW > 0) {
+			$wantInv = min((float) $cfg['inv_max'], $loanW);
+			$reasonInv = 'prêt manuel au ballon : onduleur limité à ' . round($wantInv) . ' W';
 			$invWhy = $reasonInv;
 		} elseif ($ecsEdfWhy !== '' || $greyWhy !== '' || $nightWhy !== '') {
 			$wantInv = 0.0;
@@ -898,7 +912,7 @@ class energyManagerEngine {
 			$decision .= ' — ' . implode(' ; ', $waiting);
 		}
 		if ($invWhy !== '') {
-			$decision .= ' — onduleur à 0 W : ' . $invWhy;
+			$decision .= (strpos($invWhy, 'prêt manuel') === 0 ? ' — ' : ' — onduleur à 0 W : ') . $invWhy;
 		}
 		// plan du ballon (prévision Solcast) : affiché dès le matin, jusqu'à l'échéance
 		$ecsPlan = '';
@@ -1488,7 +1502,10 @@ class energyManagerEngine {
 			if (!empty($e['done_today']) || !empty($e['hot_today'])) {
 				continue; // déjà chauffé pour la journée
 			}
-			$ecs[] = array('kw' => max(0.0, (float) $e['power_theo']) / 1000, 'need' => self::ecsNeed($e, $cfg));
+			// prêt manuel (curseur de la case) : tant que le ballon chauffe, la batterie le sert jusqu'à ce plafond (kW)
+			$loanKw = (isset($e['loan_cap']) && is_numeric($e['loan_cap']) && (float) $e['loan_cap'] > 0 && (!empty($e['is_on']) || (float) $e['power_real'] >= 100))
+				? (float) $e['loan_cap'] / 1000 : 0.0;
+			$ecs[] = array('kw' => max(0.0, (float) $e['power_theo']) / 1000, 'need' => self::ecsNeed($e, $cfg), 'loan' => $loanKw);
 		}
 		for ($h = (int) floor($minute / 60); $h < 24 && $h * 60 < $end; $h++) {
 			$overlap = min($end, ($h + 1) * 60) - max($minute, $h * 60);
@@ -1499,12 +1516,18 @@ class energyManagerEngine {
 			$v = isset($s['forecast_hourly'][$h]) ? $s['forecast_hourly'][$h] : null;
 			$net = (is_numeric($v) ? (float) $v * $ratio * $frac : 0.0) - self::consKwh($s, $cfg, $h, $frac);
 			foreach ($ecs as $i => $b) {
-				if ($net <= 0) {
-					break;
+				if ($net <= 0 && $b['loan'] <= 0) {
+					continue;
 				}
-				$take = min($net, $b['kw'] * $frac, $b['need']);
+				$take = max(0.0, min($net, $b['kw'] * $frac, $b['need']));
 				$ecs[$i]['need'] -= $take;
 				$net -= $take;
+				if ($b['loan'] > 0 && $ecs[$i]['need'] > 0) {
+					// prêt manuel : la chauffe continue sans le soleil, la batterie fournit jusqu'au plafond, EDF complète
+					$rest = max(0.0, min($ecs[$i]['need'], $b['kw'] * $frac - $take));
+					$net -= min($rest, $b['loan'] * $frac);
+					$ecs[$i]['need'] -= $rest;
+				}
 			}
 			if ($net > 0) {
 				$bat = min($net, (float) $levelW / 1000 * $frac);

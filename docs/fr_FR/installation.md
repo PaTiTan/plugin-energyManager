@@ -94,6 +94,12 @@ Le simulateur (page du plugin) ne gère pas les clims.
 
 Quand une nouvelle version est publiée, relancez la mise à jour du plugin depuis **Plugins → Gestion des plugins**.
 
+### Vérifier la 0.30.2
+
+1. Sur la case du ballon, passez le voyant en **rouge** et réglez par exemple 1 000 W, ballon froid, pendant l'heure creuse de l'après-midi.
+2. Quand le ballon chauffe, la limite de décharge (encadré **Limites**) passe à 1 000 W et un message l'explique (« prêt manuel au ballon : onduleur limité à 1000 W ») ; la batterie délivre, dans cette limite, ce que la maison et le ballon demandent en plus du soleil.
+3. Quand le ballon s'arrête (thermostat atteint), la limite repart à 0 W si la période grise ou une garde tient, sinon à sa valeur maximale.
+
 ### Vérifier la 0.29.0
 
 1. **Soleil (lever et coucher)** : dans la configuration, choisissez les deux commandes info (facultatif) puis enregistrez.

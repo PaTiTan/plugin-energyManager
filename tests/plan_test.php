@@ -137,5 +137,25 @@ check('P14f les achats du mix égalent edf_hc + edf_hp du jour (sans ballon)', a
 $p = energyManagerPlan::build($in(array('today' => array('sun' => null, 'cons' => $cons))));
 check('P14g soleil inconnu : aucun soleil direct, la batterie (50 %, 10 kWh) est vide à midi donc EDF', $near($p['days'][0]['mix'][1], array(0, 0.5, 0)) && $near($p['days'][0]['mix'][12], array(0, 0, 0.5)));
 
+// P15 : prêt manuel au ballon (curseur de sa case) pendant la chauffe EDF de l'heure creuse de l'après-midi (14 h-16 h)
+$noSun = array_fill(0, 24, 0.0);
+$pl = function ($loan, $over = array()) use ($in, $noSun, $cons) {
+	$e = array('power' => 2000, 'today' => 3.0, 'tomorrow' => 0.0);
+	if ($loan !== null) { $e['loan'] = $loan; }
+	return energyManagerPlan::build($in(array_merge(array('minute' => 13 * 60, 'ecs' => array($e), 'today' => array('sun' => $noSun, 'cons' => $cons)), $over)));
+};
+$p0 = $pl(null);
+$p1 = $pl(1000);
+check('P15 prêt de 1000 W pendant la chauffe EDF (3 kWh, 2 kW) : la batterie fournit 2 kWh (20 points sur 10 kWh)', abs(($p0['days'][0]['soc'][16] - $p1['days'][0]['soc'][16]) - 20) < 0.5);
+check('P15b ... et le ballon achète d\'autant moins sur EDF (2 kWh de moins en HC)', abs(($p0['days'][0]['edf_hc'] - $p1['days'][0]['edf_hc']) - 2.0) < 0.05);
+$p2 = $pl(0);
+check('P15c plafond à 0 W : plan inchangé', abs($p2['days'][0]['soc'][16] - $p0['days'][0]['soc'][16]) < 0.01 && abs($p2['days'][0]['edf_hc'] - $p0['days'][0]['edf_hc']) < 0.01);
+$p3 = $pl(1000, array('soc' => 10));
+$p4 = $pl(null, array('soc' => 10));
+check('P15d batterie au minimum : rien à prêter, plan inchangé', abs($p3['days'][0]['soc'][16] - $p4['days'][0]['soc'][16]) < 0.01 && abs($p3['days'][0]['edf_hc'] - $p4['days'][0]['edf_hc']) < 0.01);
+$p5 = $pl(1000, array('hc_afternoon' => null));
+$p6 = $pl(null, array('hc_afternoon' => null));
+check('P15e pas d\'heure creuse l\'après-midi : le soleil seul sert le ballon, le prêt ne change pas le plan', abs($p5['days'][0]['soc'][16] - $p6['days'][0]['soc'][16]) < 0.01);
+
 echo PHP_EOL . ($fail === 0 ? 'Tous les tests passent.' : $fail . ' test(s) en échec.') . PHP_EOL;
 exit($fail === 0 ? 0 : 1);

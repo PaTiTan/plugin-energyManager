@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.30.2
+
+- **Prêt manuel au ballon = un ordre** : le curseur rouge de la case du ballon n'était qu'un plafond du prêt automatique. Le 22/12, réglé à 1 000 W à 14 h 13, il n'a rien fait : à 14 h 20 la chauffe EDF de l'heure creuse a mis l'onduleur à 0 W (« la batterie garde sa charge pour la soirée », avec la période grise) et la batterie n'a rien délivré. Maintenant, tant que le ballon chauffe, l'onduleur est limité à ce plafond (au plus son maximum) : la période grise, la garde de chauffe EDF et celle des heures creuses de la nuit sont levées pour lui. Quand le ballon s'arrête (thermostat atteint), la batterie reprend le pilotage d'avant (0 W si une garde tient, sinon le maximum). La garde de la Tesla en charge reste prioritaire (l'onduleur est commun, la Tesla tirerait aussi sur la batterie).
+- **Prévisions** : la simulation du soir (prêt automatique, soleil perdu) et le plan de la journée (chauffe EDF de l'heure creuse) comptent maintenant la décharge de ce prêt.
+- Tests : `tests/engine_test.php` (PM1 à PM11), `tests/plan_test.php` (P15 à P15e).
+- Conception : `docs/superpowers/specs/2026-12-23-pret-manuel-ballon-design.md`.
+
 ## 0.30.1
 
 - **Prévision Solcast la nuit** : de minuit au premier rafraîchissement de Solcast le matin (vers 6 h), le plugin n'avait plus de prévision heure par heure pour la journée et l'écrivait chaque nuit au journal (« aucune commande « Jour 1 entre XXh et YYh » lisible, prévision horaire ignorée »). Le plugin Solcast du market ne donne en effet des heures que pour le jour même, pas pour J+1. Le total J+1 est maintenant réparti selon la forme horaire de la veille, exactement comme le plugin le faisait déjà pour « demain » juste avant minuit : le plan, le curseur de charge et le plan du ballon gardent une prévision horaire toute la nuit, et l'avertissement disparaît. Le journal l'indique (« heures du jour réparties selon la forme d'hier »).

@@ -931,7 +931,8 @@ class energyManagerCycle extends energyManager {
 			$hot = !empty($e['done_today']) || !empty($e['hot_today']);
 			$learned = energyManagerEngine::ecsLearnedNeed(energyManagerEngine::ecsSamplesParse((string) self::cfg('ecs_samples_' . $e['id'], '')), null, 0);
 			$ecs[] = array('power' => (float) $e['power_theo'], 'today' => $hot ? 0.0 : energyManagerEngine::ecsNeed($e, $cfg),
-				'tomorrow' => ($learned !== null) ? $learned : (float) $cfg['ecs_liters'] * 1.163 * 10 / 1000);
+				'tomorrow' => ($learned !== null) ? $learned : (float) $cfg['ecs_liters'] * 1.163 * 10 / 1000,
+				'loan' => (isset($e['loan_cap']) && is_numeric($e['loan_cap'])) ? (float) $e['loan_cap'] : 0.0); // prêt manuel (curseur de la case)
 		}
 		$hc = array();
 		$aft = null;
@@ -1259,6 +1260,7 @@ class energyManagerCycle extends energyManager {
 				'grey' => isset($mem['grey']) ? (int) $mem['grey'] : 0, 'grey_proj' => isset($mem['grey_proj']) ? $mem['grey_proj'] : null,
 				'reserve' => (float) $cfg['night_reserve'],
 				'inv_edf' => strpos(isset($info['inv_why']) ? (string) $info['inv_why'] : '', 'chauffe EDF') === 0,
+				'inv_loan' => (isset($info['inv_why']) && preg_match('/^prêt manuel au ballon : onduleur limité à (\d+) W/u', (string) $info['inv_why'], $lm)) ? (int) $lm[1] : 0,
 				'loan' => $loan, 'loan_why' => isset($info['loan']) ? (string) $info['loan'] : '',
 				'cut' => $cut, 'cut_why' => isset($info['loan']) ? (string) $info['loan'] : '',
 				'sim' => (bool) $_simulation,

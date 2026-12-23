@@ -111,6 +111,13 @@ $e2 = $D::events($e['prev'], $cur(array('inv_edf' => false)));
 check('E4 chauffe EDF : explication au début seulement', count($e['events']) === 1 && $e['events'][0]['s'] === 'inv_edf'
 	&& strpos($e['events'][0]['x'], 'Chauffe EDF du ballon : onduleur à 0 W') === 0 && $e2['events'] === array());
 
+$e = $D::events($p0, $cur(array('inv_loan' => 1000)));
+$e2 = $D::events($e['prev'], $cur(array('inv_loan' => 1000)));
+$e3 = $D::events($e['prev'], $cur(array('inv_loan' => 0)));
+check('E4b prêt manuel au ballon : explication au début (avec la puissance) et à la fin, pas entre les deux', count($e['events']) === 1 && $e['events'][0]['s'] === 'inv_loan'
+	&& strpos($e['events'][0]['x'], 'Prêt manuel au ballon : la batterie le sert jusqu\'à 1000 W') === 0 && $e2['events'] === array()
+	&& count($e3['events']) === 1 && strpos($e3['events'][0]['x'], 'Fin du prêt manuel au ballon') === 0);
+
 $why = 'prêt accordé : 3,2 kWh de soleil perdus sinon d\'ici ce soir';
 $e = $D::events($p0, $cur(array('loan' => array('Radiateur 1'), 'loan_why' => $why)));
 $e2 = $D::events($e['prev'], $cur(array('loan' => array('Radiateur 1'), 'loan_why' => $why)));
