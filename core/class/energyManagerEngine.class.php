@@ -639,6 +639,10 @@ class energyManagerEngine {
 			}
 			// surplus visible + surplus déjà écrêté par la limite Hoymiles : on allume d'abord le consommateur, puis on libère sa puissance
 			$avail = ($isEcs ? $ecsAvail : ($prioE >= 2 ? $lateAvail : $firstAvail)) + (float) $mem['hoy_hidden'];
+			// prêt manuel (curseur de la case du ballon) : décision humaine, il compte dans le surplus nécessaire (hors SOC mini)
+			if ($isEcs && $e['mode'] === 'auto' && isset($e['loan_cap']) && is_numeric($e['loan_cap']) && (float) $e['loan_cap'] > 0 && $soc > (float) $cfg['soc_min']) {
+				$avail += (float) $e['loan_cap'];
+			}
 			$need = $e['power_theo'] * $cfg['start_ratio'] + (($teslaSolar && !$isEcs) ? $cfg['tesla_margin'] : 0);
 			$settled = ($now - $mem['last_start']) >= $cfg['settle'];
 			// vacances : le ballon démarre sur la batterie pleine, sans exiger de surplus (la décision a déjà vérifié le SOC)
@@ -838,6 +842,7 @@ class energyManagerEngine {
 		$loanW = 0.0;
 		foreach ($cands as $e) {
 			if ($e['type'] === 'ecs' && $e['mode'] === 'auto' && isset($e['loan_cap']) && is_numeric($e['loan_cap']) && (float) $e['loan_cap'] > 0
+				&& $soc > (float) $cfg['soc_min'] // plancher : le plugin arrête lui-même le prêt au SOC mini (il n'écrit rien au Victron)
 				&& ($e['_want'] || (!empty($e['is_on']) && (float) $e['power_real'] >= 100))) {
 				$loanW = max($loanW, (float) $e['loan_cap']);
 			}
@@ -845,7 +850,7 @@ class energyManagerEngine {
 		$wantInv = (float) $cfg['inv_max'];
 		$reasonInv = 'la Tesla ne charge plus : onduleur remis à sa valeur maximale';
 		$invWhy = '';
-		if ($teslaChargingAny) {
+		if ($teslaChargingAny && $loanW <= 0) {
 			$wantInv = 0.0;
 			$reasonInv = 'Tesla en charge : la batterie ne doit pas décharger (onduleur à 0 W)';
 			$invWhy = $reasonInv;
@@ -1525,7 +1530,9 @@ class energyManagerEngine {
 				if ($b['loan'] > 0 && $ecs[$i]['need'] > 0) {
 					// prêt manuel : la chauffe continue sans le soleil, la batterie fournit jusqu'au plafond, EDF complète
 					$rest = max(0.0, min($ecs[$i]['need'], $b['kw'] * $frac - $take));
-					$net -= min($rest, $b['loan'] * $frac);
+					// ... jusqu'au SOC mini : en dessous, le plugin arrête le prêt
+					$room = max(0.0, ($soc - (float) $cfg['soc_min']) / 100 * $cap * $eff);
+					$net -= min($rest, $b['loan'] * $frac, $room);
 					$ecs[$i]['need'] -= $rest;
 				}
 			}

@@ -2,9 +2,10 @@
 
 ## 0.30.2
 
-- **Prêt manuel au ballon = un ordre** : le curseur rouge de la case du ballon n'était qu'un plafond du prêt automatique. Le 22/12, réglé à 1 000 W à 14 h 13, il n'a rien fait : à 14 h 20 la chauffe EDF de l'heure creuse a mis l'onduleur à 0 W (« la batterie garde sa charge pour la soirée », avec la période grise) et la batterie n'a rien délivré. Maintenant, tant que le ballon chauffe, l'onduleur est limité à ce plafond (au plus son maximum) : la période grise, la garde de chauffe EDF et celle des heures creuses de la nuit sont levées pour lui. Quand le ballon s'arrête (thermostat atteint), la batterie reprend le pilotage d'avant (0 W si une garde tient, sinon le maximum). La garde de la Tesla en charge reste prioritaire (l'onduleur est commun, la Tesla tirerait aussi sur la batterie).
+- **Prêt manuel au ballon = un ordre** : le curseur rouge de la case du ballon n'était qu'un plafond du prêt automatique. Le 22/12, réglé à 1 000 W à 14 h 13, il n'a rien fait : à 14 h 20 la chauffe EDF de l'heure creuse a mis l'onduleur à 0 W (« la batterie garde sa charge pour la soirée », avec la période grise) et la batterie n'a rien délivré. Maintenant, tant que le ballon chauffe, l'onduleur est limité à ce plafond (au plus son maximum) : la période grise, la garde de chauffe EDF et celle des heures creuses de la nuit sont levées pour lui. Quand le ballon s'arrête (thermostat atteint), la batterie reprend le pilotage d'avant (0 W si une garde tient, sinon le maximum). Décision humaine, donc au-dessus de tout, Tesla comprise (teslasmartcharge régule seul sur le solaire disponible ; à revérifier l'été), sauf un plancher : le plugin arrête lui-même le prêt au SOC mini (il n'écrit rien au Victron).
+- **Démarrage du ballon avec un prêt** : le prêt compte dans le surplus nécessaire pour démarrer sur le solaire (surplus + prêt ≥ puissance du ballon), à toute heure et même en mode Instantané. Sans assez de soleil, le ballon ne démarre qu'en heure creuse de l'après-midi et chauffe alors avec le prêt.
 - **Prévisions** : la simulation du soir (prêt automatique, soleil perdu) et le plan de la journée (chauffe EDF de l'heure creuse) comptent maintenant la décharge de ce prêt.
-- Tests : `tests/engine_test.php` (PM1 à PM11), `tests/plan_test.php` (P15 à P15e).
+- Tests : `tests/engine_test.php` (PM1 à PM14), `tests/plan_test.php` (P15 à P15e), `tests/dialog_test.php` (E4b).
 - Conception : `docs/superpowers/specs/2026-12-23-pret-manuel-ballon-design.md`.
 
 ## 0.30.1

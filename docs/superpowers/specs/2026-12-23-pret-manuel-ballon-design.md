@@ -22,9 +22,14 @@ L'utilisateur le veut comme un **ordre de prêt**.
 
 ## Hors périmètre / limites
 
-- **Tesla en charge** : sa garde (onduleur à 0 W) reste prioritaire. L'onduleur est global : prêter au ballon obligerait la
-  batterie à nourrir aussi la Tesla (jusqu'à 7 kW). Décision du moteur, à signaler si l'utilisateur veut l'inverse.
-- Le démarrage du ballon sur le solaire n'est pas modifié : le prêt ne compte pas dans le surplus nécessaire pour démarrer.
+- **Tesla en charge** (révisé le 23/12 par l'utilisateur) : le prêt passe AVANT sa garde. Il a codé teslasmartcharge pour réguler
+  sur la puissance solaire disponible, donc la Tesla ne mange pas la batterie ; à revérifier l'été (pas assez de soleil l'hiver).
+  Le plugin n'a aucun ordre de puissance sur la Tesla (seulement le mode Solaire une fois au branchement).
+- **Plancher** : le plugin arrête lui-même le prêt au SOC mini (`soc_min`, 10 %). Il n'écrit rien au Victron : les commandes
+  `cmd_soc_min` de la configuration ne sont lues nulle part.
+- **Démarrage du ballon** (révisé) : le prêt compte dans le surplus nécessaire pour démarrer sur le solaire (surplus + prêt ≥
+  puissance), à toute heure, mode Instantané compris. Sans assez de soleil, le ballon ne démarre qu'en heure creuse de
+  l'après-midi (règle existante) et chauffe alors avec le prêt. Décision humaine : au-dessus de tout, sauf le plancher.
 - Le message « bloqué : raison » sur la case du ballon n'est pas dans cette livraison (la raison est déjà dans le journal et
   dans les messages : « prêt manuel au ballon : onduleur limité à X W »).
 - Le plan ne modélise le prêt que pendant la chauffe EDF de l'heure creuse de l'après-midi (le cas observé) ; les heures de

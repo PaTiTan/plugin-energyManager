@@ -1200,7 +1200,7 @@ $r = energyManagerEngine::decide($pmR($stop, array('inv_limit' => 1000, 'hc_afte
 $a = find_action($r, 'inv_limit');
 check('PM8b thermostat atteint, période grise (SOC 45 % < réserve) : l\'onduleur repasse à 0 W, raison « période grise »', $a !== null && $a['value'] == 0 && strpos($a['reason'], 'période grise') === 0);
 $r = energyManagerEngine::decide($pmR(array(), array('equips' => array($teslaEnCharge, ecs(array('is_on' => true, 'power_real' => 2300, 'water_temp' => 46, 'loan_cap' => 1000))))));
-check('PM9 Tesla en charge : sa garde reste prioritaire (onduleur à 0 W, pas 1000 W)', find_action($r, 'inv_limit', array('value' => 1000)) === null);
+check('PM9 Tesla en charge : le prêt manuel passe avant sa garde (onduleur à 1000 W ; teslasmartcharge régule seul sur le solaire)', ($a = find_action($r, 'inv_limit', array('value' => 1000))) !== null && strpos($a['reason'], 'prêt manuel au ballon') === 0);
 // prévisions : la simulation du soir compte la décharge du prêt
 $zero = array_fill(0, 24, 0.0);
 $sP = base(array('soc' => 80, 'minute' => 14 * 60, 'forecast_kwh' => 0, 'forecast_low_kwh' => 0, 'forecast_hourly' => $zero, 'cons_hourly' => $zero));
@@ -1211,6 +1211,31 @@ $s1 = energyManagerEngine::eveningSim($sP, $cfgP, array(array_merge($ecsOn, arra
 check('PM10 simulation du soir : le prêt de 1000 W fait baisser le SOC prévu', $s1['soc'] < $s0['soc'] - 1);
 $s2 = energyManagerEngine::eveningSim($sP, $cfgP, array(array_merge($ecsOn, array('loan_cap' => 1000, 'is_on' => false, 'power_real' => 0))), 3680);
 check('PM11 ballon arrêté : le curseur ne retire rien du SOC prévu', abs($s2['soc'] - $s0['soc']) < 0.01);
+// plancher du prêt : le plugin l'arrête lui-même au SOC mini (10 %), il n'écrit rien au Victron
+$r = energyManagerEngine::decide($pmR(array(), array('soc' => 10, 'inv_limit' => 1000)));
+$a = find_action($r, 'inv_limit');
+check('PM12 SOC au mini (10 %) : plus de prêt, l\'onduleur reprend sa garde (0 W)', $a !== null && $a['value'] == 0 && strpos($a['reason'], 'prêt manuel') === false);
+$r = energyManagerEngine::decide($pmR(array(), array('soc' => 11, 'inv_limit' => 1000)));
+check('PM12b SOC 11 % (au-dessus du mini) : le prêt tient, onduleur gardé à 1000 W', find_action($r, 'inv_limit') === null);
+// démarrage sur le solaire : le prêt compte dans le surplus nécessaire (surplus 1400 W + prêt 1000 W >= 2300 W), à toute heure, même sans prévision
+$stSol = function ($ecsOver, $over = array()) { return base(array_merge(array('minute' => 12 * 60, 'pv' => 1500, 'grid' => -1400, 'batt' => 0, 'soc' => 50, 'hc_afternoon' => false,
+	'mem' => array('tesla_off_since' => 1000000 - 86400), 'equips' => array(ecs(array_merge(array('water_temp' => 30), $ecsOver)))), $over)); };
+$r = energyManagerEngine::decide($stSol(array()));
+check('PM13 sans prêt : surplus 1400 W < 2300 W, le ballon attend', find_action($r, 'equip', array('id' => 50, 'cmd' => 'on')) === null);
+$r = energyManagerEngine::decide($stSol(array('loan_cap' => 1000)));
+check('PM13b prêt de 1000 W : 1400 + 1000 >= 2300, le ballon démarre', find_action($r, 'equip', array('id' => 50, 'cmd' => 'on')) !== null);
+$r = energyManagerEngine::decide($stSol(array('loan_cap' => 800)));
+check('PM13c prêt de 800 W : 1400 + 800 < 2300, le ballon attend', find_action($r, 'equip', array('id' => 50, 'cmd' => 'on')) === null);
+$r = energyManagerEngine::decide($stSol(array('loan_cap' => 1000), array('soc' => 10)));
+check('PM13d SOC au mini : le prêt ne compte pas, le ballon attend', find_action($r, 'equip', array('id' => 50, 'cmd' => 'on')) === null);
+$r = energyManagerEngine::decide($stSol(array('loan_cap' => 1000), array('instant' => true)));
+check('PM13e mode instantané : le prêt manuel compte aussi', find_action($r, 'equip', array('id' => 50, 'cmd' => 'on')) !== null);
+$r = energyManagerEngine::decide($stSol(array('loan_cap' => 1000, 'mode' => 'off')));
+check('PM13f ballon pas en mode auto : pas de démarrage', find_action($r, 'equip', array('id' => 50, 'cmd' => 'on')) === null);
+// la simulation du soir ne descend pas sous le SOC mini à cause du prêt
+$sQ = base(array('soc' => 12, 'minute' => 14 * 60, 'forecast_kwh' => 0, 'forecast_low_kwh' => 0, 'forecast_hourly' => $zero, 'cons_hourly' => $zero));
+$s3 = energyManagerEngine::eveningSim($sQ, $cfgP, array(array_merge($ecsOn, array('loan_cap' => 2000))), 3680);
+check('PM14 simulation du soir : le prêt s\'arrête au SOC mini (10 %)', $s3['soc'] >= 10 - 0.01 && $s3['soc'] <= 12);
 
 echo PHP_EOL . ($fail === 0 ? 'Tous les tests passent.' : $fail . ' test(s) en échec.') . PHP_EOL;
 exit($fail === 0 ? 0 : 1);
