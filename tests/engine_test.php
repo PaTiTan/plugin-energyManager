@@ -314,11 +314,13 @@ $lo = energyManagerEngine::ecsLoan(array_merge($sL, array('soc' => 30)), array_m
 check('U4 ecsLoan : prévision généreuse, SOC 30 % : la nuit est couverte, prêt accordé', $lo['ok'] && $lo['min_soc'] < 30);
 // plafond manuel du prêt (curseur de la case du ballon) : remplace les limites automatiques, SOC compris
 $manE = array_merge($onEcs, array('loan_cap' => 1000));
-$sNo = array_merge($sL, array('forecast_hourly' => null, 'forecast_kwh' => null, 'soc' => 5));
+$sNo = array_merge($sL, array('forecast_hourly' => null, 'forecast_kwh' => null, 'soc' => 11));
 $lo = energyManagerEngine::ecsLoan($sNo, $cfgL, array($manE), 900);
-check('U5 prêt réglé à la main : 900 W sous 1000 W accordés malgré SOC 5 % et sans prévision', $lo['ok'] && $lo['max_w'] == 1000 && strpos($lo['why'], 'à la main') !== false);
-$lo = energyManagerEngine::ecsLoan($sNo, $cfgL, array($manE), 1100);
-check('U6 prêt réglé à la main : 1100 W au-dessus de 1000 W refusés', !$lo['ok'] && $lo['max_w'] == 1000);
+check('U5 prêt réglé à la main : 900 W accordés à SOC 11 % (au-dessus du mini) et sans prévision', $lo['ok'] && $lo['max_w'] == 1000 && strpos($lo['why'], 'à la main') !== false);
+$lo = energyManagerEngine::ecsLoan(array_merge($sNo, array('soc' => 5)), $cfgL, array($manE), 900);
+check('U5b prêt réglé à la main, SOC 5 % sous le mini (10 %) : refusé', !$lo['ok'] && strpos($lo['why'], 'SOC') !== false);
+$lo = energyManagerEngine::ecsLoan($sNo, $cfgL, array($manE), 1196);
+check('U6 prêt réglé à la main : 1196 W mesurés côté batterie (pertes de conversion comprises) restent accordés, l\'onduleur borne le prêt', $lo['ok'] && $lo['max_w'] == 1000);
 $lo = energyManagerEngine::ecsLoan(array_merge($sNo, array('instant' => true)), $cfgL, array($manE), 900);
 check('U7 prêt réglé à la main : même en mode instantané', $lo['ok'] && $lo['max_w'] == 1000);
 $lo = energyManagerEngine::ecsLoan($sNo, $cfgL, array(array_merge($onEcs, array('loan_cap' => 0))), 50);
@@ -1236,6 +1238,35 @@ check('PM13f ballon pas en mode auto : pas de démarrage', find_action($r, 'equi
 $sQ = base(array('soc' => 12, 'minute' => 14 * 60, 'forecast_kwh' => 0, 'forecast_low_kwh' => 0, 'forecast_hourly' => $zero, 'cons_hourly' => $zero));
 $s3 = energyManagerEngine::eveningSim($sQ, $cfgP, array(array_merge($ecsOn, array('loan_cap' => 2000))), 3680);
 check('PM14 simulation du soir : le prêt s\'arrête au SOC mini (10 %)', $s3['soc'] >= 10 - 0.01 && $s3['soc'] <= 12);
+// prêt manuel actif : la décharge mesurée côté batterie dépasse le curseur (pertes du MultiPlus), le ballon n'est PAS coupé pour décharge
+$dr = array('batt' => -1196, 'grid' => 0, 'pv' => 1300, 'mem' => array('tesla_off_since' => 1000000 - 86400, 'draw_since' => 1000000 - 900));
+$r = energyManagerEngine::decide($stSol(array('loan_cap' => 1000, 'is_on' => true, 'power_real' => 2300), $dr));
+check('PM15 prêt manuel de 1000 W, batterie à 1196 W depuis 15 min : le ballon continue (pas de coupure pour décharge)', find_action($r, 'equip', array('id' => 50, 'cmd' => 'off')) === null);
+$r = energyManagerEngine::decide($stSol(array('loan_cap' => 0, 'is_on' => true, 'power_real' => 2300), $dr));
+check('PM15b curseur à 0 W, même décharge : le ballon est coupé', find_action($r, 'equip', array('id' => 50, 'cmd' => 'off')) !== null);
+
+/* CW : coupures du relais du ballon par autre chose que le plugin (v0.30.3) : 3 en 10 min avec l'eau au minimum = chauffe finie */
+$cw = function ($mem, $on, $order, $water, $t) { return energyManagerEngine::ecsCutWatch($mem, $on, $order, $water, 50, $t); };
+$t = 2000000;
+$ordOn = array('cmd' => 'on', 't' => $t - 120);
+$m = $cw(array(), true, $ordOn, 57, $t);
+$c = $cw($m['mem'], false, $ordOn, 57, $t + 10);
+check('CW1 relais coupé sans ordre du plugin, eau 57 °C : une coupure extérieure comptée, pas encore finie', $c['cut'] && $c['n'] === 1 && !$c['done']);
+$c = $cw($cw($c['mem'], true, array('cmd' => 'on', 't' => $t + 20), 57, $t + 20)['mem'], false, array('cmd' => 'on', 't' => $t + 20), 57, $t + 60);
+$c = $cw($cw($c['mem'], true, array('cmd' => 'on', 't' => $t + 70), 57, $t + 70)['mem'], false, array('cmd' => 'on', 't' => $t + 70), 57, $t + 110);
+check('CW2 trois coupures extérieures en 10 min : chauffe considérée finie', $c['cut'] && $c['n'] === 3 && $c['done']);
+$c = $cw($m['mem'], false, array('cmd' => 'off', 't' => $t + 5), 57, $t + 10);
+check('CW3 le plugin a lui-même coupé il y a 5 s : pas une coupure extérieure', !$c['cut'] && $c['n'] === 0);
+$c = $cw($m['mem'], false, $ordOn, 45, $t + 10);
+check('CW4 eau à 45 °C sous le minimum (50 °C) : pas comptée', !$c['cut'] && !$c['done']);
+$c = $cw($m['mem'], false, $ordOn, null, $t + 10);
+check('CW5 température de l\'eau inconnue : pas comptée', !$c['cut']);
+$c = array('mem' => array('on' => true, 'cuts' => array($t - 700, $t - 300)));
+$c = $cw($c['mem'], false, $ordOn, 57, $t + 10);
+check('CW6 trois coupures étalées sur plus de 10 min : pas finie (deux seulement dans la fenêtre)', $c['cut'] && $c['n'] === 2 && !$c['done']);
+$c = $cw(array(), false, $ordOn, 57, $t);
+check('CW7 premier passage, relais déjà éteint : rien compté (état d\'avant inconnu)', !$c['cut'] && $c['mem']['on'] === false);
+
 
 echo PHP_EOL . ($fail === 0 ? 'Tous les tests passent.' : $fail . ' test(s) en échec.') . PHP_EOL;
 exit($fail === 0 ? 0 : 1);

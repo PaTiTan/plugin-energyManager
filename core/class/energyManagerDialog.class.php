@@ -899,6 +899,15 @@ class energyManagerDialog {
 	}
 
 	/**
+	 * Message des coupures extérieures répétées du relais du ballon (voir energyManagerEngine::ecsCutWatch).
+	 */
+	public static function ecsCutsText($_name, $_n, $_water, $_min) {
+		return $_name . ' : relais coupé ' . (int) $_n . ' fois en 10 minutes par autre chose que le plugin (eau à ' . round((float) $_water) . ' °C, minimum '
+			. round((float) $_min) . ' °C). Chauffe considérée terminée pour aujourd\'hui : le plugin ne le rallume plus avant demain. '
+			. 'Vérifiez qu\'aucun scénario ni thermostat externe ne coupe le ballon.';
+	}
+
+	/**
 	 * Message du thermostat atteint : heure, température d'arrêt, départ, durée, énergie totale puis parts par source.
 	 * @param array $_en état de la chauffe (kwh, sol, edf, bat, unk, ts, t0)
 	 */

@@ -40,7 +40,7 @@ class energyManagerJournal {
 		'solcast_why', 'vac_active', 'vac_prev');
 	/** Clés suffixées par l'identifiant d'un équipement. */
 	const CACHE_BY_EQ = array('clim_hold::', 'clim_known::', 'clim_last_t::', 'clim_manual::real::', 'clim_manual::sim::', 'clim_missing::',
-		'clim_offline::', 'clim_sent::', 'clim_watch::', 'ecs_asked::', 'ecs_done::', 'ecs_energy::', 'ecs_force::', 'ecs_hot::', 'ecs_idle::',
+		'clim_offline::', 'clim_sent::', 'clim_watch::', 'ecs_asked::', 'ecs_cuts::', 'ecs_done::', 'ecs_energy::', 'ecs_force::', 'ecs_hot::', 'ecs_idle::',
 		'ecs_on_since::', 'ecs_ran::', 'ecs_tmax::', 'last_order::', 'no_refresh::', 'tesla_plug_handled::', 'tesla_prio::',
 		'tesla_sim_logged::', 'tesla_thr::');
 	/** Clés suffixées par le nom d'une limite (LIMITS). */

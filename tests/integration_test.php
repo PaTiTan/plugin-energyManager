@@ -1574,6 +1574,34 @@ realSolcast(date('Y-m-d') . ' 00:00:01');
 $fc = energyManagerCycle::readSolcast();
 check('SC2 récupérée aujourd\'hui : heures du jour telles quelles, demain (J+1, pas J+2) réparti selon la forme du jour', abs($fc['hourly'][11] - 2.5) < 1e-9 && abs((float) $fc['kwh'] - 8.0) < 1e-9
 	&& is_array($fc['tomorrow']) && abs(array_sum($fc['tomorrow']['hourly']) - 6.0) < 1e-6 && abs($fc['tomorrow']['hourly'][11] - 1.875) < 1e-9);
+/* ---------- Ballon : coupures extérieures répétées du relais (v0.30.3) ---------- */
+$m = setup();
+$x = fullInstall($m);
+$eid = $x['ecs']->getId();
+$tc = strtotime('today 14:40');
+$tw = rm('ecsThermostatWatch');
+$tw->setAccessible(true);
+$eqsCut = function ($on, $water) use ($tc) {
+	$eqs = energyManager::buildEquips($tc, 880, null);
+	foreach ($eqs as $k => $e) { if ($e['type'] === 'ecs') { $eqs[$k]['is_on'] = $on; $eqs[$k]['water_temp'] = $water; } }
+	return $eqs;
+};
+$x['ecs_p']->value = 2000;
+$resC = array('actions' => array());
+for ($i = 0; $i < 3; $i++) {
+	cache::set('energyManager::last_order::' . $eid, json_encode(array('cmd' => 'on', 't' => $tc + 60 * $i)));
+	$tw->invokeArgs(null, array($eqsCut(true, 57.0), $tc + 60 * $i, false, &$resC));
+	$tw->invokeArgs(null, array($eqsCut(false, 57.0), $tc + 60 * $i + 20, false, &$resC));
+	if ($i === 1) {
+		check('CI1 deux coupures extérieures : le ballon n\'est pas encore marqué fini', (string) cache::byKey('energyManager::ecs_done::' . $eid)->getValue('') !== date('Ymd'));
+	}
+}
+$ev = json_decode((string) cache::byKey('energyManager::ecs_events')->getValue(''), true);
+$cutMsg = null;
+foreach ((array) $ev as $e) { if (strpos($e['s'], 'ecs_cuts_' . $eid) === 0) { $cutMsg = $e; } }
+check('CI2 trois coupures extérieures en 10 min, eau 57 °C : chauffe finie pour la journée (le plugin ne le rallume plus)', (string) cache::byKey('energyManager::ecs_done::' . $eid)->getValue('') === date('Ymd'));
+check('CI3 message : coupé 3 fois par autre chose que le plugin, eau 57 °C, chauffe terminée', $cutMsg !== null && strpos($cutMsg['x'], '3 fois') !== false && strpos($cutMsg['x'], '57 °C') !== false && strpos($cutMsg['x'], 'terminée pour aujourd\'hui') !== false);
+
 
 echo PHP_EOL . ($fail === 0 ? 'Tous les tests passent.' : $fail . ' test(s) en échec.') . PHP_EOL;
 exit($fail === 0 ? 0 : 1);

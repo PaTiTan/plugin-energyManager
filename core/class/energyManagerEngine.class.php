@@ -1557,6 +1557,33 @@ class energyManagerEngine {
 	}
 
 	/**
+	 * Coupures du relais du ballon par autre chose que le plugin (scénario, thermostat externe, module du relais) : le relais
+	 * passe d'allumé à éteint sans que le dernier ordre du plugin soit un « off » de moins d'une minute, l'eau déjà au minimum.
+	 * Trois en 10 minutes : la chauffe est considérée finie pour la journée (le plugin arrête de le rallumer).
+	 * @param array $_mem état d'avant : on (relais au cycle précédent), cuts (horodatages des coupures)
+	 * @param array|null $_lastOrder dernier ordre du plugin à ce ballon : cmd, t
+	 * @return array mem, cut (coupure extérieure à ce cycle), n (coupures dans les 10 minutes), done
+	 */
+	public static function ecsCutWatch(array $_mem, $_isOn, $_lastOrder, $_water, $_minTemp, $_now) {
+		$cuts = array();
+		foreach ((isset($_mem['cuts']) && is_array($_mem['cuts'])) ? $_mem['cuts'] : array() as $c) {
+			if (is_numeric($c) && ((int) $_now - (int) $c) < 600) {
+				$cuts[] = (int) $c;
+			}
+		}
+		$cut = false;
+		$wasOn = isset($_mem['on']) && $_mem['on'] === true;
+		if ($wasOn && !$_isOn) {
+			$byPlugin = is_array($_lastOrder) && isset($_lastOrder['cmd'], $_lastOrder['t']) && $_lastOrder['cmd'] === 'off' && ((int) $_now - (int) $_lastOrder['t']) < 60;
+			if (!$byPlugin && $_water !== null && is_numeric($_water) && (float) $_water >= (float) $_minTemp) {
+				$cut = true;
+				$cuts[] = (int) $_now;
+			}
+		}
+		return array('mem' => array('on' => (bool) $_isOn, 'cuts' => $cuts), 'cut' => $cut, 'n' => count($cuts), 'done' => $cut && count($cuts) >= 3);
+	}
+
+	/**
 	 * Prêt de la batterie au BALLON quand le solaire ne suffit plus (il a démarré sur le solaire, un nuage passe).
 	 * Deux limites, calculées d'après la prévision Solcast pessimiste jusqu'au soir (eveningSim, ballon servi d'abord), puis plafonnées à la main :
 	 *  - SOC mini : nuit couverte au soir avec marge m (points de SOC) => on peut descendre jusqu'à (réserve - m), au plus bas plancher + 5 ;
@@ -1583,10 +1610,14 @@ class energyManagerEngine {
 		}
 		$power = ($ecs !== null) ? max(1.0, (float) $ecs['power_theo']) : 2000.0;
 		if ($ecs !== null && isset($ecs['loan_cap']) && is_numeric($ecs['loan_cap'])) {
-			// réglage manuel (curseur de la case du ballon, voyant rouge) : la décharge totale de la batterie est bornée à cette valeur,
-			// quels que soient le SOC, la prévision et le mode ; au-delà, le ballon est coupé comme pour toute limite de prêt
+			// réglage manuel (curseur de la case du ballon, voyant rouge) : un ordre de prêt, quels que soient la prévision et le mode.
+			// Le plafond est tenu par la limite de l'onduleur (voir decide) : la décharge mesurée côté batterie, pertes de conversion
+			// comprises, peut le dépasser sans couper le ballon. Seuls le SOC mini (le plugin arrête le prêt) et le curseur à 0 W refusent.
 			$cap = max(0.0, (float) $ecs['loan_cap']);
-			return ((float) $drawW <= $cap)
+			if ($cap > 0 && $soc <= $floor) {
+				return array('ok' => false, 'why' => 'prêt au ballon réglé à la main : SOC ' . round($soc) . ' % au mini (' . round($floor) . ' %), plus de prêt', 'min_soc' => $floor, 'max_w' => $cap);
+			}
+			return ($cap > 0 || (float) $drawW <= $cap)
 				? array('ok' => true, 'why' => 'prêt au ballon réglé à la main : maximum ' . round($cap) . ' W (décharge ' . round((float) $drawW) . ' W)', 'min_soc' => 0.0, 'max_w' => $cap)
 				: array('ok' => false, 'why' => 'prêt au ballon réglé à la main : ' . round((float) $drawW) . ' W > ' . round($cap) . ' W', 'min_soc' => 0.0, 'max_w' => $cap);
 		}

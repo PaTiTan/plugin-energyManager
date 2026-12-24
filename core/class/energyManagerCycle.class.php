@@ -1882,6 +1882,20 @@ class energyManagerCycle extends energyManager {
 			if (!is_object($eq)) {
 				continue;
 			}
+			// relais coupé à répétition par autre chose que le plugin, l'eau déjà au minimum : chauffe finie (voir energyManagerEngine::ecsCutWatch)
+			$cutKey = 'energyManager::ecs_cuts::' . $e['id'];
+			$water = isset($e['water_temp']) ? $e['water_temp'] : null;
+			$cw = energyManagerEngine::ecsCutWatch(self::cacheJson($cutKey), !empty($e['is_on']), self::cacheJson('energyManager::last_order::' . $e['id']), $water, $e['min_temp'], $_now);
+			cache::set($cutKey, json_encode($cw['mem']));
+			if ($cw['cut']) {
+				log::add('energyManager', 'info', 'Ballon « ' . $e['name'] . ' » : relais coupé par autre chose que le plugin (eau à ' . $water . ' °C), ' . $cw['n'] . ' fois en 10 minutes.');
+			}
+			if ($cw['done'] && !$_simulation && (string) cache::byKey('energyManager::ecs_done::' . $e['id'])->getValue('') !== date('Ymd')) {
+				cache::set('energyManager::ecs_done::' . $e['id'], date('Ymd'));
+				self::ecsEvent('ecs_cuts_' . $e['id'] . '_' . date('Ymd', $_now), energyManagerDialog::ecsCutsText($e['name'], $cw['n'], $water, $e['min_temp']), $_now);
+				log::add('energyManager', 'warning', 'Ballon « ' . $e['name'] . ' » : coupé ' . $cw['n'] . ' fois en 10 minutes par autre chose que le plugin, chauffe considérée terminée pour aujourd\'hui.');
+				continue;
+			}
 			// température minimale atteinte à un moment de la journée : le ballon ne sera plus chauffé aujourd'hui (une seule chauffe par jour)
 			$hotKey = 'energyManager::ecs_hot::' . $e['id'];
 			// (à partir de 6 h, ou pendant une chauffe : à minuit l'eau peut encore être chaude de la veille, sans que la journée soit « faite »)
