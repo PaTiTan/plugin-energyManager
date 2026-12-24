@@ -124,6 +124,25 @@ $o = $B::applyRatio($fc, 0.6);
 check('BL11a aujourd\'hui et demain : pessimiste = normal × rapport', abs($o['low_kwh'] - 4.8) < 1e-9 && abs($o['tomorrow']['low_kwh'] - 3.6) < 1e-9 && $o['kwh'] == 8.0);
 $o = $B::applyRatio(array('kwh' => null, 'low_kwh' => null, 'hourly' => null, 'tomorrow' => null), 0.6);
 check('BL11b prévision inconnue : rien d\'inventé', $o['low_kwh'] === null && $o['tomorrow'] === null);
+/* BL12 : étalonnage de la prévision normale (v0.30.3) : médiane de « soleil atteint / prévision » sur 14 jours, bornée à 0,5–1, dès 5 jours */
+$rc = function ($rs, $fc = 5.0, $ok = 1, $from = 5) use ($ratios) { return $ratios($rs, $fc, $ok, $from); }; // jours du 5 au 15/12, dans la fenêtre
+$res = $B::calib($rc(array(0.6, 0.7, 0.65, 0.8)), $t0);
+check('BL12a moins de 5 jours : pas d\'étalonnage, le texte dit où on en est', $res['k'] === null && $res['n'] === 4 && strpos($res['text'], '4') !== false);
+$res = $B::calib($rc(array(0.6, 0.7, 0.65, 0.8, 0.9)), $t0);
+check('BL12b 5 jours : médiane 0,7', abs($res['k'] - 0.7) < 1e-9 && $res['n'] === 5 && strpos($res['text'], '70 %') !== false);
+check('BL12c bornée à 0,5 (prévision très optimiste)', $B::calib($rc(array_fill(0, 6, 0.2)), $t0)['k'] == 0.5);
+check('BL12d bornée à 1 (jamais au-dessus de Solcast)', $B::calib($rc(array_fill(0, 6, 1.4)), $t0)['k'] == 1.0);
+$old = array_merge($rc(array_fill(0, 5, 0.9)), $rc(array_fill(0, 5, 0.6)));
+foreach ($old as $i => $r) { if ($i < 5) { $old[$i]['day'] = '20261101'; } }
+check('BL12e jours de plus de 14 jours exclus', $B::calib($old, $t0)['n'] === 5 && abs($B::calib($old, $t0)['k'] - 0.6) < 1e-9);
+$fc = array('kwh' => 10.0, 'low_kwh' => 9.0, 'hourly' => array(12 => 2.0, 13 => null), 'tomorrow' => array('kwh' => 6.0, 'low_kwh' => 1.0, 'hourly' => array(12 => 1.0)));
+$o = $B::applyCalib($fc, 0.7);
+check('BL12f prévision normale × 0,7 aujourd\'hui et demain, profil horaire compris', abs($o['kwh'] - 7.0) < 1e-9 && abs($o['hourly'][12] - 1.4) < 1e-9 && $o['hourly'][13] === null
+	&& abs($o['tomorrow']['kwh'] - 4.2) < 1e-9 && abs($o['tomorrow']['hourly'][12] - 0.7) < 1e-9);
+check('BL12g scénario bas jamais au-dessus de la prévision étalonnée', abs($o['low_kwh'] - 7.0) < 1e-9 && abs($o['tomorrow']['low_kwh'] - 1.0) < 1e-9);
+$o = $B::applyCalib(array('kwh' => null, 'low_kwh' => null, 'hourly' => null, 'tomorrow' => null), 0.7);
+check('BL12h prévision inconnue : rien d\'inventé', $o['kwh'] === null && $o['tomorrow'] === null);
+
 
 echo PHP_EOL . ($fail === 0 ? 'Tous les tests passent.' : $fail . ' test(s) en échec.') . PHP_EOL;
 exit($fail === 0 ? 0 : 1);

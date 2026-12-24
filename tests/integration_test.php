@@ -1602,6 +1602,20 @@ foreach ((array) $ev as $e) { if (strpos($e['s'], 'ecs_cuts_' . $eid) === 0) { $
 check('CI2 trois coupures extérieures en 10 min, eau 57 °C : chauffe finie pour la journée (le plugin ne le rallume plus)', (string) cache::byKey('energyManager::ecs_done::' . $eid)->getValue('') === date('Ymd'));
 check('CI3 message : coupé 3 fois par autre chose que le plugin, eau 57 °C, chauffe terminée', $cutMsg !== null && strpos($cutMsg['x'], '3 fois') !== false && strpos($cutMsg['x'], '57 °C') !== false && strpos($cutMsg['x'], 'terminée pour aujourd\'hui') !== false);
 
+/* ---------- Étalonnage de la prévision normale (v0.30.3) ---------- */
+$lines = array();
+for ($i = 1; $i <= 6; $i++) {
+	$lines[] = energyManagerBilan::format(array('day' => date('Ymd', time() - $i * 86400), 'hp' => 1, 'hc' => 1, 'exp' => 0, 'pv' => 6.0, 'hid' => 0, 'bin' => 0, 'bout' => 0, 'soc0' => null,
+		'soc1' => null, 'cost' => null, 'ok' => 1, 'mode' => 'R', 'fc' => 10.0));
+}
+$m = setup(array('bilan_days' => implode('|', $lines)));
+$x = fullInstall($m);
+energyManager::runCycle(false);
+$bv = json_decode((string) $m['main']->getCmd(null, 'bilan')->execCmd(), true);
+check('LB4 6 jours à 60 % de Solcast : étalonnage 60 % publié avec son texte', abs($bv['prudence']['calib']['k'] - 0.6) < 1e-9 && strpos($bv['prudence']['calib']['text'], '60 %') !== false);
+$pl = json_decode((string) $m['main']->getCmd(null, 'plan')->execCmd(), true);
+check('LB4b demain : 10 kWh de Solcast annoncés à 6 kWh une fois étalonnés', is_array($pl) && strpos($pl['days'][1]['text'], 'Demain : 6 kWh de soleil prévus') === 0);
+
 
 echo PHP_EOL . ($fail === 0 ? 'Tous les tests passent.' : $fail . ' test(s) en échec.') . PHP_EOL;
 exit($fail === 0 ? 0 : 1);

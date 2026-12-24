@@ -29,6 +29,8 @@ class energyManagerBilan {
 	const WINDOW_DAYS = 30;    // fenêtre de la prudence
 	const QUANTILE = 0.2;      // rapport atteint ou dépassé 4 jours sur 5
 	const MIN_FORECAST = 1.0;  // kWh - prévision du matin mini pour compter un jour
+	const CALIB_DAYS = 14;     // fenêtre de l'étalonnage de la prévision normale
+	const CALIB_MIN = 5;       // jours valables mini avant d'étalonner
 
 	/** Prix du kWh saisi (« 0.25 » ou « 0,25 ») ; null s'il est vide, illisible ou nul. */
 	public static function price($_raw) {
@@ -187,6 +189,60 @@ class energyManagerBilan {
 		sort($v);
 		$x = min(1.0, $v[min($n - 1, (int) floor(self::QUANTILE * $n))]);
 		return array('ratio' => $x, 'n' => $n, 'text' => 'Prudence apprise : ' . round($x * 100) . ' % (' . $n . ' jours).');
+	}
+
+	/**
+	 * Étalonnage de la prévision normale (v0.30.3) : médiane de « soleil atteint / prévision du matin » sur les 14 derniers jours
+	 * (jours complets, prévision d'au moins 1 kWh), bornée à 0,5–1 : Solcast trop optimiste n'est plus cru sur parole. Dès 5 jours.
+	 * Appris sur la prévision brute (colonne fc du bilan), jamais sur la prévision déjà étalonnée.
+	 * @return array k (float, ou null tant qu'il y a moins de 5 jours), n (jours valables), text
+	 */
+	public static function calib(array $_rows, $_now) {
+		$from = date('Ymd', (int) $_now - self::CALIB_DAYS * 86400);
+		$v = array();
+		foreach ($_rows as $r) {
+			if ($r['ok'] === 1 && $r['fc'] !== null && $r['fc'] >= self::MIN_FORECAST && $r['day'] >= $from) {
+				$v[] = ($r['pv'] + $r['hid']) / $r['fc'];
+			}
+		}
+		$n = count($v);
+		if ($n < self::CALIB_MIN) {
+			return array('k' => null, 'n' => $n, 'text' => 'Étalonnage de la prévision : ' . $n . ' jours appris sur ' . self::CALIB_MIN . ', Solcast pris tel quel.');
+		}
+		sort($v);
+		$med = ($n % 2 === 1) ? $v[intdiv($n, 2)] : ($v[$n / 2 - 1] + $v[$n / 2]) / 2;
+		$k = min(1.0, max(0.5, $med));
+		return array('k' => $k, 'n' => $n, 'text' => 'Prévision étalonnée : ' . round($k * 100) . ' % de Solcast (médiane de ' . $n . ' jours).');
+	}
+
+	/**
+	 * Prévision normale (aujourd'hui et demain, total et profil horaire) × étalonnage ; le scénario pessimiste n'est jamais au-dessus.
+	 * Une prévision inconnue reste inconnue.
+	 */
+	public static function applyCalib(array $_fc, $_k) {
+		$k = min(1.0, max(0.0, (float) $_k));
+		$one = function ($f) use ($k) {
+			if (!is_array($f)) {
+				return $f;
+			}
+			if (isset($f['kwh']) && is_numeric($f['kwh'])) {
+				$f['kwh'] = (float) $f['kwh'] * $k;
+				if (isset($f['low_kwh']) && is_numeric($f['low_kwh'])) {
+					$f['low_kwh'] = min((float) $f['low_kwh'], $f['kwh']);
+				}
+			}
+			if (isset($f['hourly']) && is_array($f['hourly'])) {
+				foreach ($f['hourly'] as $h => $v) {
+					$f['hourly'][$h] = is_numeric($v) ? (float) $v * $k : $v;
+				}
+			}
+			return $f;
+		};
+		$out = $one($_fc);
+		if (isset($_fc['tomorrow'])) {
+			$out['tomorrow'] = $one($_fc['tomorrow']);
+		}
+		return $out;
 	}
 
 	/**

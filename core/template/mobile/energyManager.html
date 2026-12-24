@@ -648,6 +648,7 @@
 				})
 				h += '</div>'
 				if (o && o.prudence && o.prudence.text) { h += '<div class="du" style="padding:4px 8px">' + esc(o.prudence.text) + '</div>' }
+				if (o && o.prudence && o.prudence.calib && o.prudence.calib.text) { h += '<div class="du" style="padding:4px 8px">' + esc(o.prudence.calib.text) + '</div>' }
 				list.forEach(function (g) {
 					var st = (per === 'j') ? (g.today ? 'en cours' : (num(g.ok) === 1 ? '' : 'jour incomplet')) : (num(g.nok) + ' jour(s) complet(s) sur ' + num(g.n))
 					var mo = (g.m === 'S') ? 'simulation' : (g.m === 'D' ? 'pilotage désactivé' : 'piloté')

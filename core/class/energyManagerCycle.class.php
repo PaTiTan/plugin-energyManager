@@ -254,6 +254,10 @@ class energyManagerCycle extends energyManager {
 				if ($prudence['ratio'] !== null) {
 					$fc = energyManagerBilan::applyRatio($fc, $prudence['ratio']);
 				}
+				// v0.30.3 : prévision normale étalonnée sur le soleil réellement atteint (le bilan garde la prévision brute)
+				if (isset($prudence['calib']['k']) && $prudence['calib']['k'] !== null) {
+					$fc = energyManagerBilan::applyCalib($fc, $prudence['calib']['k']);
+				}
 			});
 			$state['prudence'] = (is_array($prudence) && $prudence['ratio'] !== null) ? $prudence['text'] : null;
 			$state['forecast_kwh'] = $fc['kwh'];
@@ -821,6 +825,7 @@ class energyManagerCycle extends energyManager {
 			}
 		}
 		$pr = energyManagerBilan::ratio($rows, $_now);
+		$pr['calib'] = energyManagerBilan::calib($rows, $_now);
 		if (is_object($main) && ($closedNow || $_now - (int) cache::byKey('energyManager::bilan_pub')->getValue(0) >= 300)) {
 			$sum = energyManagerBilan::summary($rows, $st['d'], $_now, self::cfgNum('batt_kwh', 16));
 			$sum['prudence'] = $pr;
