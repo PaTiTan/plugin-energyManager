@@ -94,6 +94,12 @@ Le simulateur (page du plugin) ne gère pas les clims.
 
 Quand une nouvelle version est publiée, relancez la mise à jour du plugin depuis **Plugins → Gestion des plugins**.
 
+### Vérifier la 0.30.3
+
+1. Avec un prêt manuel (voyant rouge, 1 000 W) pendant une chauffe : le ballon n'est plus coupé même si la batterie affiche un peu plus de 1 000 W de décharge.
+2. Onglet **Bilan** : la ligne « Prévision étalonnée : N % de Solcast » (ou « N jours appris sur 5 »).
+3. La nuit, en période grise, le SOC prévu affiché ne descend plus sous 0 %.
+
 ### Vérifier la 0.30.2
 
 1. Sur la case du ballon, passez le voyant en **rouge** et réglez par exemple 1 000 W, ballon froid, pendant l'heure creuse de l'après-midi.

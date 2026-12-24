@@ -255,7 +255,7 @@ class energyManagerCycle extends energyManager {
 					$fc = energyManagerBilan::applyRatio($fc, $prudence['ratio']);
 				}
 				// v0.30.3 : prévision normale étalonnée sur le soleil réellement atteint (le bilan garde la prévision brute)
-				if (isset($prudence['calib']['k']) && $prudence['calib']['k'] !== null) {
+				if (isset($prudence['calib']['k'])) {
 					$fc = energyManagerBilan::applyCalib($fc, $prudence['calib']['k']);
 				}
 			});

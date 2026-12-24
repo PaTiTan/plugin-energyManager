@@ -824,7 +824,11 @@ class energyManagerEngine {
 				$mem['grey'] = $greyNow ? 1 : 0;
 				$mem['grey_changed'] = $now;
 			}
-			$mem['grey_proj'] = round($greyProj);
+			// SOC prévu AFFICHÉ (texte, widget, messages) : la nuit, la projection court jusqu'au soir suivant sans le soleil du matin et
+			// descend sous zéro ; on garde celle du jour (la décision ci-dessus utilise toujours la projection réelle), jamais sous 0 %
+			if ($greyDay || !isset($mem['grey_proj']) || !is_numeric($mem['grey_proj'])) {
+				$mem['grey_proj'] = max(0, round($greyProj));
+			}
 		}
 		$mem['grey'] = (int) $mem['grey'];
 		$greyWhy = ($mem['grey'] === 1)

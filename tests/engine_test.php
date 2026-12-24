@@ -1267,6 +1267,17 @@ check('CW6 trois coupures étalées sur plus de 10 min : pas finie (deux seuleme
 $c = $cw(array(), false, $ordOn, 57, $t);
 check('CW7 premier passage, relais déjà éteint : rien compté (état d\'avant inconnu)', !$c['cut'] && $c['mem']['on'] === false);
 
+// période grise la nuit (v0.30.3) : le SOC prévu affiché reste celui du jour, jamais négatif ; la décision ne change pas
+$gn = function ($minute, $mem) { return energyManagerEngine::decide(base(array('minute' => $minute, 'pv' => 0, 'soc' => 40, 'inv_limit' => 0, 'forecast_kwh' => 0, 'forecast_low_kwh' => 0,
+	'forecast_hourly' => array_fill(0, 24, 0.0), 'cons_hourly' => array_fill(0, 24, 3.0), 'cfg' => array('night_reserve' => 80),
+	'mem' => array_merge(array('grey' => 1, 'grey_eval' => 0, 'grey_changed' => 1000000 - 4000, 'tesla_off_since' => 1000000 - 600), $mem)))); };
+$r = $gn(30, array('grey_proj' => 31));
+check('GN1 0 h 30 : le SOC prévu affiché reste celui du jour (31 %), la garde tient', $r['mem']['grey_proj'] == 31 && $r['mem']['grey'] === 1 && strpos($r['info']['decision'], 'SOC prévu 31 %') !== false);
+$r = $gn(30, array());
+check('GN2 la nuit sans valeur du jour : jamais un SOC prévu négatif', is_numeric($r['mem']['grey_proj']) && $r['mem']['grey_proj'] >= 0 && $r['mem']['grey'] === 1);
+$r = $gn(12 * 60, array('grey_proj' => 31));
+check('GN3 en journée : le SOC prévu est recalculé', $r['mem']['grey_proj'] != 31);
+
 
 echo PHP_EOL . ($fail === 0 ? 'Tous les tests passent.' : $fail . ' test(s) en échec.') . PHP_EOL;
 exit($fail === 0 ? 0 : 1);
