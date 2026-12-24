@@ -1278,6 +1278,14 @@ check('GN2 la nuit sans valeur du jour : jamais un SOC prévu négatif', is_nume
 $r = $gn(12 * 60, array('grey_proj' => 31));
 check('GN3 en journée : le SOC prévu est recalculé', $r['mem']['grey_proj'] != 31);
 
+// prêt manuel de 1000 W donné, soleil insuffisant pour le reste : soutirage EDF durable hors heure creuse => le ballon est coupé
+$im = array('batt' => -1000, 'grid' => 700, 'pv' => 600, 'mem' => array('tesla_off_since' => 1000000 - 86400, 'imp_since' => 1000000 - 120, 'draw_since' => 1000000 - 900));
+$r = energyManagerEngine::decide($stSol(array('loan_cap' => 1000, 'is_on' => true, 'power_real' => 2300), $im));
+$a = find_action($r, 'equip', array('id' => 50, 'cmd' => 'off'));
+check('PM16 prêt de 1000 W + soleil 600 W, achat EDF 700 W durable hors heure creuse : ballon coupé (soutirage EDF)', $a !== null && strpos($a['reason'], 'soutirage EDF') === 0);
+$r = energyManagerEngine::decide($stSol(array('loan_cap' => 1000, 'is_on' => true, 'power_real' => 2300), array_merge($im, array('mem' => array('tesla_off_since' => 1000000 - 86400, 'imp_since' => 1000000 - 5)))));
+check('PM16b achat EDF de 5 s seulement (passage de nuage) : pas encore coupé', find_action($r, 'equip', array('id' => 50, 'cmd' => 'off')) === null);
+
 
 echo PHP_EOL . ($fail === 0 ? 'Tous les tests passent.' : $fail . ' test(s) en échec.') . PHP_EOL;
 exit($fail === 0 ? 0 : 1);
