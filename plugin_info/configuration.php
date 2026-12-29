@@ -123,7 +123,7 @@ function em_val_row($key, $label, $default, $help = '', $unit = '') {
 		<?php em_cmd_row('cmd_hoy_limit_fb', '{{Retour : limite de puissance}}'); ?>
 		<?php em_val_row('hoy_max', '{{Puissance maximale}}', '7600', '', 'W'); ?>
 		<?php em_val_row('vac_hoy_w', '{{Mode vacances : limite quand la batterie est pleine et le ballon chaud}}', '500', '{{Talon de la maison (400 W) plus une marge rendue à EDF. Une valeur fixe évite de sur-piloter les micro-onduleurs ; descendre à 450 W si l\'injection est trop forte.}}', 'W'); ?>
-		<?php em_val_row('hoy_inj_tol', '{{Injection tolérée avant limitation Hoymiles}}', '300', '{{La limitation des micro-onduleurs est le dernier recours : sans Tesla active, elle ne se déclenche qu\'au-dessus de cette injection, et jamais tant qu\'une clim peut encore monter (sauf injection critique).}}', 'W'); ?>
+		<?php em_val_row('hoy_inj_tol', '{{Injection tolérée avant limitation Hoymiles}}', '300', '{{La limitation des micro-onduleurs est le dernier recours : sans Tesla active, elle ne se déclenche qu\'au-dessus de cette injection, après avoir laissé à une batterie qui a de la place le temps de l\'absorber, et jamais tant qu\'une clim peut encore monter (sauf injection critique).}}', 'W'); ?>
 
 		<legend><i class="fas fa-battery-three-quarters"></i> {{Batterie et réserve de nuit}}</legend>
 		<?php em_val_row('batt_kwh', '{{Capacité de la batterie}}', '16', '', 'kWh'); ?>
@@ -153,10 +153,11 @@ function em_val_row($key, $label, $default, $help = '', $unit = '') {
 		<?php em_val_row('batt_eff', '{{Rendement aller-retour de la batterie}}', '85', '{{Utilisé tant que moins de 3 jours ont été mesurés avec les compteurs du jour (section Mesures). La valeur utilisée est dans la commande « Rendement batterie » du Gestionnaire.}}', '%'); ?>
 		<div class="form-group">
 			<label class="col-md-4 control-label">{{Période grise}}
-				<sup><i class="fas fa-question-circle tooltips" title="{{Quand la batterie ne tiendrait pas la nuit de toute façon (SOC prévu au soir sous la réserve de nuit), l\'onduleur passe à 0 W : elle se charge avec le peu de soleil mais ne se décharge plus, ce qui lui évite des cycles au fond. Elle est libérée dès que le SOC prévu dépasse la réserve de 5 points.}}"></i></sup>
+				<sup><i class="fas fa-question-circle tooltips" title="{{Quand la batterie ne tiendrait pas la nuit de toute façon (SOC prévu au soir sous la réserve de nuit), elle est gardée (onduleur à 0 W) : elle se charge avec le peu de soleil sans se décharger sous le plancher réglé ci-dessous, ce qui lui évite des cycles au fond. Elle est libérée dès que le SOC prévu dépasse la réserve de 5 points.}}"></i></sup>
 			</label>
 			<div class="col-md-3"><input type="checkbox" class="configKey" data-l1key="grey_hold"/> {{Garder la batterie quand elle ne tiendrait pas la nuit}}</div>
 		</div>
+		<?php em_val_row('grey_floor', '{{Plancher de la période grise}}', '35', '{{En période grise, au-dessus de ce SOC la batterie sert la maison en heures pleines (elle garde sa charge en heures creuses) ; en dessous, onduleur à 0 W jusqu\'à ce qu\'elle ait regagné 5 points. En vacances, la batterie est gardée sous ce même SOC. 100 = garde totale en période grise, et aucune garde en vacances.}}', '%'); ?>
 
 		<legend><i class="fas fa-leaf"></i> {{Soleil direct, prêt de la batterie et délestage}}</legend>
 		<?php em_val_row('start_ratio', '{{Démarrage en soleil direct}}', '100', '{{Part de la puissance d\'un consommateur que le soleil doit couvrir pour le démarrer. À 100 %, rien ne démarre en comptant sur la batterie.}}', '%'); ?>
@@ -269,9 +270,15 @@ function em_val_row($key, $label, $default, $help = '', $unit = '') {
 		<div class="alert alert-info">{{Le journal détaillé garde, à chaque cycle, tout ce que le plugin a lu et décidé (sans moyenne), 7 jours sur ce serveur (dossier data/journal du plugin). Il peut être envoyé chaque nuit dans un dépôt GitHub privé, pour étudier et améliorer le pilotage. Le jeton GitHub et l'URL du webhook Discord ne sont jamais envoyés ; tout le reste l'est, en clair : le dépôt doit être privé (un dépôt public est refusé).}}</div>
 		<div class="form-group">
 			<label class="col-md-4 control-label">{{Journal détaillé}}
-				<sup><i class="fas fa-question-circle tooltips" title="{{Une ligne par cycle : mesures, état de chaque équipement, décision et raisonnement du moteur, ordres et leur sort, valeurs des commandes liées. Environ 40 Mo par jour en clair, quelques Mo une fois compressé.}}"></i></sup>
+				<sup><i class="fas fa-question-circle tooltips" title="{{Une ligne par cycle : mesures, état de chaque équipement, décision et raisonnement du moteur, ordres et leur sort, valeurs des commandes liées. Environ 30 Mo par jour en clair, environ 1 Mo une fois compressé.}}"></i></sup>
 			</label>
 			<div class="col-md-3"><input type="checkbox" class="configKey" data-l1key="journal_on"/> {{Activé}}</div>
+		</div>
+		<div class="form-group">
+			<label class="col-md-4 control-label">{{Commandes à ajouter au journal}}
+				<sup><i class="fas fa-question-circle tooltips" title="{{Commandes info enregistrées à chaque cycle sans servir au pilotage : état et mode du Victron, index du compteur en heures creuses et pleines, consommation d'un appareil… Une par ligne, sous la forme #[Objet][Équipement][Commande]#.}}"></i></sup>
+			</label>
+			<div class="col-md-6"><textarea class="configKey form-control" data-l1key="journal_cmds" rows="4" placeholder="#[Objet][Équipement][Commande]#"></textarea></div>
 		</div>
 		<div class="form-group">
 			<label class="col-md-4 control-label">{{Envoi quotidien vers GitHub}}
