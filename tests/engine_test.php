@@ -1314,6 +1314,14 @@ $r = $hb(array('batt' => null));
 check('HB10 batterie non mesurée : on ne compte pas sur elle, limitation', find_action($r, 'hoymiles') !== null);
 $r = $hb(array('cfg' => array('grey_hold' => 0, 'inj_critical' => 200)), 60, array('inj_since' => 1000000 - 60));
 check('HB11 pendant l\'attente de la batterie : pas d\'alerte d\'injection critique', count(array_filter($r['alerts'], function ($x) { return $x['key'] === 'injection'; })) === 0);
+$inj = function ($r) { return count(array_filter($r['alerts'], function ($x) { return $x['key'] === 'injection'; })); };
+$cAl = array('cfg' => array('grey_hold' => 0, 'inj_critical' => 200), 'grid' => -250, 'pv' => 700);
+$r = $hb($cAl, null, array('inj_since' => 1000000 - 60));
+check('HB11b injection de 250 W (sous la tolérance), la batterie démarre sa charge : pas d\'alerte non plus', $inj($r) === 0);
+$r = $hb($cAl, null, array('inj_since' => 1000000 - 300));
+check('HB11c la même depuis 5 min : alerte', $inj($r) === 1);
+$r = $hb(array_merge($cAl, array('soc' => 100)), null, array('inj_since' => 1000000 - 60));
+check('HB11d batterie pleine : alerte sans attendre', $inj($r) === 1);
 // batterie qui n'a rien pris : pas de libération toutes les 30 s (sinon va-et-vient)
 $r = $hb(array('grid' => 0, 'pv' => 800, 'hoy_limit' => 800), null, array('last_hoy_write' => 1000000 - 60, 'hoy_batt_dead' => 1000000 - 60));
 check('HB12 la batterie n\'a rien pris il y a 1 min : la limite n\'est pas relâchée pour elle', find_action($r, 'hoymiles') === null);

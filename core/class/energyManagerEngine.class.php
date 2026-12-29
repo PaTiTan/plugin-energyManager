@@ -743,6 +743,8 @@ class energyManagerEngine {
 		$injFor = ($mem['hoy_inj_since'] > 0) ? ($now - (int) $mem['hoy_inj_since']) : 0;
 		$battWait = (!$vac && $budget === null && $battTakes && !$nearLegal && $mem['hoy_inj_since'] > 0
 			&& $injFor < (int) ($battFull ? $cfg['hoy_batt_sat'] : $cfg['hoy_batt_wait']));
+		// alerte d'injection : même patience, tant que la batterie peut encore démarrer sa charge
+		$battStarts = $battWait || ($budget === null && $battTakes && !$nearLegal && $mem['inj_since'] > 0 && ($now - (int) $mem['inj_since']) < (int) $cfg['hoy_batt_wait']);
 		$holdHoy = $battWait || ($desync && !$nearLegal);
 		$battMayTake = ((int) $mem['hoy_batt_dead'] === 0 || ($now - (int) $mem['hoy_batt_dead']) >= (int) $cfg['hoy_batt_retry']);
 
@@ -943,7 +945,7 @@ class energyManagerEngine {
 
 		/* ---------- 6. Alertes ---------- */
 		if ($mem['inj_since'] > 0 && ($now - $mem['inj_since']) >= $cfg['inj_critical_hold']
-			&& !($budget !== null && $injection <= $budget + $cfg['hoy_band']) && !$battWait) {
+			&& !($budget !== null && $injection <= $budget + $cfg['hoy_band']) && !$battStarts) {
 			$out['alerts'][] = array('key' => 'injection', 'level' => 'critical',
 				'message' => 'Injection critique : ' . round($injection) . ' W depuis ' . ($now - $mem['inj_since']) . ' s.');
 		}
