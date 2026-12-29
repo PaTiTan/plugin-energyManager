@@ -28,7 +28,7 @@ class energyManagerAudit extends energyManager {
 	const MAJ_CMDS = array('plan', 'ecs_plan', 'bilan', 'dialog', 'habits_text', 'charge_level_why', 'reserve_text', 'batt_eff_text',
 		'limits_max', 'limits_cap', 'day_energy', 'vacation');
 	/** Parties lentes de l'état du cycle réécrites quand elles changent (lignes « maj »). */
-	const MAJ_STATE = array('cfg', 'forecast_hourly', 'forecast_tomorrow', 'cons_hourly', 'season', 'clim_group_modes');
+	const MAJ_STATE = array('cfg', 'forecast_raw', 'forecast_hourly', 'forecast_tomorrow', 'cons_hourly', 'season', 'clim_group_modes');
 
 	/** Dossier du journal : data/journal du plugin (exclu des sauvegardes de Jeedom, voir energyManager::backupExclude ; ignoré par Git). */
 	public static function dir() {
@@ -487,7 +487,7 @@ class energyManagerAudit extends energyManager {
 
 	/**
 	 * Photo de l'installation au moment de l'envoi : versions, réglages Jeedom utiles, démon, configuration du plugin (en clair,
-	 * sauf le jeton GitHub et l'URL du webhook Discord), équipements et leurs commandes, commandes liées, état interne (cache).
+	 * sauf le jeton GitHub, la clé API du plugin et l'URL du webhook Discord), équipements et leurs commandes, commandes liées, état interne (cache).
 	 * @return array<string, mixed>
 	 */
 	public static function snapshot($_now) {
@@ -647,6 +647,7 @@ class energyManagerAudit extends energyManager {
 		foreach (self::MAJ_STATE as $k) {
 			$v[$k] = array_key_exists($k, $_state) ? $_state[$k] : null;
 		}
+		$v['equips'] = energyManagerJournal::equipStatic((isset($_state['all_equips']) && is_array($_state['all_equips'])) ? $_state['all_equips'] : array());
 		$main = self::mainEq();
 		if (is_object($main)) {
 			foreach (self::MAJ_CMDS as $lid) {

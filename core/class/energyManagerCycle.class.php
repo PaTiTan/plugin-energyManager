@@ -25,6 +25,13 @@ class energyManagerCycle extends energyManager {
 
 	/** Étapes protégées (guard) en échec pendant le cycle en cours : écrites dans la ligne du journal détaillé. */
 	private static $_cycleKo = array();
+	/** Mesure manquante : durée (s) pendant laquelle sa dernière valeur lue la remplace. */
+	const BRIDGE_S = 30;
+	/** Dernière valeur lue de chaque mesure (clé de configuration => v, t), gardée d'un cycle à l'autre par le démon. */
+	private static $_lastGood = array();
+	/** Âge (s) des mesures du cycle, et clés des mesures reprises de leur dernière valeur. */
+	private static $_ages = array();
+	private static $_bridged = array();
 
 	/** Charge toute la configuration du plugin en mémoire pour la durée d'un cycle ; false si la lecture est impossible. */
 	private static function loadCfgMemo() {
@@ -123,10 +130,19 @@ class energyManagerCycle extends energyManager {
 	/** Mesure numérique du plugin (clé de configuration) ; null si absente ou non numérique. */
 	private static function measure($_key, &$_stale, $_staleAge) {
 		$r = self::readCmd(self::cfg($_key));
+		$name = substr((string) $_key, 4);
+		self::$_ages[$name] = ($r === null) ? null : (int) $r['age'];
 		if ($r === null || !is_numeric($r['value'])) {
+			// une lecture manquante (relevé vide pendant une seconde) ne vaut pas une panne : dernière valeur reprise 30 s au plus
+			$g = isset(self::$_lastGood[$_key]) ? self::$_lastGood[$_key] : null;
+			if ($g !== null && (time() - (int) $g['t']) <= self::BRIDGE_S) {
+				self::$_bridged[] = $_key;
+				return (float) $g['v'];
+			}
 			$_stale[] = $_key;
 			return null;
 		}
+		self::$_lastGood[$_key] = array('v' => (float) $r['value'], 't' => time());
 		if ($_staleAge > 0 && $r['age'] > $_staleAge) {
 			$_stale[] = $_key . ' (' . $r['age'] . ' s)';
 		}
@@ -176,6 +192,8 @@ class energyManagerCycle extends energyManager {
 			});
 
 			$dlgStore = energyManagerDialog::load(cache::byKey('energyManager::dialog')->getValue(''));
+			self::$_ages = array();
+			self::$_bridged = array();
 			$state = array(
 				'now' => $now, 'minute' => $minute,
 				'grid' => self::measure('cmd_grid', $stale, $staleAge),
@@ -196,6 +214,8 @@ class energyManagerCycle extends energyManager {
 				// garde de la batterie pendant les heures creuses de la nuit (réponse OUI ou règle apprise, v0.19)
 				'night_hold' => energyManagerDialog::nightHoldActive($dlgStore, $now),
 			);
+			$state['ages'] = self::$_ages;       // journal : âge de chaque mesure (elles ne sont pas relevées au même instant)
+			$state['bridged'] = self::$_bridged; // journal : mesures manquantes reprises de leur dernière valeur
 			// seuls les équipements "pilotés" (voyant vert) sont confiés au moteur ; les autres restent juste mesurés
 			$state['all_equips'] = self::buildEquips($now, $minute, $hcAfternoonEnd);
 			foreach ($state['all_equips'] as $e) {
@@ -247,15 +267,26 @@ class energyManagerCycle extends energyManager {
 			self::guard('Prévision Solcast', function () use (&$fc) {
 				$fc = self::readSolcast();
 			});
+			$state['forecast_raw'] = $fc; // journal : prévision brute, avant étalonnage
+			$hoursRows = array();
+			self::guard('Soleil heure par heure', function () use ($state, $now, $fc, &$hoursRows) {
+				$hoursRows = self::learnSunHours($state, $now, $fc);
+			});
+			self::guard('Position du soleil', function () use (&$state, $now) {
+				$state['sun'] = self::sunNow($state, $now);
+			});
 			// v0.21 : bilan du jour et prudence apprise (le soleil réellement atteint remplace le scénario pessimiste de Solcast)
 			$prudence = null;
-			self::guard('Bilan', function () use ($state, $now, $active, $simulation, &$fc, &$prudence) {
-				$prudence = self::recordBilan($state, $now, !$active ? 'D' : ($simulation ? 'S' : 'R'), $fc);
+			self::guard('Bilan', function () use ($state, $now, $active, $simulation, &$fc, &$prudence, $hoursRows) {
+				$prudence = self::recordBilan($state, $now, !$active ? 'D' : ($simulation ? 'S' : 'R'), $fc, $hoursRows);
 				if ($prudence['ratio'] !== null) {
 					$fc = energyManagerBilan::applyRatio($fc, $prudence['ratio']);
 				}
 				// v0.30.3 : prévision normale étalonnée sur le soleil réellement atteint (le bilan garde la prévision brute)
-				if (isset($prudence['calib']['k'])) {
+				// v0.31.0 : heure par heure dès 5 jours mesurés (une ombre l'après-midi ne pénalise plus le matin)
+				if (isset($prudence['hours']['k'])) {
+					$fc = energyManagerBilan::applyHours($fc, $prudence['hours']['k'], $prudence['calib']['k']);
+				} elseif (isset($prudence['calib']['k'])) {
 					$fc = energyManagerBilan::applyCalib($fc, $prudence['calib']['k']);
 				}
 			});
@@ -321,7 +352,14 @@ class energyManagerCycle extends energyManager {
 					unset($simlog[$sk]);
 				}
 			}
-			$sent = array(); // sort de chaque ordre, pour le journal détaillé : simule, repete, envoye, echec
+			// suivi des ordres marche / arrêt : répétitions espacées, relais qui n'obéit pas, changement venu d'ailleurs
+			$hold = array();
+			if (!$simulation) {
+				self::guard('Suivi des ordres', function () use ($state, $result, $now, &$hold) {
+					$hold = self::watchOrders($state['equips'], $result['actions'], $now);
+				});
+			}
+			$sent = array(); // sort de chaque ordre, pour le journal détaillé : simule, repete, envoye, attente, echec
 			foreach ($result['actions'] as $ai => $a) {
 				if ($simulation && $a['type'] === 'tesla_mode') {
 					$sk = 'energyManager::tesla_sim_logged::' . $a['id'];
@@ -343,6 +381,8 @@ class energyManagerCycle extends energyManager {
 				if ($simulation) {
 					log::add('energyManager', 'info', '[SIMULATION] Ordre non envoyé : ' . $line);
 					$sent[$ai] = 'simule';
+				} elseif (isset($hold[$ai])) {
+					$sent[$ai] = 'attente'; // même ordre déjà envoyé, pas encore obéi : prochain essai plus tard
 				} else {
 					try {
 						$sent[$ai] = (self::applyAction($a, $now) === false) ? 'echec' : 'envoye';
@@ -386,8 +426,8 @@ class energyManagerCycle extends energyManager {
 			self::guard('Dialogue', function () use ($state, $result, $now, $simulation) {
 				self::dialogCycle($state, $result, $now, $simulation, true);
 			});
-			self::guard('Alertes', function () use ($result, $now) {
-				self::handleAlerts($result['alerts'], $now);
+			self::guard('Alertes', function () use (&$result, $now) {
+				$result['alerts'] = self::handleAlerts($result['alerts'], $now);
 			});
 			self::guard('Aperçu', function () use ($state, $result, $simulation) {
 				self::runPreview($state, $result['mem'], true, $simulation);
@@ -794,7 +834,7 @@ class energyManagerCycle extends energyManager {
 	 * et publie le résumé du widget (au plus toutes les 5 min, et à la clôture).
 	 * @return array rapport de prudence apprise (ratio, n, text)
 	 */
-	private static function recordBilan(array $_state, $_now, $_mode, array $_fc) {
+	private static function recordBilan(array $_state, $_now, $_mode, array $_fc, array $_hours = array()) {
 		$rows = energyManagerBilan::parse((string) self::cfg('bilan_days', ''));
 		$sample = array('mode' => $_mode, 'slot' => energyManagerEngine::slotAt(energyManagerEngine::parseSlots((string) self::cfg('hc_slots', '')), (int) $_state['minute']),
 			'fc' => $_fc['kwh'], 'p_hp' => energyManagerBilan::price(self::cfg('price_hp', '')), 'p_hc' => energyManagerBilan::price(self::cfg('price_hc', '')),
@@ -826,9 +866,14 @@ class energyManagerCycle extends energyManager {
 		}
 		$pr = energyManagerBilan::ratio($rows, $_now);
 		$pr['calib'] = energyManagerBilan::calib($rows, $_now);
+		$pr['hours'] = energyManagerBilan::hoursRatio($_hours, $_now, $pr['calib']['k']);
 		if (is_object($main) && ($closedNow || $_now - (int) cache::byKey('energyManager::bilan_pub')->getValue(0) >= 300)) {
 			$sum = energyManagerBilan::summary($rows, $st['d'], $_now, self::cfgNum('batt_kwh', 16));
 			$sum['prudence'] = $pr;
+			if ($pr['hours']['k'] !== null) {
+				$sum['prudence']['calib']['text'] = $pr['hours']['text']; // l'onglet Bilan montre l'étalonnage réellement appliqué
+			}
+			unset($sum['prudence']['hours']);
 			$json = json_encode($sum, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
 			if ($json !== false) {
 				$main->checkAndUpdateCmd('bilan', $json);
@@ -959,7 +1004,7 @@ class energyManagerCycle extends energyManager {
 			'today' => array('sun' => $sunToday, 'cons' => ($absCons !== null) ? $absCons : energyManagerHabits::day($grid, $wd, $talonK)),
 			'tomorrow' => array('sun' => $sunTomorrow, 'cons' => ($absCons !== null) ? $absCons : energyManagerHabits::day($grid, ($wd + 1) % 7, $talonK)),
 			'ecs' => $ecs, 'grey' => isset($mem['grey']) && (int) $mem['grey'] === 1,
-			'grey_morning' => 360, 'grey_margin' => 5, 'evening' => (int) $cfg['evening'],
+			'grey_morning' => 360, 'grey_margin' => 5, 'grey_floor' => (float) $cfg['grey_floor'], 'evening' => (int) $cfg['evening'],
 		);
 		$plan = energyManagerPlan::build($planIn);
 		// garde des heures creuses de la nuit (v0.19) : le plan est simulé une seconde fois, batterie gardée pendant la prochaine
@@ -1263,7 +1308,7 @@ class energyManagerCycle extends energyManager {
 				// raison sans le niveau en tête (« auto ↑ moyenne : … », « faible (1000 W) : … »)
 				'charge' => array('level' => $lvE, 'why' => $whyE),
 				'grey' => isset($mem['grey']) ? (int) $mem['grey'] : 0, 'grey_proj' => isset($mem['grey_proj']) ? $mem['grey_proj'] : null,
-				'reserve' => (float) $cfg['night_reserve'],
+				'reserve' => (float) $cfg['night_reserve'], 'grey_floor' => (float) $cfg['grey_floor'],
 				'inv_edf' => strpos(isset($info['inv_why']) ? (string) $info['inv_why'] : '', 'chauffe EDF') === 0,
 				'inv_loan' => (isset($info['inv_why']) && preg_match('/^prêt manuel au ballon : onduleur limité à (\d+) W/u', (string) $info['inv_why'], $lm)) ? (int) $lm[1] : 0,
 				'loan' => $loan, 'loan_why' => isset($info['loan']) ? (string) $info['loan'] : '',
@@ -1356,7 +1401,7 @@ class energyManagerCycle extends energyManager {
 					$done[] = 'charge de la batterie montée sur « ' . energyManagerDialog::LEVELS[$lvE] . ' »';
 				}
 				if (isset($mem['grey']) && (int) $mem['grey'] === 1) {
-					$done[] = 'période grise (la batterie ne se décharge plus)';
+					$done[] = ((float) $_state['cfg']['grey_floor'] < 100) ? 'période grise (la batterie se garde en dessous de ' . round((float) $_state['cfg']['grey_floor']) . ' %)' : 'période grise (la batterie ne se décharge plus)';
 				}
 				$s = energyManagerDialog::sunShortfall(array('sun_real' => $sunReal, 'sun_fc' => $sunFc, 'pct' => self::cfgNum('imp_sun_pct', 60),
 					'evening_soc' => ($d0['full_at'] !== null) ? null : $d0['evening_soc'], 'reserve' => (float) $plan['reserve'],
@@ -2119,6 +2164,7 @@ class energyManagerCycle extends energyManager {
 				self::sendAlert('feedback_' . $name, 'critical', ($staleFb ? 'Retour jamais relu depuis l\'ordre : ' : 'Pas de retour de valeur : ') . $detail . '.', $_now);
 			} else {
 				log::add('energyManager', 'debug', 'Ordre confirmé : ' . $detail);
+				energyManagerAudit::writeEvent($_now, 'ordre', array('eq' => 0, 'cmd' => $name, 'v' => $p['value'], 'res' => 'obei', 's' => $_now - (int) $p['t'], 'n' => 1));
 				cache::set('energyManager::pending::' . $name, '{}');
 				cache::set('energyManager::alert::feedback_' . $name, 0);
 			}
@@ -2164,8 +2210,10 @@ class energyManagerCycle extends energyManager {
 		}
 	}
 
+	/** @return array alertes à écrire au journal détaillé : une alerte « une fois par jour » déjà donnée n'y revient pas à chaque cycle */
 	private static function handleAlerts(array $_alerts, $_now) {
 		$active = array();
+		$new = array();
 		foreach ($_alerts as $al) {
 			$active[$al['key']] = true;
 			if (!empty($al['once'])) {
@@ -2174,9 +2222,11 @@ class energyManagerCycle extends energyManager {
 				if ((string) cache::byKey($k)->getValue('') !== date('Ymd')) {
 					cache::set($k, date('Ymd'));
 					self::notify($al['level'], $al['message']);
+					$new[] = $al;
 				}
 				continue;
 			}
+			$new[] = $al;
 			self::sendAlert($al['key'], $al['level'], $al['message'], $_now);
 		}
 		foreach (array('stale', 'incoherent', 'injection', 'injection_legal') as $k) {
@@ -2198,6 +2248,87 @@ class energyManagerCycle extends energyManager {
 				}
 			}
 		}
+		return $new;
+	}
+
+	/**
+	 * Suit chaque ordre marche / arrêt des équipements dont l'état est relu (voir energyManagerEngine::orderWatch).
+	 * @param array<int, array<string, mixed>> $_equips équipements pilotés
+	 * @param array<int, array<string, mixed>> $_actions ordres du cycle
+	 * @return array<int, bool> index des ordres à ne pas répéter dans ce cycle
+	 */
+	private static function watchOrders(array $_equips, array $_actions, $_now) {
+		$hold = array();
+		foreach ($_equips as $e) {
+			if (empty($e['has_state'])) {
+				continue;
+			}
+			$idx = null;
+			foreach ($_actions as $i => $a) {
+				if ($a['type'] === 'equip' && (int) $a['id'] === (int) $e['id']) {
+					$idx = $i; // le dernier ordre du cycle fait foi
+				}
+			}
+			$key = 'energyManager::order_watch::' . $e['id'];
+			$mem = self::cacheJson($key);
+			if (!isset($mem['tk']) || ($_now - (int) $mem['tk']) > 60) {
+				unset($mem['on']); // équipement pas suivi juste avant (voyant rouge, démon arrêté) : son état d'avant ne dit rien
+			}
+			$w = energyManagerEngine::orderWatch($mem, ($idx === null) ? null : (string) $_actions[$idx]['cmd'], !empty($e['is_on']),
+				self::cacheJson('energyManager::last_order::' . $e['id']), $_now);
+			cache::set($key, json_encode($w['mem'] + array('tk' => (int) $_now)));
+			foreach ($_actions as $i => $a) {
+				if ($a['type'] === 'equip' && (int) $a['id'] === (int) $e['id'] && ($i !== $idx || !$w['send'])) {
+					$hold[$i] = true;
+				}
+			}
+			foreach ($w['events'] as $ev) {
+				if ($ev['k'] === 'externe') {
+					energyManagerAudit::writeEvent($_now, 'externe', array('eq' => (int) $e['id'], 'cmd' => $ev['cmd']));
+					continue;
+				}
+				energyManagerAudit::writeEvent($_now, 'ordre', array('eq' => (int) $e['id'], 'cmd' => $ev['cmd'], 'res' => $ev['k'], 's' => $ev['s'], 'n' => $ev['n']));
+				if ($ev['k'] === 'ignore') {
+					$txt = energyManagerDialog::orderDeadText($e['name'], $ev['cmd'], $ev['n'], $ev['s']);
+					log::add('energyManager', 'warning', $txt);
+					self::notify('critical', $txt);
+				}
+			}
+		}
+		return $hold;
+	}
+
+	/**
+	 * Soleil réel et prévu de chaque heure du jour ; à la fin du jour, une ligne de plus dans la configuration (solar_hours, 14 jours).
+	 * @return array lignes connues (voir energyManagerBilan::hoursParse)
+	 */
+	private static function learnSunHours(array $_state, $_now, array $_fc) {
+		$hid = (isset($_state['mem']['hoy_hidden']) && is_numeric($_state['mem']['hoy_hidden'])) ? (float) $_state['mem']['hoy_hidden'] : 0.0;
+		$st = energyManagerBilan::hoursStep(self::cacheJson('energyManager::sun_hours'), $_now, $_state['pv'], $hid, isset($_fc['hourly']) ? $_fc['hourly'] : null);
+		cache::set('energyManager::sun_hours', json_encode($st['d']));
+		$txt = (string) self::cfg('solar_hours', '');
+		$row = ($st['closed'] !== null) ? energyManagerBilan::hoursRow($st['closed']) : null;
+		if ($row !== null) {
+			$txt = energyManagerBilan::hoursAdd($txt, $row);
+			config::save('solar_hours', $txt, 'energyManager');
+			if (is_array(self::$_cfgMemo)) {
+				self::$_cfgMemo['solar_hours'] = $txt;
+			}
+		}
+		return energyManagerBilan::hoursParse($txt);
+	}
+
+	/** Position du soleil et puissance d'un ciel clair, pour le journal ; null sans latitude ou longitude dans Jeedom. */
+	private static function sunNow(array $_state, $_now) {
+		$lat = self::jeedomCoord('info::latitude');
+		$lon = self::jeedomCoord('info::longitude');
+		if ($lat === null || $lon === null) {
+			return null;
+		}
+		$el = energyManagerSolar::elevation($lat, $lon, $_now);
+		$k = energyManagerSolar::kValue(self::cacheJson('energyManager::solar_k'), null);
+		return array('el' => round($el, 1), 'az' => round(energyManagerSolar::azimuth($lat, $lon, $_now), 1),
+			'clr' => ($k === null) ? null : (int) round(energyManagerSolar::clearPower($k, $el)));
 	}
 
 	private static function mirror(array $_state, array $_result, $_slot, $_simulation) {

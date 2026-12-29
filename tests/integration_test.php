@@ -65,6 +65,11 @@ function call($_m, ...$_a) {
 function setup(array $_cfg = array()) {
 	journalWipe();
 	cron::$all = array();
+	if (class_exists('energyManagerCycle', false) && property_exists('energyManagerCycle', '_lastGood')) { // nouvelle installation : aucune mesure d'avant
+		$lg = new ReflectionProperty('energyManagerCycle', '_lastGood');
+		$lg->setAccessible(true);
+		$lg->setValue(null, array());
+	}
 	cache::$d = array();
 	config::$d = array();
 	log::$lines = array();
@@ -1615,6 +1620,126 @@ $bv = json_decode((string) $m['main']->getCmd(null, 'bilan')->execCmd(), true);
 check('LB4 6 jours à 60 % de Solcast : étalonnage 60 % publié avec son texte', abs($bv['prudence']['calib']['k'] - 0.6) < 1e-9 && strpos($bv['prudence']['calib']['text'], '60 %') !== false);
 $pl = json_decode((string) $m['main']->getCmd(null, 'plan')->execCmd(), true);
 check('LB4b demain : 10 kWh de Solcast annoncés à 6 kWh une fois étalonnés', is_array($pl) && strpos($pl['days'][1]['text'], 'Demain : 6 kWh de soleil prévus') === 0);
+
+/* ---------- v0.31.0 : suivi des ordres (relais qui n'obéit pas) ---------- */
+$evs = function ($kind) { return array_values(array_filter(journalLines(), function ($l) use ($kind) { return isset($l['ev']) && $l['ev'] === $kind; })); };
+$m = setup();
+$x = fullInstall($m);
+$eid = $x['ecs']->getId();
+$stc = cmd::make('Ballon état', 'on');
+$x['ecs']->setConfiguration('cmd_state', cmd::human('Ballon état'));
+cache::set('energyManager::ecs_done::' . $eid, date('Ymd')); // déjà chauffé : le moteur veut le couper à chaque cycle
+$offs = function () use ($x) { return count($x['ecs_off']->calls); };
+energyManager::runCycle(false);
+energyManager::runCycle(false);
+$cl = cycleLines();
+$sts = array();
+foreach ($cl as $l) { foreach ($l['ac'] as $a) { if ($a['ty'] === 'equip' && $a['id'] === $eid) { $sts[] = $a['s']; } } }
+check('OI1 arrêt demandé à deux cycles de suite : un seul envoi, le second attend', $offs() === 1 && $sts === array('envoye', 'attente'));
+$owk = 'energyManager::order_watch::' . $eid;
+$w = json_decode((string) cache::byKey($owk)->getValue(''), true);
+cache::set($owk, json_encode(array_merge($w, array('t0' => time() - 100, 'last' => time() - 60, 'n' => 2))));
+message::$lines = array();
+energyManager::runCycle(false);
+$o = $evs('ordre');
+check('OI2 troisième essai sans effet : noté « ignore » au journal', $offs() === 2 && count($o) === 1 && $o[0]['res'] === 'ignore' && $o[0]['eq'] === $eid && $o[0]['cmd'] === 'off' && $o[0]['n'] === 3);
+$al = array_filter(array_map('strval', array_merge(message::$lines, log::$lines)), function ($l) { return strpos($l, 'n\'obéit pas') !== false; });
+check('OI3 l\'utilisateur est prévenu', count($al) >= 1);
+$nAl = count($al);
+energyManager::runCycle(false);
+$al = array_filter(array_map('strval', array_merge(message::$lines, log::$lines)), function ($l) { return strpos($l, 'n\'obéit pas') !== false; });
+check('OI4 une seule fois par panne', count($al) === $nAl);
+$stc->value = 'off';
+energyManager::runCycle(false);
+$o = $evs('ordre');
+check('OI5 le relais obéit enfin : noté avec son délai', count($o) === 2 && $o[1]['res'] === 'obei' && $o[1]['s'] >= 100);
+$stc->value = 'on';
+cache::set('energyManager::last_order::' . $eid, json_encode(array('cmd' => 'off', 't' => time() - 300)));
+energyManager::runCycle(false);
+$ex = $evs('externe');
+check('OI6 rallumé par autre chose que le plugin : changement extérieur noté', count($ex) === 1 && $ex[0]['eq'] === $eid && $ex[0]['cmd'] === 'on');
+$m = setup();
+$x = fullInstall($m);
+cache::set('energyManager::ecs_done::' . $x['ecs']->getId(), date('Ymd'));
+$x['ecs_p']->value = 2000;
+energyManager::runCycle(false);
+energyManager::runCycle(false);
+check('OI7 sans commande d\'état : comportement d\'avant (l\'ordre est répété)', count($x['ecs_off']->calls) === 2);
+
+/* ---------- v0.31.0 : mesure manquante pendant quelques secondes ---------- */
+$m = setup();
+fullInstall($m);
+energyManager::runCycle(false);
+$m['pv']->value = null;
+$r = energyManager::runCycle(false);
+$cl = cycleLines();
+check('MM1 production illisible un cycle : dernière valeur reprise, pilotage maintenu', strpos($r['info']['decision'], 'Sécurité') === false && end($cl)['m']['pv'] == 2000 && end($cl)['rep'] === array('cmd_pv') && end($cl)['st'] === array());
+$lg = new ReflectionProperty('energyManagerCycle', '_lastGood');
+$lg->setAccessible(true);
+$v = $lg->getValue();
+$v['cmd_pv']['t'] -= 60;
+$lg->setValue(null, $v);
+$r = energyManager::runCycle(false);
+check('MM2 illisible depuis plus de 30 s : plus aucun pilotage, comme avant', strpos($r['info']['decision'], 'Sécurité') === 0);
+
+/* ---------- v0.31.0 : journal plus riche et plus léger ---------- */
+$m = setup(array('journal_cmds' => '#[Banc][Test][Extra]#'));
+fullInstall($m);
+$extra = cmd::make('Extra', 42);
+config::$d['journal_cmds'] = cmd::human('Extra');
+energyManager::runCycle(false);
+energyManager::runCycle(false);
+$cl = cycleLines();
+$maj = array();
+foreach ($evs('maj') as $l) { $maj[$l['k']][] = $l['v']; }
+check('JX1 âge de chaque mesure', array_keys($cl[0]['age']) === array('grid', 'pv', 'soc', 'batt', 'house') && $cl[0]['age']['pv'] !== null);
+check('JX2 description des équipements : une fois par jour, plus à chaque cycle', count($maj['equips']) === 1 && !isset($cl[1]['eq'][0]['name']) && isset(reset($maj['equips'][0])['name']));
+check('JX3 prévision Solcast brute, à côté de la prévision étalonnée', isset($maj['forecast_raw'][0]['hourly']) && abs($maj['forecast_raw'][0]['kwh'] - 10.0) < 1e-9);
+check('JX4 commandes ajoutées par l\'utilisateur : leur valeur est dans chaque ligne', $cl[0]['x'][cmd::human('Extra')] == 42);
+
+/* ---------- v0.31.0 : étalonnage heure par heure ---------- */
+$m = setup();
+fullInstall($m);
+energyManager::runCycle(false);
+$sh = json_decode((string) cache::byKey('energyManager::sun_hours')->getValue(''), true);
+check('SH1 soleil réel suivi heure par heure', is_array($sh) && $sh['day'] === date('Ymd') && count($sh['wh']) === 24);
+$yd = date('Ymd', strtotime('yesterday'));
+$full = array('day' => $yd, 't' => time() - 86400, 'wh' => array_fill(0, 24, 500.0), 's' => array_fill(0, 24, 3600), 'fc' => array_fill(0, 24, 1.0));
+cache::set('energyManager::sun_hours', json_encode($full));
+energyManager::runCycle(false);
+$rows = energyManagerBilan::hoursParse((string) config::$d['solar_hours']);
+check('SH2 la veille terminée est mémorisée', count($rows) === 1 && $rows[0]['day'] === $yd && $rows[0]['pv'][12] == 0.5);
+$txt = '';
+for ($i = 1; $i <= 6; $i++) {
+	$pvh = array_fill(0, 24, 0.0); $fch = array_fill(0, 24, 0.0);
+	for ($h = 8; $h < 18; $h++) { $fch[$h] = 1.0; $pvh[$h] = ($h < 13) ? 0.9 : 0.5; }
+	$txt = energyManagerBilan::hoursAdd($txt, array('day' => date('Ymd', time() - $i * 86400), 'pv' => $pvh, 'fc' => $fch));
+}
+$m = setup(array('solar_hours' => $txt));
+fullInstall($m);
+energyManager::runCycle(false);
+$maj = array();
+foreach ($evs('maj') as $l) { $maj[$l['k']][] = $l['v']; }
+$fh = $maj['forecast_hourly'][0];
+check('SH3 prévision du matin peu réduite, celle de l\'après-midi beaucoup', $fh[10] > 0.85 && $fh[15] < 0.65);
+$bv = json_decode((string) $m['main']->getCmd(null, 'bilan')->execCmd(), true);
+check('SH4 l\'onglet Bilan le dit', strpos($bv['prudence']['calib']['text'], 'heure par heure') !== false);
+
+/* ---------- v0.31.0 : plancher de la période grise ---------- */
+$m = setup();
+check('GI1 plancher par défaut : 35 %', energyManager::engineConfig()['grey_floor'] == 35);
+config::$d['grey_floor'] = '100';
+check('GI2 réglable (100 = garde totale)', energyManager::engineConfig()['grey_floor'] == 100);
+
+/* ---------- v0.31.0 : une alerte « une fois par jour » n'est écrite qu'une fois au journal ---------- */
+$m = setup();
+energyManager::runCycle(false);
+$ha = rm('handleAlerts');
+$ha->setAccessible(true);
+$one = array(array('key' => 'essai_unique', 'level' => 'warning', 'message' => 'x', 'once' => true), array('key' => 'autre', 'level' => 'warning', 'message' => 'y'));
+$a1 = $ha->invoke(null, $one, time());
+$a2 = $ha->invoke(null, $one, time());
+check('AU1 premier passage : les deux ; ensuite, seulement celle qui peut se répéter', count($a1) === 2 && count($a2) === 1 && $a2[0]['key'] === 'autre');
 
 
 echo PHP_EOL . ($fail === 0 ? 'Tous les tests passent.' : $fail . ' test(s) en échec.') . PHP_EOL;

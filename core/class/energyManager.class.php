@@ -797,6 +797,7 @@ class energyManager extends eqLogic {
 			'batt_eff' => self::battEff()['eff'],
 			'inv_zero_ecs_edf' => (int) self::cfgNum('inv_zero_ecs_edf', 1),
 			'grey_hold' => (int) self::cfgNum('grey_hold', 1),
+			'grey_floor' => max(0, min(100, self::cfgNum('grey_floor', 35))),
 		);
 	}
 
@@ -967,7 +968,7 @@ class energyManager extends eqLogic {
 				'id' => $eq->getId(), 'type' => $type, 'name' => $eq->getName(),
 				'mode' => $eq->getConfiguration('mode', 'auto'),
 				'piloted' => ((int) $eq->getConfiguration('piloted', 1) === 1),
-				'is_on' => $isOn, 'power_real' => $power,
+				'is_on' => $isOn, 'has_state' => ($st !== null), 'power_real' => $power,
 				'power_theo' => $theo,
 				'priority' => (int) self::eqNum($eq, 'priority', 2, 1, 4),
 			);
