@@ -42,6 +42,11 @@ class energyManagerEngine {
 		'hoy_min_delta'     => 50,    // W - écart minimal pour écrire la limite Hoymiles (flash)
 		'hoy_inj_tol'       => 300,   // W - injection tolérée avant de limiter Hoymiles (dernier recours) quand la Tesla n'a pas de budget
 		'hoy_write_interval'=> 60,    // s - délai mini entre 2 écritures Hoymiles (hors injection critique)
+		'hoy_batt_wait'     => 240,   // s - injection durable alors que la batterie a de la place : temps laissé à sa charge pour démarrer avant de limiter
+		'hoy_batt_sat'      => 120,   // s - même situation, batterie déjà à sa puissance de charge maximale
+		'hoy_batt_retry'    => 1800,  // s - la batterie n'a rien pris malgré l'attente : délai avant de relâcher de nouveau la limite pour elle
+		'desync_w'          => 150,   // W - solaire + réseau - batterie sous l'opposé de cette valeur : mesures décalées, aucun démarrage ni bridage
+		'desync_max'        => 60,    // s - durée au-delà de laquelle ce décalage ne bloque plus rien
 		'inj_critical'      => 500,   // W - injection considérée critique
 		'inj_legal'         => 3000,  // W - maximum légal (jamais atteint si tout va bien)
 		'inj_critical_hold' => 20,    // s - durée d'injection critique avant alerte
@@ -52,6 +57,8 @@ class energyManagerEngine {
 		'batt_draw_hold'    => 60,    // s - durée de cette décharge avant délestage
 		'inv_zero_ecs_edf'  => 1,     // onduleur à 0 W pendant une chauffe EDF du ballon (sauf prêt possible) : 1 = activé
 		'grey_hold'         => 1,     // période grise : batterie gardée (onduleur à 0 W) quand elle ne tiendrait pas la nuit : 1 = activé
+		'grey_floor'        => 100,   // % - période grise : au-dessus de ce SOC, la batterie sert la maison en heures pleines (100 = garde totale ; en vacances, plancher de garde)
+		'grey_floor_hyst'   => 5,     // points de SOC à regagner au-dessus du plancher avant de servir de nouveau la maison
 		'grey_margin'       => 5,     // points de SOC au-dessus de la réserve de nuit pour sortir de la période grise
 		'grey_eval'         => 900,   // s - période grise réévaluée au plus toutes les 15 min
 		'grey_min_change'   => 3600,  // s - au plus un changement d'état de la période grise par heure
@@ -192,6 +199,7 @@ class energyManagerEngine {
 			$s['instant'] = 1;
 			$cfg['batt_target'] = 100;
 		}
+		$greyOn = ((int) $cfg['grey_hold'] === 1); // choix de l'utilisateur, avant que le mode instantané ne l'éteigne
 		// Mode instantané : les ordres ne suivent AUCUNE prévision (Solcast, habitudes) : ni période grise, ni réserve de nuit prévue,
 		// ni prêt calculé, ni montée automatique du curseur de charge. Le plan, lui, continue de s'afficher (il ne commande rien).
 		$instant = !empty($s['instant']);
@@ -204,7 +212,7 @@ class energyManagerEngine {
 		$mem = array_merge(array(
 			'inj_since' => 0, 'imp_since' => 0, 'inj_any_since' => 0, 'last_start' => 0, 'last_hoy_write' => 0, 'hoy_hidden' => 0, 'tesla_prev_w' => 0, 'tesla_off_since' => 0,
 			'charge_auto' => 'low', 'charge_down_since' => 0, 'draw_since' => 0, 'draw_cut' => array(),
-			'grey' => 0, 'grey_eval' => 0, 'grey_changed' => 0,
+			'grey' => 0, 'grey_eval' => 0, 'grey_changed' => 0, 'grey_low' => 0, 'hoy_inj_since' => 0, 'hoy_batt_dead' => 0, 'desync_since' => 0,
 		), isset($s['mem']) ? $s['mem'] : array());
 		$out = array('actions' => array(), 'alerts' => array(), 'info' => array(), 'mem' => $mem);
 		$now = (int) $s['now'];
@@ -309,6 +317,11 @@ class energyManagerEngine {
 			}
 		}
 		$potential = $injection + $battCharge + $teslaDraw;
+		// Mesures décalées : elles ne sont pas relevées au même instant. Une maison négative (solaire + réseau - batterie) dit que l'une
+		// d'elles est en retard : ce cycle ne démarre rien et ne bride rien (les arrêts et les gardes restent possibles).
+		// Un décalage qui dure n'en est pas un (capteur solaire incomplet) : au-delà de desync_max, on ne bloque plus.
+		$mem['desync_since'] = (($pv + $grid - $battNow) < -(float) $cfg['desync_w']) ? ($mem['desync_since'] ?: $now) : 0;
+		$desync = ($mem['desync_since'] > 0 && ($now - (int) $mem['desync_since']) < (int) $cfg['desync_max']);
 		$minuteNow = isset($s['minute']) ? (int) $s['minute'] : 0;
 		$forecast = (isset($s['forecast_kwh']) && is_numeric($s['forecast_kwh'])) ? (float) $s['forecast_kwh'] : null;
 		$projected = $soc;
@@ -630,6 +643,13 @@ class energyManagerEngine {
 				$avis[$e['id']] = array('verdict' => 'wait', 'text' => $txt);
 				continue;
 			}
+			if ($desync) {
+				$wantsPending = true;
+				$txt = 'mesures décalées (solaire, réseau et batterie incohérents), on attend le prochain relevé';
+				$waiting[] = $e['name'] . ' attend : ' . $txt;
+				$avis[$e['id']] = array('verdict' => 'wait', 'text' => $txt);
+				continue;
+			}
 			if ($started || ($teslaHolds && !$isEcs)) {
 				$wantsPending = true;
 				$txt = $started ? 'le prochain cycle (un démarrage à la fois)' : 'que la Tesla monte en puissance (priorité Tesla)';
@@ -682,7 +702,7 @@ class energyManagerEngine {
 		$teslaCan = $teslaSolar && $teslaRoom && !$teslaStuck;
 		$battLimit = min($newCharge, $cfg['charge_max']);
 		$battKnown = (isset($s['batt']) && is_numeric($s['batt']));   // sans mesure de batterie, on ne suppose pas de place
-		$battRoomW = ($battKnown && $battLimit >= 100 && $soc < 98) ? max(0, $battLimit - $battCharge) : 0;   // puissance que la batterie pourrait encore absorber
+		$battRoomW = ($battKnown && $battLimit >= 100 && $soc < 100) ? max(0, $battLimit - $battCharge) : 0;   // puissance que la batterie pourrait encore absorber
 		$forceWrite = false;
 		$stepRaise = false;
 
@@ -709,6 +729,23 @@ class energyManagerEngine {
 		// Soutirage qui justifie de remettre la limite au maximum : au-delà de la tolérance Tesla et de l'écart minimal d'écriture (bruit de mesure)
 		$importThr = max($tolerance, (float) $cfg['hoy_min_delta']);
 
+		// La batterie d'abord : tant qu'elle a de la place, on ne bride pas. Elle met de quelques secondes à quelques minutes à démarrer
+		// sa charge, et brider pendant ce temps supprime le surplus qui l'aurait lancée. On ne limite que si l'injection dure alors que
+		// la batterie charge déjà au maximum (hoy_batt_sat), ou qu'elle ne prend rien (hoy_batt_wait), ou près du maximum légal.
+		// Avec une Tesla en solaire, son budget d'injection garde sa propre règle.
+		$mem['hoy_inj_since'] = ($daytime && $injNet > $allowed + $band) ? ($mem['hoy_inj_since'] ?: $now) : 0;
+		if ($battCharge >= 100) {
+			$mem['hoy_batt_dead'] = 0; // elle charge : l'échec d'avant est oublié
+		}
+		$battTakes = ($battKnown && $battLimit >= 100 && $soc < (float) $cfg['batt_target']); // batterie qui doit absorber le surplus
+		$battFull = ($battTakes && $battCharge >= 0.9 * $battLimit);
+		$nearLegal = ($injection >= 0.85 * (float) $cfg['inj_legal']);
+		$injFor = ($mem['hoy_inj_since'] > 0) ? ($now - (int) $mem['hoy_inj_since']) : 0;
+		$battWait = (!$vac && $budget === null && $battTakes && !$nearLegal && $mem['hoy_inj_since'] > 0
+			&& $injFor < (int) ($battFull ? $cfg['hoy_batt_sat'] : $cfg['hoy_batt_wait']));
+		$holdHoy = $battWait || ($desync && !$nearLegal);
+		$battMayTake = ((int) $mem['hoy_batt_dead'] === 0 || ($now - (int) $mem['hoy_batt_dead']) >= (int) $cfg['hoy_batt_retry']);
+
 		// Sans soleil (production < min_pv), une "injection" vient de la régulation du Victron, pas des panneaux :
 		// réduire la limite Hoymiles n'y changerait rien et userait sa mémoire flash.
 		if ($vac) {
@@ -731,13 +768,23 @@ class energyManagerEngine {
 					: 'vacances : limite remise au maximum (batterie à recharger, ballon à chauffer ou plus de soleil)';
 				$forceWrite = ($vTarget > $hoyLimit);
 			}
+		} elseif ($daytime && $injNet > $allowed + $band && !$climPending && $holdHoy) {
+			$newHoy = $hoyLimit; // la batterie va prendre ce surplus (ou les mesures sont décalées) : la limite ne bouge pas
 		} elseif ($daytime && $injNet > $allowed + $band && !$climPending) {
 			// trop d'injection : on réduit juste ce qu'il faut pour revenir au budget (zéro sans Tesla active)
 			$newHoy = max(0, min($hoyLimit, $pv) - $injNet + $allowed);
 			if ($budget !== null) {
 				$reasonHoy = 'injection ' . round($injNet) . ' W > budget ' . round($budget) . ' W (Tesla ' . ($teslaPower >= $cfg['tesla_min_w'] ? 'en charge' : 'à déclencher') . ') : limitation à ' . round($newHoy) . ' W';
 			} else {
-				$reasonHoy = 'injection ' . round($injNet) . ' W : aucune charge ne peut l\'absorber, limitation à ' . round($newHoy) . ' W';
+				if ($battTakes && !$nearLegal) {
+					$why = $battFull ? 'la batterie charge déjà au maximum depuis ' . $injFor . ' s' : 'la batterie ne prend pas ce surplus depuis ' . $injFor . ' s';
+					if (!$battFull && $battCharge < 100) {
+						$mem['hoy_batt_dead'] = $now;
+					}
+				} else {
+					$why = $nearLegal ? 'proche du maximum légal' : (($battKnown && $soc >= (float) $cfg['batt_target']) ? 'batterie pleine' : 'aucune charge ne peut l\'absorber');
+				}
+				$reasonHoy = 'injection ' . round($injNet) . ' W (' . $why . ') : limitation à ' . round($newHoy) . ' W';
 			}
 			$mem['hoy_hidden'] = max((float) $mem['hoy_hidden'], $injNet - $allowed);
 		} elseif ($hoyLimit < $cfg['hoy_max']) {
@@ -763,7 +810,7 @@ class energyManagerEngine {
 					$reasonHoy = 'Tesla consomme la puissance libérée : palier de +' . round($budget) . ' W';
 					$stepRaise = true;
 				}
-			} elseif ($battRoomW >= 200 && $pv >= 0.95 * $hoyLimit && $injection <= $cfg['hoy_min_delta']) {
+			} elseif ($battRoomW >= 200 && $battMayTake && $pv >= 0.95 * $hoyLimit && $injection <= $cfg['hoy_min_delta']) {
 				// la batterie peut absorber davantage : on libère ce qu'elle peut prendre
 				$newHoy = min((float) $cfg['hoy_max'], $hoyLimit + $battRoomW);
 				$reasonHoy = 'la batterie peut absorber +' . round($battRoomW) . ' W : on les libère';
@@ -831,10 +878,20 @@ class energyManagerEngine {
 			}
 		}
 		$mem['grey'] = (int) $mem['grey'];
-		$greyWhy = ($mem['grey'] === 1)
+		// Plancher : la garde ne sert qu'à éviter les cycles au fond. Au-dessus, la batterie sert la maison en heures pleines et garde sa
+		// charge en heures creuses ; arrivée au plancher, elle doit regagner quelques points avant de resservir.
+		$floor = (float) $cfg['grey_floor'];
+		$mem['grey_low'] = ($soc <= $floor || ((int) $mem['grey_low'] === 1 && $soc < $floor + (float) $cfg['grey_floor_hyst'])) ? 1 : 0;
+		$greyFree = ($floor < 100 && $mem['grey_low'] === 0 && empty($s['hc']));
+		$greyWhy = ($mem['grey'] === 1 && !$greyFree)
 			? 'période grise : la batterie ne tiendrait pas la nuit (SOC prévu ' . (isset($mem['grey_proj']) ? $mem['grey_proj']
 				: (isset($s['forecast_hourly']) && is_array($s['forecast_hourly']) ? round(self::projectEvening($s, $cfg, $equips, (float) $cfg['charge_max'])) : round($projected))) . ' % < réserve ' . round($cfg['night_reserve']) . ' %), elle se charge sans se décharger'
+				. (($floor >= 100) ? '' : (($mem['grey_low'] === 1) ? ' (plancher de ' . round($floor) . ' %)' : ' (gardée pour les heures pleines)'))
 			: '';
+		// Vacances : aucune prévision ne commande, donc pas de période grise ; mais la batterie ne descend pas sous ce même plancher
+		if ($vac && $greyOn && $floor < 100 && $mem['grey_low'] === 1) {
+			$greyWhy = 'vacances : batterie au plancher de ' . round($floor) . ' %, elle se charge sans se décharger';
+		}
 
 		// Garde des heures creuses de la nuit (question acceptée ou règle apprise, v0.19) : la maison prend EDF au tarif creux,
 		// la batterie garde sa charge pour les heures pleines du lendemain
@@ -886,7 +943,7 @@ class energyManagerEngine {
 
 		/* ---------- 6. Alertes ---------- */
 		if ($mem['inj_since'] > 0 && ($now - $mem['inj_since']) >= $cfg['inj_critical_hold']
-			&& !($budget !== null && $injection <= $budget + $cfg['hoy_band'])) {
+			&& !($budget !== null && $injection <= $budget + $cfg['hoy_band']) && !$battWait) {
 			$out['alerts'][] = array('key' => 'injection', 'level' => 'critical',
 				'message' => 'Injection critique : ' . round($injection) . ' W depuis ' . ($now - $mem['inj_since']) . ' s.');
 		}
@@ -951,6 +1008,8 @@ class energyManagerEngine {
 			'tesla_holds' => $teslaHolds ? 1 : 0,
 			'ecs_may_take' => $ecsMayTake ? 1 : 0,
 			'instant'   => $instant ? 1 : 0,
+			'desync'    => $desync ? 1 : 0,
+			'batt_wait' => $battWait ? 1 : 0,
 			'hoy_budget' => ($budget === null) ? 0 : round($budget),
 			'night_projected' => round($projected),
 			'wants_pending' => $wantsPending ? 1 : 0,

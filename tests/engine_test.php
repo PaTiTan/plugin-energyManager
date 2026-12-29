@@ -222,7 +222,7 @@ $r = energyManagerEngine::decide(base(array('grid' => -300, 'batt' => 0, 'equips
 check('décision : explique l\'attente', strpos($r['info']['decision'], 'attend') !== false);
 
 // 23. Ballon : priorité sur les radiateurs
-$r = energyManagerEngine::decide(base(array('grid' => -3000, 'equips' => array(rad(1, array('priority' => 1)), ecs()))));
+$r = energyManagerEngine::decide(base(array('grid' => -3000, 'pv' => 5200, 'equips' => array(rad(1, array('priority' => 1)), ecs()))));
 check('ballon avant les radiateurs', find_action($r, 'equip', array('id' => 50, 'cmd' => 'on')) !== null);
 
 // 24. Tesla solaire : on laisse sa marge avant de démarrer un autre consommateur
@@ -265,7 +265,7 @@ $r = energyManagerEngine::decide(base(array('soc' => 40, 'pv' => 1200, 'grid' =>
 check('solaire insuffisant (500 W de charge) : le ballon ne démarre pas', find_action($r, 'equip', array('cmd' => 'on')) === null);
 
 // 26b. SOC bas mais vraie injection (batterie déjà au maximum de charge) : le ballon l'utilise
-$r = energyManagerEngine::decide(base(array('soc' => 40, 'pv' => 6000, 'grid' => -2500, 'batt' => 3680, 'equips' => array(ecs()))));
+$r = energyManagerEngine::decide(base(array('soc' => 40, 'pv' => 6800, 'grid' => -2500, 'batt' => 3680, 'equips' => array(ecs()))));
 check('SOC bas + injection réelle : le ballon démarre', find_action($r, 'equip', array('id' => 50, 'cmd' => 'on')) !== null);
 
 // 26c. SOC bas, heure creuse d'après-midi, pas de soleil : EDF chauffe
@@ -809,7 +809,7 @@ check('avis : stabilisation', $v($r, 1)['verdict'] === 'wait' && strpos($v($r, 1
 // 40c'. surplus suffisant pendant la stabilisation : le texte ne dit pas « 1450 W < 1000 W »
 check('avis : stabilisation avec surplus suffisant, comparaison juste', $v($r, 1)['verdict'] === 'wait' && strpos($v($r, 1)['text'], ' < ') === false && strpos($v($r, 1)['text'], '≥') !== false);
 // 40d. un démarrage par cycle : le second attend le prochain cycle
-$r = energyManagerEngine::decide(base(array('grid' => -3000, 'equips' => array(rad(1), rad(2)))));
+$r = energyManagerEngine::decide(base(array('grid' => -3000, 'pv' => 5200, 'equips' => array(rad(1), rad(2)))));
 check('avis : second démarrage au prochain cycle', $v($r, 1)['verdict'] === 'on' && $v($r, 2)['verdict'] === 'wait' && strpos($v($r, 2)['text'], 'prochain cycle') !== false);
 // 40e. délestage
 $r = energyManagerEngine::decide(base(array('grid' => 400, 'equips' => array(rad(1, array('is_on' => true, 'power_real' => 1000))), 'mem' => array('imp_since' => 1000000 - 60))));
@@ -858,7 +858,7 @@ $r = energyManagerEngine::decide(base(array('grid' => 0, 'pv' => 5000, 'batt' =>
 check('pas de clim : la clim monte sur le surplus masqué', find_action($r, 'clim_setpoint', array('id' => 7)) !== null);
 check('pas de clim : limite Hoymiles non relevée', find_action($r, 'hoymiles') === null);
 // un seul geste : le ballon démarre, la clim attend
-$r = energyManagerEngine::decide(base(array('grid' => -3000, 'season' => 'heat', 'equips' => array(ecs(), climEq(7, array('mode_read' => 'heat', 'setpoint' => 20))), 'mem' => $m)));
+$r = energyManagerEngine::decide(base(array('grid' => -3000, 'pv' => 5200, 'season' => 'heat', 'equips' => array(ecs(), climEq(7, array('mode_read' => 'heat', 'setpoint' => 20))), 'mem' => $m)));
 check('un geste par cycle : ballon puis clim', find_action($r, 'equip', array('id' => 50, 'cmd' => 'on')) !== null && find_action($r, 'clim_setpoint') === null);
 // délestage : radiateur d'abord
 $mi = array_merge($m, array('imp_since' => 1000000 - 60));
@@ -1285,6 +1285,84 @@ $a = find_action($r, 'equip', array('id' => 50, 'cmd' => 'off'));
 check('PM16 prêt de 1000 W + soleil 600 W, achat EDF 700 W durable hors heure creuse : ballon coupé (soutirage EDF)', $a !== null && strpos($a['reason'], 'soutirage EDF') === 0);
 $r = energyManagerEngine::decide($stSol(array('loan_cap' => 1000, 'is_on' => true, 'power_real' => 2300), array_merge($im, array('mem' => array('tesla_off_since' => 1000000 - 86400, 'imp_since' => 1000000 - 5)))));
 check('PM16b achat EDF de 5 s seulement (passage de nuage) : pas encore coupé', find_action($r, 'equip', array('id' => 50, 'cmd' => 'off')) === null);
+
+/* ---------- v0.31.0 : la batterie absorbe avant tout bridage Hoymiles ---------- */
+// batterie sous sa cible : on lui laisse le temps de démarrer sa charge (4 min), 2 min si elle charge déjà au maximum
+$hb = function ($over, $since = null, $mem = array()) {
+	return energyManagerEngine::decide(base(array_merge(array('soc' => 40, 'batt' => 0, 'grid' => -800, 'pv' => 1600, 'cfg' => array('grey_hold' => 0)), $over,
+		array('mem' => array_merge(($since === null) ? array() : array('hoy_inj_since' => 1000000 - $since), $mem)))));
+};
+$r = $hb(array());
+check('HB1 SOC 40 %, batterie au repos, 800 W injectés : pas de bridage, le délai démarre', find_action($r, 'hoymiles') === null && $r['mem']['hoy_inj_since'] === 1000000);
+$r = $hb(array(), 200);
+check('HB2 même situation depuis 200 s : on attend encore la batterie', find_action($r, 'hoymiles') === null);
+$r = $hb(array(), 240);
+check('HB3 rien pris par la batterie en 4 min : limitation à 800 W, avec la raison', ($a = find_action($r, 'hoymiles')) !== null && $a['value'] == 800 && strpos($a['reason'], 'la batterie ne prend pas') !== false);
+$r = $hb(array('batt' => 3600, 'pv' => 5200), 119);
+check('HB4 charge au maximum depuis moins de 2 min : pas de bridage', find_action($r, 'hoymiles') === null);
+$r = $hb(array('batt' => 3600, 'pv' => 5200), 120);
+check('HB5 charge au maximum et injection depuis 2 min : limitation', ($a = find_action($r, 'hoymiles')) !== null && $a['value'] == 4400 && strpos($a['reason'], 'charge déjà au maximum') !== false);
+$r = $hb(array('soc' => 99));
+check('HB6 SOC 99 % (cible 100) : la batterie prend encore, pas de bridage', find_action($r, 'hoymiles') === null);
+$r = $hb(array('soc' => 100));
+check('HB7 batterie pleine : limitation immédiate', ($a = find_action($r, 'hoymiles')) !== null && $a['value'] == 800 && strpos($a['reason'], 'batterie pleine') !== false);
+$r = $hb(array('grid' => -2700, 'pv' => 3500));
+check('HB8 injection proche du maximum légal : limitation immédiate, batterie vide ou non', ($a = find_action($r, 'hoymiles')) !== null && $a['value'] == 800);
+$r = $hb(array('grid' => -100), 200);
+check('HB9 injection retombée sous la tolérance : le délai repart de zéro', $r['mem']['hoy_inj_since'] === 0);
+$r = $hb(array('batt' => null));
+check('HB10 batterie non mesurée : on ne compte pas sur elle, limitation', find_action($r, 'hoymiles') !== null);
+$r = $hb(array('cfg' => array('grey_hold' => 0, 'inj_critical' => 200)), 60, array('inj_since' => 1000000 - 60));
+check('HB11 pendant l\'attente de la batterie : pas d\'alerte d\'injection critique', count(array_filter($r['alerts'], function ($x) { return $x['key'] === 'injection'; })) === 0);
+// batterie qui n'a rien pris : pas de libération toutes les 30 s (sinon va-et-vient)
+$r = $hb(array('grid' => 0, 'pv' => 800, 'hoy_limit' => 800), null, array('last_hoy_write' => 1000000 - 60, 'hoy_batt_dead' => 1000000 - 60));
+check('HB12 la batterie n\'a rien pris il y a 1 min : la limite n\'est pas relâchée pour elle', find_action($r, 'hoymiles') === null);
+$r = $hb(array('grid' => 0, 'pv' => 800, 'hoy_limit' => 800), null, array('last_hoy_write' => 1000000 - 1900, 'hoy_batt_dead' => 1000000 - 1800));
+check('HB13 30 min plus tard : nouvel essai', ($a = find_action($r, 'hoymiles')) !== null && $a['value'] > 800);
+$r = $hb(array('grid' => 0, 'pv' => 1600, 'batt' => 800, 'hoy_limit' => 1600), null, array('last_hoy_write' => 1000000 - 60, 'hoy_batt_dead' => 1000000 - 60));
+check('HB14 la batterie charge de nouveau : libération sans attendre', find_action($r, 'hoymiles') !== null && $r['mem']['hoy_batt_dead'] === 0);
+
+/* ---------- v0.31.0 : mesures décalées (solaire + réseau - batterie négatif) ---------- */
+$r = energyManagerEngine::decide(base(array('soc' => 60, 'pv' => 1300, 'grid' => 20, 'batt' => 2500, 'equips' => array(ecs()))));
+check('DS1 la batterie prendrait plus que tout le disponible : aucun démarrage', find_action($r, 'equip', array('cmd' => 'on')) === null && $r['info']['desync'] === 1);
+$r = energyManagerEngine::decide(base(array('soc' => 60, 'pv' => 3300, 'grid' => 20, 'batt' => 2500, 'equips' => array(ecs()))));
+check('DS2 mesures cohérentes : le ballon démarre', find_action($r, 'equip', array('id' => 50, 'cmd' => 'on')) !== null && $r['info']['desync'] === 0);
+$r = energyManagerEngine::decide(base(array('soc' => 100, 'pv' => 1000, 'grid' => -1500, 'batt' => 0)));
+check('DS3 plus d\'injection que de production : pas de bridage sur ces valeurs', find_action($r, 'hoymiles') === null);
+$r = energyManagerEngine::decide(base(array('soc' => 60, 'pv' => 1300, 'grid' => 20, 'batt' => 2500, 'minute' => 17 * 60, 'equips' => array(ecs(array('is_on' => true, 'power_real' => 2300, 'done_today' => true))))));
+check('DS4 les arrêts restent possibles', find_action($r, 'equip', array('id' => 50, 'cmd' => 'off')) !== null);
+
+$r = energyManagerEngine::decide(base(array('soc' => 60, 'pv' => 1300, 'grid' => 20, 'batt' => 2500, 'equips' => array(ecs()), 'mem' => array('desync_since' => 1000000 - 60))));
+check('DS5 décalage qui dure (capteur solaire incomplet) : au bout de 60 s on ne bloque plus', find_action($r, 'equip', array('id' => 50, 'cmd' => 'on')) !== null);
+
+/* ---------- v0.31.0 : période grise avec plancher ---------- */
+$gf = function ($soc, $over = array(), $mem = array()) {
+	return energyManagerEngine::decide(base(array_merge(array('pv' => 0, 'batt' => 0, 'soc' => $soc, 'inv_limit' => 0, 'hc' => false), $over,
+		array('cfg' => array_merge(array('night_reserve' => 80, 'grey_floor' => 35), isset($over['cfg']) ? $over['cfg'] : array()),
+			'mem' => array_merge(array('grey' => 1, 'grey_eval' => 1000000 - 100, 'grey_changed' => 1000000 - 100, 'tesla_off_since' => 1000000 - 600), $mem)))));
+};
+$r = $gf(47);
+check('GF1 période grise, SOC 47 % > plancher 35 %, heures pleines : la batterie sert la maison', ($a = find_action($r, 'inv_limit')) !== null && $a['value'] == 4000 && $r['mem']['grey'] === 1);
+$r = $gf(47, array('hc' => true));
+check('GF2 heures creuses : elle garde sa charge pour les heures pleines', find_action($r, 'inv_limit') === null && strpos($r['info']['inv_why'], 'période grise') === 0);
+$r = $gf(35, array('inv_limit' => 4000));
+check('GF3 au plancher : onduleur à 0 W', ($a = find_action($r, 'inv_limit')) !== null && $a['value'] == 0 && strpos($a['reason'], 'plancher de 35 %') !== false);
+$r = $gf(38, array(), array('grey_low' => 1));
+check('GF4 38 % après être descendue au plancher : on attend 40 %', find_action($r, 'inv_limit') === null);
+$r = $gf(40, array(), array('grey_low' => 1));
+check('GF5 40 % : libérée', ($a = find_action($r, 'inv_limit')) !== null && $a['value'] == 4000);
+$r = $gf(47, array('cfg' => array('grey_floor' => 100)));
+check('GF6 plancher à 100 % : la garde reste totale', find_action($r, 'inv_limit') === null);
+$r = $gf(30, array('inv_limit' => 4000, 'vacation' => true));
+check('GF7 vacances sous le plancher : la batterie est gardée', ($a = find_action($r, 'inv_limit')) !== null && $a['value'] == 0 && strpos($a['reason'], 'vacances') === 0);
+$r = $gf(60, array('inv_limit' => 4000, 'vacation' => true));
+check('GF8 vacances au-dessus du plancher : elle sert la maison', find_action($r, 'inv_limit') === null);
+$r = $gf(30, array('inv_limit' => 4000, 'vacation' => true, 'cfg' => array('grey_hold' => 0)));
+check('GF9 option décochée : pas de garde en vacances', find_action($r, 'inv_limit') === null);
+$r = $gf(30, array('inv_limit' => 4000, 'vacation' => true, 'cfg' => array('grey_floor' => 100)));
+check('GF10 plancher à 100 % : sans effet en vacances', find_action($r, 'inv_limit') === null);
+$r = $gf(30, array('inv_limit' => 4000, 'instant' => true));
+check('GF11 mode instantané hors vacances : pas de garde (inchangé)', find_action($r, 'inv_limit') === null);
 
 
 echo PHP_EOL . ($fail === 0 ? 'Tous les tests passent.' : $fail . ' test(s) en échec.') . PHP_EOL;
