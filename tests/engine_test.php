@@ -1364,6 +1364,34 @@ check('GF10 plancher à 100 % : sans effet en vacances', find_action($r, 'inv_li
 $r = $gf(30, array('inv_limit' => 4000, 'instant' => true));
 check('GF11 mode instantané hors vacances : pas de garde (inchangé)', find_action($r, 'inv_limit') === null);
 
+/* ---------- v0.31.0 : un ordre est suivi jusqu'à ce que le relais obéisse ---------- */
+$ow = function ($mem, $want, $on, $dt, $last = null) { return energyManagerEngine::orderWatch($mem, $want, $on, $last, 1000000 + $dt); };
+$w = $ow(array(), 'on', false, 0);
+check('OW1 premier ordre : envoyé', $w['send'] === true && $w['events'] === array());
+$w2 = $ow($w['mem'], null, true, 10);
+check('OW2 relais allumé 10 s plus tard : obéi, délai et nombre d\'essais', count($w2['events']) === 1 && $w2['events'][0] === array('k' => 'obei', 'cmd' => 'on', 's' => 10, 'n' => 1));
+$w2 = $ow($w['mem'], 'on', false, 10);
+check('OW3 pas encore obéi 10 s plus tard : l\'ordre n\'est pas répété tout de suite', $w2['send'] === false);
+$mem = array(); $sent = 0; $dead = array();
+for ($t = 0; $t <= 600; $t += 10) {
+	$w = $ow($mem, 'off', true, $t);
+	$mem = $w['mem'];
+	$sent += $w['send'] ? 1 : 0;
+	foreach ($w['events'] as $e) { if ($e['k'] === 'ignore') { $dead[] = $e + array('t' => $t); } }
+}
+check('OW4 relais qui n\'obéit pas pendant 10 min : 6 à 8 envois au lieu de 61 (' . $sent . ')', $sent >= 6 && $sent <= 8);
+check('OW5 une seule alerte, au plus tard après 2 min et au moins 3 essais', count($dead) === 1 && $dead[0]['t'] <= 120 && $dead[0]['n'] >= 3 && $dead[0]['s'] >= 60);
+$w = $ow($mem, null, false, 610);
+check('OW6 il finit par obéir : noté avec le délai réel', $w['events'][0]['k'] === 'obei' && $w['events'][0]['s'] === 610);
+$w = $ow($ow(array(), 'on', false, 0)['mem'], 'off', true, 10);
+check('OW7 ordre contraire : envoyé aussitôt', $w['send'] === true);
+$w = $ow($ow(array(), 'on', false, 0)['mem'], null, false, 130);
+check('OW8 ordre abandonné par le moteur depuis 2 min : oublié', !isset($w['mem']['cmd']));
+$w = $ow($ow(array(), null, false, 0)['mem'], null, true, 10);
+check('OW9 allumé sans ordre du plugin : changement extérieur', count($w['events']) === 1 && $w['events'][0] === array('k' => 'externe', 'cmd' => 'on'));
+$w = $ow($ow(array(), null, true, 0)['mem'], null, false, 10, array('cmd' => 'off', 't' => 1000000 - 20));
+check('OW10 éteint 30 s après un ordre d\'arrêt du plugin (voyant mis au rouge) : pas un changement extérieur', $w['events'] === array());
+
 
 echo PHP_EOL . ($fail === 0 ? 'Tous les tests passent.' : $fail . ' test(s) en échec.') . PHP_EOL;
 exit($fail === 0 ? 0 : 1);

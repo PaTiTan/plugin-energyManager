@@ -1646,6 +1646,64 @@ class energyManagerEngine {
 		return array('mem' => array('on' => (bool) $_isOn, 'cuts' => $cuts), 'cut' => $cut, 'n' => count($cuts), 'done' => $cut && count($cuts) >= 3);
 	}
 
+	/** Attente (s) avant de répéter un ordre pas encore obéi, selon le nombre d'envois ; au-delà : 5 min. */
+	const ORDER_WAIT = array(1 => 20, 2 => 30, 3 => 60, 4 => 120);
+
+	/**
+	 * Suivi d'un ordre marche / arrêt jusqu'à ce que l'état relu du relais lui obéisse : répétitions espacées, relais muet signalé
+	 * une fois, changement venu d'ailleurs (scénario, bouton) noté. Réservé aux équipements dont une commande donne l'état.
+	 * @param array $_mem mémoire de l'équipement : on (état précédent), cmd, t0, last, n, dead (ordre en attente)
+	 * @param string|null $_want ordre voulu par le moteur dans ce cycle : on, off ou null
+	 * @param array|null $_lastOrder dernier ordre vraiment envoyé à l'équipement : cmd, t
+	 * @return array mem, send (envoyer l'ordre de ce cycle), events : obei (cmd, s, n), ignore (cmd, s, n), externe (cmd)
+	 */
+	public static function orderWatch(array $_mem, $_want, $_isOn, $_lastOrder, $_now) {
+		$isOn = (bool) $_isOn;
+		$now = (int) $_now;
+		$events = array();
+		$pend = (isset($_mem['cmd'], $_mem['t0'], $_mem['last'], $_mem['n'])) ? $_mem : null;
+		$state = $isOn ? 'on' : 'off';
+		if (isset($_mem['on']) && (bool) $_mem['on'] !== $isOn && ($pend === null || $pend['cmd'] !== $state)) {
+			$ours = is_array($_lastOrder) && isset($_lastOrder['cmd'], $_lastOrder['t']) && $_lastOrder['cmd'] === $state && ($now - (int) $_lastOrder['t']) < 60;
+			if (!$ours) {
+				$events[] = array('k' => 'externe', 'cmd' => $state);
+			}
+		}
+		if ($pend !== null) {
+			if ($pend['cmd'] === $state) {
+				$events[] = array('k' => 'obei', 'cmd' => $state, 's' => $now - (int) $pend['t0'], 'n' => (int) $pend['n']);
+				$pend = null;
+			} elseif (($_want !== null && $_want !== $pend['cmd']) || ($_want === null && ($now - (int) $pend['last']) >= 120 && empty($pend['dead']))
+				|| ($now - (int) $pend['last']) >= 900) {
+				$pend = null; // ordre contraire, ou plus demandé par le moteur : oublié
+			}
+		}
+		$send = false;
+		if ($_want !== null && $_want !== $state) {
+			if ($pend === null) {
+				$pend = array('cmd' => $_want, 't0' => $now, 'last' => $now, 'n' => 1);
+				$send = true;
+			} elseif (($now - (int) $pend['last']) >= (isset(self::ORDER_WAIT[(int) $pend['n']]) ? self::ORDER_WAIT[(int) $pend['n']] : 300)) {
+				$pend['last'] = $now;
+				$pend['n'] = (int) $pend['n'] + 1;
+				$send = true;
+			}
+		}
+		if ($pend !== null && empty($pend['dead']) && (int) $pend['n'] >= 3 && ($now - (int) $pend['t0']) >= 60) {
+			$pend['dead'] = 1;
+			$events[] = array('k' => 'ignore', 'cmd' => $pend['cmd'], 's' => $now - (int) $pend['t0'], 'n' => (int) $pend['n']);
+		}
+		$mem = array('on' => $isOn);
+		if ($pend !== null) {
+			foreach (array('cmd', 't0', 'last', 'n', 'dead') as $k) {
+				if (isset($pend[$k])) {
+					$mem[$k] = $pend[$k];
+				}
+			}
+		}
+		return array('mem' => $mem, 'send' => $send, 'events' => $events);
+	}
+
 	/**
 	 * Prêt de la batterie au BALLON quand le solaire ne suffit plus (il a démarré sur le solaire, un nuage passe).
 	 * Deux limites, calculées d'après la prévision Solcast pessimiste jusqu'au soir (eveningSim, ballon servi d'abord), puis plafonnées à la main :

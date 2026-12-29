@@ -156,6 +156,18 @@ check('P15d batterie au minimum : rien à prêter, plan inchangé', abs($p3['day
 $p5 = $pl(1000, array('hc_afternoon' => null));
 $p6 = $pl(null, array('hc_afternoon' => null));
 check('P15e pas d\'heure creuse l\'après-midi : le soleil seul sert le ballon, le prêt ne change pas le plan', abs($p5['days'][0]['soc'][16] - $p6['days'][0]['soc'][16]) < 0.01);
+// P16 : période grise avec plancher (v0.31.0) : au-dessus du plancher la batterie sert en heures pleines, pas en heures creuses
+$gp = $in(array('grey' => true, 'soc' => 50, 'reserve' => 80, 'grey_floor' => 40, 'hc' => array(array(60, 420)), 'hc_afternoon' => null,
+	'today' => array('sun' => array_fill(0, 24, 0.0), 'cons' => $cons), 'tomorrow' => array('sun' => array_fill(0, 24, 0.0), 'cons' => $cons)));
+$p = energyManagerPlan::build($gp);
+check('P16 0 h (heures pleines) : la batterie sert', $p['days'][0]['soc'][1] < 50);
+check('P16b 1 h à 7 h (heures creuses) : elle garde sa charge', $p['days'][0]['soc'][7] == $p['days'][0]['soc'][1]);
+check('P16c elle s\'arrête au plancher', abs($p['days'][0]['soc'][24] - 40) < 0.1);
+$p = energyManagerPlan::build(array_merge($gp, array('grey_floor' => 100)));
+check('P16d plancher à 100 % : garde totale, comme avant', $p['days'][0]['soc'][24] == 50);
+$s = energyManagerPlan::summary(energyManagerPlan::build($in(array('soc' => 20, 'grey_floor' => 35, 'tomorrow' => array('sun' => $grey, 'cons' => $cons)))), array('weekday_today' => 4, 'weekday_tomorrow' => 5, 'habits' => 'complete'));
+check('P16e le texte annonce le plancher', strpos($s['tomorrow'], 'jusqu’à 35 %') !== false);
+
 
 echo PHP_EOL . ($fail === 0 ? 'Tous les tests passent.' : $fail . ' test(s) en échec.') . PHP_EOL;
 exit($fail === 0 ? 0 : 1);

@@ -44,6 +44,20 @@ class energyManagerSolar {
 		return rad2deg(asin(max(-1.0, min(1.0, $sin))));
 	}
 
+	/** Azimut du soleil en degrés (0 = nord, 90 = est, 180 = sud), mêmes formules que elevation() : pour retrouver les ombres dans le journal. */
+	public static function azimuth($lat, $lon, $utcTs) {
+		$n = (int) gmdate('z', (int) $utcTs) + 1;
+		$h = (int) gmdate('G', (int) $utcTs);
+		$min = $h * 60 + (int) gmdate('i', (int) $utcTs);
+		$g = 2 * M_PI / 365 * ($n - 1 + ($h - 12) / 24);
+		$eq = 229.18 * (0.000075 + 0.001868 * cos($g) - 0.032077 * sin($g) - 0.014615 * cos(2 * $g) - 0.040849 * sin(2 * $g));
+		$decl = 0.006918 - 0.399912 * cos($g) + 0.070257 * sin($g) - 0.006758 * cos(2 * $g) + 0.000907 * sin(2 * $g) - 0.002697 * cos(3 * $g) + 0.00148 * sin(3 * $g);
+		$ha = deg2rad(($min + $eq + 4 * (float) $lon) / 4 - 180);
+		$la = deg2rad((float) $lat);
+		$az = rad2deg(atan2(sin($ha), cos($ha) * sin($la) - tan($decl) * cos($la))) + 180;
+		return fmod($az + 360, 360);
+	}
+
 	/** Puissance d'un ciel clair (W) pour un coefficient K et une hauteur du soleil ; 0 sous l'horizon. */
 	public static function clearPower($k, $elev) {
 		return ($elev <= 0) ? 0.0 : (float) $k * sin(deg2rad($elev));

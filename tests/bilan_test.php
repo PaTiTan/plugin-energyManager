@@ -143,6 +143,41 @@ check('BL12g scénario bas jamais au-dessus de la prévision étalonnée', abs($
 $o = $B::applyCalib(array('kwh' => null, 'low_kwh' => null, 'hourly' => null, 'tomorrow' => null), 0.7);
 check('BL12h prévision inconnue : rien d\'inventé', $o['kwh'] === null && $o['tomorrow'] === null);
 
+/* ---------- BH : étalonnage heure par heure (v0.31.0) ---------- */
+$fc24 = array_fill(0, 24, 0.0); $fc24[10] = 1.0; $fc24[14] = 1.0;
+$d0 = mktime(0, 0, 0, 12, 10, 2026);
+$acc = array(); $closed = null;
+for ($t = $d0; $t <= $d0 + 86400; $t += 60) {
+	$h = (int) date('G', $t);
+	$r = $B::hoursStep($acc, $t, ($h === 10) ? 900 : (($h === 14) ? 500 : 0), 0, ($h >= 6) ? $fc24 : null);
+	$acc = $r['d'];
+	if ($r['closed'] !== null) { $closed = $r['closed']; }
+}
+$row = $B::hoursRow($closed);
+check('BH1 jour fermé : soleil réel par heure et prévision du matin', $row !== null && $row['day'] === '20261210' && abs($row['pv'][10] - 0.9) < 0.02 && abs($row['pv'][14] - 0.5) < 0.02 && $row['fc'][10] == 1.0);
+$nofc = $closed; $nofc['fc'] = null;
+check('BH2 sans prévision du matin : jour ignoré', $B::hoursRow($nofc) === null);
+$hole = $closed; $hole['s'][10] = 600;
+check('BH3 heure ensoleillée mal mesurée (10 min) : jour ignoré', $B::hoursRow($hole) === null);
+$txt = '';
+for ($i = 1; $i <= 16; $i++) { $txt = $B::hoursAdd($txt, array_merge($row, array('day' => date('Ymd', $d0 + $i * 86400)))); }
+$rows = $B::hoursParse($txt);
+check('BH4 texte sans JSON, 14 jours gardés, relu à l\'identique', count($rows) === 14 && strpos($txt, '{') === false && strpos($txt, '[') === false && abs($rows[0]['pv'][10] - $row['pv'][10]) < 0.001 && $rows[13]['day'] === date('Ymd', $d0 + 16 * 86400));
+$now = $d0 + 17 * 86400;
+$hr = $B::hoursRatio($rows, $now, 0.7);
+check('BH5 le matin garde ~89 %, l\'après-midi ~51 %', abs($hr['k'][10] - 0.89) < 0.02 && abs($hr['k'][14] - 0.51) < 0.02);
+check('BH6 heure sans soleil prévu : étalonnage du jour entier', abs($hr['k'][3] - 0.7) < 1e-9);
+check('BH7 moins de 5 jours : rien', $B::hoursRatio(array_slice($rows, -4), $now, 0.7)['k'] === null);
+$big = $rows; foreach ($big as $i => $x) { $big[$i]['pv'][10] = 3.0; $big[$i]['pv'][14] = 0.0; }
+$hb = $B::hoursRatio($big, $now, 0.7);
+check('BH8 bornes : jamais au-dessus de Solcast, jamais sous 30 %', $hb['k'][10] == 1.0 && $hb['k'][14] == 0.3);
+$k = array_fill(0, 24, 0.7); $k[10] = 0.9; $k[14] = 0.5;
+$o = $B::applyHours(array('kwh' => 2.0, 'low_kwh' => 1.8, 'hourly' => $fc24, 'tomorrow' => array('kwh' => 4.0, 'low_kwh' => 1.0, 'hourly' => $fc24)), $k, 0.6);
+check('BH9 chaque heure a son rapport, le total suit (2 × 70 %)', abs($o['hourly'][10] - 0.9) < 1e-9 && abs($o['hourly'][14] - 0.5) < 1e-9 && abs($o['kwh'] - 1.4) < 1e-9 && abs($o['low_kwh'] - 1.4) < 1e-9);
+check('BH10 demain aussi', abs($o['tomorrow']['kwh'] - 2.8) < 1e-9 && abs($o['tomorrow']['low_kwh'] - 1.0) < 1e-9);
+$o = $B::applyHours(array('kwh' => 2.0, 'low_kwh' => 1.8, 'hourly' => null, 'tomorrow' => null), $k, 0.6);
+check('BH11 sans prévision horaire : étalonnage du jour entier', abs($o['kwh'] - 1.2) < 1e-9 && $o['hourly'] === null);
+
 
 echo PHP_EOL . ($fail === 0 ? 'Tous les tests passent.' : $fail . ' test(s) en échec.') . PHP_EOL;
 exit($fail === 0 ? 0 : 1);

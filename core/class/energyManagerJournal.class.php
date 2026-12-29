@@ -37,16 +37,56 @@ class energyManagerJournal {
 		'eff_state', 'evening_log', 'habits_day', 'hoy_msg_last', 'journal_alert', 'journal_sig', 'journal_write_alert', 'mem', 'night_on',
 		'night_sec', 'night_start', 'night_ts', 'night_wh', 'order_log', 'plan_at', 'plan_fp', 'plan_renew', 'preview_keys', 'preview_last',
 		'real', 'safe_done', 'safe_try', 'season', 'sim_prev', 'simlog', 'solar_k', 'solcast_none', 'solcast_ok', 'solcast_warn',
-		'solcast_why', 'vac_active', 'vac_prev');
+		'solcast_why', 'sun_hours', 'vac_active', 'vac_prev');
 	/** Clés suffixées par l'identifiant d'un équipement. */
 	const CACHE_BY_EQ = array('clim_hold::', 'clim_known::', 'clim_last_t::', 'clim_manual::real::', 'clim_manual::sim::', 'clim_missing::',
 		'clim_offline::', 'clim_sent::', 'clim_watch::', 'ecs_asked::', 'ecs_cuts::', 'ecs_done::', 'ecs_energy::', 'ecs_force::', 'ecs_hot::', 'ecs_idle::',
-		'ecs_on_since::', 'ecs_ran::', 'ecs_tmax::', 'last_order::', 'no_refresh::', 'tesla_plug_handled::', 'tesla_prio::',
+		'ecs_on_since::', 'ecs_ran::', 'ecs_tmax::', 'last_order::', 'no_refresh::', 'order_watch::', 'tesla_plug_handled::', 'tesla_prio::',
 		'tesla_sim_logged::', 'tesla_thr::');
 	/** Clés suffixées par le nom d'une limite (LIMITS). */
 	const CACHE_BY_LIMIT = array('pending::', 'last_sent::');
 	/** Clés à suffixe libre, hors instantané : horodatages d'alertes (les alertes sont dans les lignes du journal), aperçu. */
 	const CACHE_SKIPPED = array('alert::', 'alert_clear::', 'once::', 'mem_preview::');
+
+	/** Champs d'un équipement qui ne changent qu'avec sa configuration : écrits dans une ligne « maj » (equips), pas à chaque cycle. */
+	const EQ_STATIC = array('type', 'name', 'priority', 'group', 'cmds_ok', 'missing', 'cmd_ids', 'comfort', 'max_heat', 'min_cool', 'midseason', 'power_theo',
+		'power_ext', 'min_temp', 'zero_threshold', 'cut_on_zero', 'target', 'boost', 'season_heat', 'aggr_w', 'has_state');
+
+	/** Code court d'un ordre, d'après son type et sa raison (le premier texte trouvé gagne) : compter sans lire des phrases. */
+	const CODES = array(
+		'hoymiles' => array('proche du maximum légal' => 'HOY_BAISSE_LEGAL', 'charge déjà au maximum' => 'HOY_BAISSE_CHARGE_MAX', 'ne prend pas ce surplus' => 'HOY_BAISSE_BATT_MUETTE',
+			'(batterie pleine)' => 'HOY_BAISSE_PLEINE', 'budget' => 'HOY_BAISSE_TESLA', 'production calée' => 'HOY_BAISSE_VACANCES', 'injection' => 'HOY_BAISSE_AUTRE',
+			'soutirage EDF' => 'HOY_MAX_SOUTIRAGE', 'plus de soleil' => 'HOY_MAX_NUIT', 'plafond manuel' => 'HOY_PLAFOND', 'limite remise au maximum' => 'HOY_MAX',
+			'libér' => 'HOY_HAUSSE', 'palier' => 'HOY_HAUSSE'),
+		'inv_limit' => array('période grise' => 'OND_GRISE', 'vacances' => 'OND_VACANCES', 'garde des heures creuses' => 'OND_NUIT_HC', 'prêt manuel' => 'OND_PRET',
+			'fin de la garde' => 'OND_FIN_GARDE', 'chauffe EDF' => 'OND_CHAUFFE_EDF', 'Tesla' => 'OND_TESLA', 'état sûr' => 'OND_SECURITE'),
+		'equip' => array('délestage' => 'EQ_DELESTAGE', 'décharge' => 'EQ_DECHARGE', 'surplus' => 'EQ_SURPLUS', 'retour en heures pleines' => 'EQ_FIN_HC', 'heure creuse' => 'EQ_HEURE_CREUSE',
+			'thermostat' => 'EQ_THERMOSTAT', 'déjà chauffé' => 'EQ_DEJA_CHAUD', 'soleil' => 'EQ_PAS_DE_SOLEIL', 'production solaire' => 'EQ_PAS_DE_SOLEIL', 'vacances' => 'EQ_VACANCES'),
+	);
+
+	public static function code($_type, $_reason) {
+		foreach (isset(self::CODES[(string) $_type]) ? self::CODES[(string) $_type] : array() as $txt => $code) {
+			if (strpos((string) $_reason, $txt) !== false) {
+				return $code;
+			}
+		}
+		return 'AUTRE';
+	}
+
+	/**
+	 * Partie fixe des équipements (nom, type, seuils, commandes), par identifiant.
+	 * @param array<int, mixed> $_equips
+	 * @return array<int, array<string, mixed>>
+	 */
+	public static function equipStatic(array $_equips) {
+		$out = array();
+		foreach ($_equips as $e) {
+			if (is_array($e) && isset($e['id'])) {
+				$out[(int) $e['id']] = array_intersect_key($e, array_flip(self::EQ_STATIC));
+			}
+		}
+		return $out;
+	}
 
 	/**
 	 * Ligne d'un cycle. Valeurs brutes, sans arrondi.
@@ -68,7 +108,7 @@ class energyManagerJournal {
 		foreach ($actions as $i => $a) {
 			$a = is_array($a) ? $a : array();
 			$ac[] = array('ty' => $get($a, 'type'), 'id' => $get($a, 'id'), 'c' => $get($a, 'cmd'), 'v' => $get($a, 'value'),
-				'r' => $get($a, 'reason'), 's' => isset($sent[$i]) ? (string) $sent[$i] : '');
+				'r' => $get($a, 'reason'), 's' => isset($sent[$i]) ? (string) $sent[$i] : '', 'k' => self::code($get($a, 'type'), $get($a, 'reason')));
 		}
 		$al = array();
 		$alerts = (isset($_result['alerts']) && is_array($_result['alerts'])) ? $_result['alerts'] : array();
@@ -86,12 +126,19 @@ class energyManagerJournal {
 			'hc' => empty($_state['hc']) ? 0 : 1,
 			'm' => array('grid' => $get($_state, 'grid'), 'pv' => $get($_state, 'pv'), 'batt' => $get($_state, 'batt'),
 				'soc' => $get($_state, 'soc'), 'house' => $get($_state, 'house')),
+			// âge (s) de chaque mesure à la lecture ; mesures manquantes remplacées par leur dernière valeur (30 s au plus)
+			'age' => (isset($_state['ages']) && is_array($_state['ages'])) ? $_state['ages'] : array(),
+			'rep' => (isset($_state['bridged']) && is_array($_state['bridged'])) ? array_values($_state['bridged']) : array(),
+			// hauteur et azimut du soleil (°), puissance estimée d'un ciel clair (W)
+			'sun' => isset($_state['sun']) ? $_state['sun'] : null,
 			'st' => (isset($_state['stale']) && is_array($_state['stale'])) ? array_values($_state['stale']) : array(),
 			'lim' => array('inv' => $get($_state, 'inv_limit'), 'hoy' => $get($_state, 'hoy_limit'), 'charge' => $get($_state, 'charge_limit')),
 			'cap' => (isset($_state['caps']) && is_array($_state['caps'])) ? $_state['caps'] : array(),
 			'chg' => array('c' => (string) $get($_meta, 'charge_choice'), 'a' => $cl),
 			'fc' => array('kwh' => $get($_state, 'forecast_kwh'), 'low' => $get($_state, 'forecast_low_kwh'), 'pru' => $get($_state, 'prudence')),
-			'eq' => (isset($_state['all_equips']) && is_array($_state['all_equips'])) ? $_state['all_equips'] : array(),
+			'eq' => array_map(function ($e) {
+				return is_array($e) ? array_diff_key($e, array_flip(self::EQ_STATIC)) : $e;
+			}, (isset($_state['all_equips']) && is_array($_state['all_equips'])) ? array_values($_state['all_equips']) : array()),
 			'dec' => isset($info['decision']) ? (string) $info['decision'] : '',
 			'inf' => $inf,
 			'mem' => (isset($_result['mem']) && is_array($_result['mem'])) ? $_result['mem'] : array(),
@@ -167,13 +214,13 @@ class energyManagerJournal {
 	}
 
 	/**
-	 * Configuration pour l'instantané : tout en clair (dépôt privé), sauf les deux clés d'accès, inutiles à l'étude :
-	 * le jeton GitHub (retiré) et l'URL du webhook Discord (masquée ; une commande Jeedom est gardée).
+	 * Configuration pour l'instantané : tout en clair (dépôt privé), sauf les clés d'accès, inutiles à l'étude :
+	 * le jeton GitHub et la clé API Jeedom du plugin (retirés) et l'URL du webhook Discord (masquée ; une commande Jeedom est gardée).
 	 * @param array<string, mixed> $_cfg
 	 * @return array<string, mixed>
 	 */
 	public static function mask(array $_cfg) {
-		unset($_cfg['github_token']);
+		unset($_cfg['github_token'], $_cfg['api']);
 		if (isset($_cfg['discord_webhook']) && is_string($_cfg['discord_webhook']) && stripos(trim($_cfg['discord_webhook']), 'http') === 0) {
 			$_cfg['discord_webhook'] = 'masqué';
 		}

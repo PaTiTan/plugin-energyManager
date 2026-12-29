@@ -32,6 +32,151 @@ class energyManagerBilan {
 	const CALIB_DAYS = 14;     // fenêtre de l'étalonnage de la prévision normale
 	const CALIB_MIN = 5;       // jours valables mini avant d'étalonner
 
+	const HOURS_LOW = 0.3;     // étalonnage par heure : bornes (jamais au-dessus de Solcast)
+	const HOURS_PRIOR = 1.0;   // kWh - poids de l'étalonnage du jour entier dans celui d'une heure (peu de soleil prévu : il domine)
+
+	/**
+	 * Soleil réel et prévu, heure par heure, du jour en cours. La prévision retenue est la première connue après 7 h (celle du matin).
+	 * @param array $_d accumulateur du jour (vide au premier appel)
+	 * @param array|null $_fcHourly prévision horaire BRUTE de Solcast (kWh)
+	 * @return array d, closed (accumulateur du jour terminé, ou null)
+	 */
+	public static function hoursStep(array $_d, $_now, $_pv, $_hidden, $_fcHourly) {
+		$day = date('Ymd', (int) $_now);
+		$closed = null;
+		if (!isset($_d['day'], $_d['wh'], $_d['s']) || $_d['day'] !== $day) {
+			$closed = isset($_d['day'], $_d['wh'], $_d['s']) ? $_d : null;
+			$_d = array('day' => $day, 't' => 0, 'wh' => array_fill(0, 24, 0.0), 's' => array_fill(0, 24, 0), 'fc' => null);
+		}
+		$dt = ((int) $_d['t'] > 0) ? min(self::MAX_DT, max(0, (int) $_now - (int) $_d['t'])) : 0;
+		$_d['t'] = (int) $_now;
+		$h = (int) date('G', (int) $_now);
+		if ($dt > 0 && is_numeric($_pv)) {
+			$_d['wh'][$h] += (max(0.0, (float) $_pv) + (is_numeric($_hidden) ? max(0.0, (float) $_hidden) : 0.0)) * $dt / 3600;
+			$_d['s'][$h] += $dt;
+		}
+		if ($_d['fc'] === null && $h >= 7 && is_array($_fcHourly)) {
+			$_d['fc'] = array();
+			for ($i = 0; $i < 24; $i++) {
+				$_d['fc'][$i] = (isset($_fcHourly[$i]) && is_numeric($_fcHourly[$i])) ? (float) $_fcHourly[$i] : 0.0;
+			}
+		}
+		return array('d' => $_d, 'closed' => $closed);
+	}
+
+	/** Ligne d'un jour terminé (day, pv et fc par heure, kWh) ; null sans prévision du matin ou si une heure de soleil prévue est mal mesurée. */
+	public static function hoursRow(array $_d) {
+		if (!isset($_d['fc']) || !is_array($_d['fc']) || array_sum($_d['fc']) < self::MIN_FORECAST) {
+			return null;
+		}
+		$pv = array();
+		for ($h = 0; $h < 24; $h++) {
+			if ((float) $_d['fc'][$h] > 0.01 && (int) $_d['s'][$h] < 2880) {
+				return null;
+			}
+			$pv[$h] = round((float) $_d['wh'][$h] / 1000, 3);
+		}
+		return array('day' => (string) $_d['day'], 'pv' => $pv, 'fc' => array_map(function ($v) { return round((float) $v, 3); }, $_d['fc']));
+	}
+
+	/** Lignes « jour;réel×24;prévu×24 » séparées par « | » (texte simple : jamais de JSON dans la configuration). */
+	public static function hoursParse($_text) {
+		$out = array();
+		foreach (explode('|', (string) $_text) as $l) {
+			$p = explode(';', $l);
+			if (count($p) === 49 && preg_match('/^\d{8}$/', $p[0]) === 1) {
+				$n = array_map('floatval', array_slice($p, 1));
+				$out[$p[0]] = array('day' => $p[0], 'pv' => array_slice($n, 0, 24), 'fc' => array_slice($n, 24));
+			}
+		}
+		ksort($out, SORT_STRING);
+		return array_values($out);
+	}
+
+	/** Ajoute un jour (remplace le même jour), garde les 14 derniers. */
+	public static function hoursAdd($_text, array $_row) {
+		$rows = array();
+		foreach (array_merge(self::hoursParse($_text), array($_row)) as $r) {
+			$rows[(string) $r['day']] = $r;
+		}
+		ksort($rows, SORT_STRING);
+		return implode('|', array_map(function ($r) {
+			return implode(';', array_merge(array($r['day']), $r['pv'], $r['fc']));
+		}, array_slice($rows, -self::CALIB_DAYS, null, true)));
+	}
+
+	/**
+	 * Rapport « soleil réel / prévu » de chaque heure sur 14 jours : une ombre d'hiver l'après-midi ne pénalise plus le matin.
+	 * @param array $_rows voir hoursParse
+	 * @param float|null $_k étalonnage du jour entier (1 s'il est inconnu)
+	 * @return array k (24 rapports, ou null avant 5 jours), n (jours), text
+	 */
+	public static function hoursRatio(array $_rows, $_now, $_k) {
+		$from = date('Ymd', (int) $_now - self::CALIB_DAYS * 86400);
+		$pv = array_fill(0, 24, 0.0);
+		$fc = array_fill(0, 24, 0.0);
+		$n = 0;
+		foreach ($_rows as $r) {
+			if ((string) $r['day'] < $from) {
+				continue;
+			}
+			$n++;
+			for ($h = 0; $h < 24; $h++) {
+				$pv[$h] += (float) $r['pv'][$h];
+				$fc[$h] += (float) $r['fc'][$h];
+			}
+		}
+		if ($n < self::CALIB_MIN) {
+			return array('k' => null, 'n' => $n, 'text' => '');
+		}
+		$k0 = is_numeric($_k) ? (float) $_k : 1.0;
+		$k = array();
+		for ($h = 0; $h < 24; $h++) {
+			$k[$h] = min(1.0, max(self::HOURS_LOW, ($pv[$h] + self::HOURS_PRIOR * $k0) / ($fc[$h] + self::HOURS_PRIOR)));
+		}
+		$part = function ($a, $b) use ($k, $fc) {
+			$s = 0.0;
+			$w = 0.0;
+			for ($h = $a; $h < $b; $h++) {
+				$s += $k[$h] * $fc[$h];
+				$w += $fc[$h];
+			}
+			return ($w > 0) ? round(100 * $s / $w) . ' %' : '?';
+		};
+		return array('k' => $k, 'n' => $n, 'text' => 'Prévision étalonnée heure par heure (' . $n . ' jours) : ' . $part(0, 13) . ' de Solcast avant 13 h, ' . $part(13, 24) . ' après.');
+	}
+
+	/** Applique l'étalonnage par heure (aujourd'hui et demain) ; une prévision sans détail horaire reçoit celui du jour entier. */
+	public static function applyHours(array $_fc, array $_k, $_k0) {
+		$one = function ($f) use ($_k, $_k0) {
+			$src = (is_array($f) && isset($f['hourly']) && is_array($f['hourly'])) ? array_sum(array_filter($f['hourly'], 'is_numeric')) : 0;
+			if (!is_array($f) || $src <= 0) {
+				$f0 = is_array($f) ? $f : array();
+				unset($f0['tomorrow']);
+				return is_array($f) ? array_merge($f, self::applyCalib($f0, is_numeric($_k0) ? $_k0 : 1.0)) : $f;
+			}
+			$sum = 0.0;
+			foreach ($f['hourly'] as $h => $v) {
+				if (is_numeric($v)) {
+					$f['hourly'][$h] = (float) $v * (isset($_k[$h]) ? (float) $_k[$h] : 1.0);
+					$sum += $f['hourly'][$h];
+				}
+			}
+			if (isset($f['kwh']) && is_numeric($f['kwh'])) {
+				$f['kwh'] = (float) $f['kwh'] * $sum / $src;
+				if (isset($f['low_kwh']) && is_numeric($f['low_kwh'])) {
+					$f['low_kwh'] = min((float) $f['low_kwh'], $f['kwh']);
+				}
+			}
+			return $f;
+		};
+		$out = $one($_fc);
+		if (isset($_fc['tomorrow'])) {
+			$out['tomorrow'] = $one($_fc['tomorrow']);
+		}
+		return $out;
+	}
+
 	/** Prix du kWh saisi (« 0.25 » ou « 0,25 ») ; null s'il est vide, illisible ou nul. */
 	public static function price($_raw) {
 		$v = str_replace(',', '.', trim((string) $_raw));

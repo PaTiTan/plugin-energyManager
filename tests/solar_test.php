@@ -85,6 +85,12 @@ check('H7 valeurs illisibles : null', $cm('abc') === null && $cm('') === null &&
 check('H8 zéro (commande sans valeur) : null', $cm(0) === null && $cm('0') === null);
 check('H9 nombre décimal ambigu (« 17.05 », « 8,41 ») : null plutôt qu\'une heure fausse', $cm('17.05') === null && $cm(17.05) === null && $cm('8,41') === null);
 check('H10 entier écrit avec une décimale nulle (« 841.0 ») : lu comme 841', $cm('841.0') === 521);
+// ---- azimut du soleil (v0.31.0) ----
+$az = function ($h, $m = 0, $mo = 6, $d = 21) { return energyManagerSolar::azimuth(48.0, 0.0, gmmktime($h, $m, 0, $mo, $d, 2026)); };
+check('AZ1 midi solaire : plein sud', abs($az(12, 2) - 180) < 3);
+check('AZ2 le matin à l\'est, le soir à l\'ouest', $az(7) > 60 && $az(7) < 110 && $az(17) > 250 && $az(17) < 300);
+check('AZ3 lever d\'hiver au sud-est', $az(8, 0, 12, 21) > 120 && $az(8, 0, 12, 21) < 135);
+
 
 echo PHP_EOL . ($fail === 0 ? 'Tous les tests passent.' : $fail . ' test(s) en échec.') . PHP_EOL;
 exit($fail === 0 ? 0 : 1);

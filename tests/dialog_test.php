@@ -413,6 +413,13 @@ if ($ok) {
 	check('DP7 view : plans avec t, a, x seulement ; pastille inchangée', isset($v['plans'][0]) && array_keys($v['plans'][0]) === array('t', 'a', 'x')
 		&& $v['plans'][0]['a'] === 1 && $v['unread'] === $D::view($D::emptyStore(), $now)['unread']);
 }
+/* ---------- v0.31.0 ---------- */
+$e = $D::events($p0, $cur(array('grey' => 1, 'grey_proj' => 38, 'grey_floor' => 35)));
+check('E3c période grise avec plancher : le message le dit', strpos($e['events'][0]['x'], 'jusqu’à 35 %') !== false && strpos($e['events'][0]['x'], 'sans se décharger') === false);
+$t = $D::orderDeadText('Équipement A', 'off', 4, 95);
+check('OD1 relais qui n\'obéit pas : nom, ordre, essais, durée, état', strpos($t, 'Équipement A') !== false && strpos($t, 'ARRÊT') !== false && strpos($t, '4 fois') !== false && strpos($t, '95 s') !== false && strpos($t, 'toujours allumé') !== false);
+check('OD2 ordre de marche ignoré', strpos($D::orderDeadText('A', 'on', 3, 70), 'toujours éteint') !== false);
+
 
 echo PHP_EOL . ($fail === 0 ? 'Tous les tests passent.' : $fail . ' test(s) en échec.') . PHP_EOL;
 exit($fail === 0 ? 0 : 1);

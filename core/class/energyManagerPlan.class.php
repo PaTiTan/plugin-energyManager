@@ -30,13 +30,13 @@ class energyManagerPlan {
 
 	/**
 	 * @param array $in minute, soc, cap_kwh, target, soc_min, reserve, eff, charge_max, hc, hc_afternoon, today, tomorrow, ecs,
-	 *                   grey, grey_morning, grey_margin, evening (voir le plan d'implémentation v0.17)
+	 *                   grey, grey_morning, grey_margin, grey_floor (SOC sous lequel la garde est totale, 100 = toujours), evening (voir le plan d'implémentation v0.17)
 	 * @return array days (aujourd'hui, demain), soc_now
 	 */
 	public static function build(array $in) {
 		$p = array_merge(array('minute' => 0, 'soc' => 50, 'cap_kwh' => 16, 'target' => 100, 'soc_min' => 10, 'reserve' => 50, 'eff' => 0.85,
 			'charge_max' => 3680, 'hc' => array(), 'hc_afternoon' => null, 'today' => array(), 'tomorrow' => array(), 'ecs' => array(),
-			'grey' => false, 'grey_morning' => 360, 'grey_margin' => 5, 'evening' => 1140, 'hold_hours' => array()), $in);
+			'grey' => false, 'grey_morning' => 360, 'grey_margin' => 5, 'evening' => 1140, 'hold_hours' => array(), 'grey_floor' => 100), $in);
 		// heures où la batterie est gardée (garde des heures creuses de la nuit, v0.19) : index jour × 24 + heure
 		$holdSet = array_flip(array_map('intval', is_array($p['hold_hours']) ? $p['hold_hours'] : array()));
 		$p['ec'] = sqrt(max(0.5, min(1.0, (float) $p['eff'])));
@@ -83,6 +83,7 @@ class energyManagerPlan {
 					if ($probe['soc'] < (float) $p['reserve']) {
 						$st['hold'] = true;
 						$day['grey_from'] = $h;
+						$day['grey_floor'] = (float) $p['grey_floor'];
 					}
 				}
 				if ($st['hold'] && $st['soc'] >= (float) $p['reserve'] + (float) $p['grey_margin']) {
@@ -90,6 +91,8 @@ class energyManagerPlan {
 				}
 				$before = $st['soc'];
 				$holdNow = $st['hold'] || isset($holdSet[$d * 24 + $h]);
+				// période grise avec plancher (comme le moteur) : en heures pleines, la batterie sert la maison jusqu'au plancher
+				$p['_floor'] = ($st['hold'] && !isset($holdSet[$d * 24 + $h]) && (float) $p['grey_floor'] < 100 && !self::isHc($p['hc'], $h * 60)) ? (float) $p['grey_floor'] : null;
 				// l'heure du soir, jusqu'à la minute du soir seulement (depuis maintenant si c'est l'heure en cours)
 				$evePart = $eveFrac - (($d === 0 && $h === $startH) ? ($minute % 60) / 60 : 0.0);
 				if ($h === $eveH && $eveFrac > 0 && $evePart > 0) {
@@ -164,8 +167,9 @@ class energyManagerPlan {
 			return;
 		}
 		$deficit = -$net;
-		if (!$hold && !$ecsEdf) {
-			$avail = max(0.0, ($st['soc'] - (float) $p['soc_min']) / 100 * $cap) * $ec;
+		$floor = ($hold && isset($p['_floor'])) ? max((float) $p['soc_min'], (float) $p['_floor']) : null;
+		if ((!$hold || $floor !== null) && !$ecsEdf) {
+			$avail = max(0.0, ($st['soc'] - (($floor !== null) ? $floor : (float) $p['soc_min'])) / 100 * $cap) * $ec;
 			$give = min($deficit, $avail);
 			$st['soc'] -= $give / $ec / $cap * 100;
 			$deficit -= $give;
@@ -245,7 +249,9 @@ class energyManagerPlan {
 			$txt .= 'la maison en consomme ' . $cons . ' kWh d’habitude un ' . $wd . ($habits === 'partial' ? ' (habitudes partielles)' : '') . '.';
 		}
 		if ($d['grey_from'] !== null) {
-			$txt .= ' Période grise dès ' . $d['grey_from'] . ' h : la batterie se charge sans se décharger.';
+			$txt .= ' Période grise dès ' . $d['grey_from'] . ' h : ' . ((isset($d['grey_floor']) && (float) $d['grey_floor'] < 100)
+				? 'la batterie sert la maison en heures pleines jusqu’à ' . round((float) $d['grey_floor']) . ' %, puis se garde.'
+				: 'la batterie se charge sans se décharger.');
 		} else {
 			$txt .= ' ' . ucfirst(self::battery($d, false)) . '.';
 		}

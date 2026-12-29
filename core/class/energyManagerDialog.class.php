@@ -605,6 +605,13 @@ class energyManagerDialog {
 
 	const LEVELS = array('low' => 'faible', 'medium' => 'moyenne', 'high' => 'à fond');
 
+	/** Relais qui n'obéit pas à un ordre du plugin (voir energyManagerEngine::orderWatch). */
+	public static function orderDeadText($_name, $_cmd, $_n, $_s) {
+		$on = ($_cmd === 'on');
+		return '« ' . $_name . ' » n\'obéit pas : ordre de ' . ($on ? 'MARCHE' : 'ARRÊT') . ' envoyé ' . (int) $_n . ' fois en ' . (int) $_s . ' s, le relais est toujours '
+			. ($on ? 'éteint' : 'allumé') . '. Vérifie le module (réseau, MQTT) et qu\'aucun scénario ne le commande. Le plugin réessaie plus rarement (toutes les 5 min).';
+	}
+
 	/**
 	 * Décisions notables qui changent depuis le cycle précédent (pas un message par marche / arrêt).
 	 * @param array $_prev état du cycle précédent (vide au premier appel : rien n'est expliqué)
@@ -638,7 +645,8 @@ class energyManagerDialog {
 		if ($next['grey'] !== (int) (isset($_prev['grey']) ? $_prev['grey'] : 0)) {
 			$ev[] = ($next['grey'] === 1)
 				? array('s' => 'grey', 'x' => 'Période grise : la batterie ne tiendrait pas la nuit (SOC prévu ' . ($proj === null ? '?' : $proj) . ' % < réserve '
-					. ($reserve === null ? '?' : $reserve) . ' %) ; elle se charge sans se décharger.')
+					. ($reserve === null ? '?' : $reserve) . ' %) ; ' . ((isset($_cur['grey_floor']) && is_numeric($_cur['grey_floor']) && (float) $_cur['grey_floor'] < 100)
+						? 'elle sert la maison en heures pleines jusqu’à ' . round((float) $_cur['grey_floor']) . ' %, puis se garde.' : 'elle se charge sans se décharger.'))
 				: array('s' => 'grey', 'x' => 'Fin de la période grise : SOC prévu ' . ($proj === null ? '?' : $proj) . ' % au soir ; la batterie peut de nouveau se décharger.');
 		}
 		if ($next['inv_edf'] === 1 && (int) (isset($_prev['inv_edf']) ? $_prev['inv_edf'] : 0) === 0) {

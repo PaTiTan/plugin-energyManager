@@ -158,9 +158,25 @@ class energyManagerHabits {
 		return $out;
 	}
 
-	/** Maison moins équipements, heure par heure (heure absente chez un équipement = 0), jamais négatif. */
+	const SKEW_MIN = 0.1;     // kWh - moyenne minimale de deux heures mises en commun : en dessous, il n'y avait rien à reprendre
+	const SKEW_PART = 0.15;   // part de la maison sous laquelle un reste est suspect (équipement retiré dans la mauvaise heure)
+
+	/**
+	 * Maison moins équipements, heure par heure (heure absente chez un équipement = 0), jamais négatif.
+	 * Le compteur d'un équipement et la mesure de la maison ne tombent pas toujours dans la même heure : l'heure où on lui en retire trop
+	 * se vide, sa voisine en garde trop. Leur somme est juste : une heure vidée est donc mise en commun avec sa voisine la plus chargée ;
+	 * s'il n'y a rien à y reprendre, elle est inconnue (absente) plutôt que comptée à zéro.
+	 */
 	public static function subtract(array $house, array $others) {
 		$out = array();
+		$raw = array();
+		foreach ($house as $ts => $kwh) {
+			$raw[$ts] = (float) $kwh;
+			foreach ($others as $o) {
+				$raw[$ts] -= isset($o[$ts]) ? (float) $o[$ts] : 0.0;
+			}
+		}
+		$done = array();
 		foreach ($house as $ts => $kwh) {
 			$v = (float) $kwh;
 			foreach ($others as $o) {
@@ -168,8 +184,28 @@ class energyManagerHabits {
 					$v -= (float) $o[$ts];
 				}
 			}
+			if (isset($done[$ts])) {
+				continue; // déjà mise en commun avec l'heure d'avant
+			}
+			if ($v < (float) $kwh && $v < self::SKEW_PART * (float) $kwh) {
+				$best = null;
+				foreach (array($ts - 3600, $ts + 3600) as $n) {
+					if (isset($raw[$n]) && !isset($done[$n]) && ($best === null || $raw[$n] > $raw[$best])) {
+						$best = $n;
+					}
+				}
+				$mean = ($best === null) ? null : ($v + $raw[$best]) / 2;
+				if ($mean !== null && $mean >= self::SKEW_MIN) {
+					$out[$ts] = $mean;
+					$out[$best] = $mean;
+					$done[$ts] = true;
+					$done[$best] = true;
+				}
+				continue;
+			}
 			$out[$ts] = max(0.0, $v);
 		}
+		ksort($out);
 		return $out;
 	}
 

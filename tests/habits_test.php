@@ -23,7 +23,7 @@ check('H1b heure couverte à 50 % : absente', !isset($h[$t0]));
 $h = energyManagerHabits::hourlyKwh(array(array($t0 - 10, -200)), $t0, $t0 + 3600);
 check('H1c puissance négative : 0', $h[$t0] == 0);
 $s = energyManagerHabits::subtract(array($t0 => 3.0, $t0 + 3600 => 1.0), array(array($t0 => 2.5), array($t0 => 1.0)));
-check('H2 maison moins équipements, plancher 0', $s[$t0] == 0 && $s[$t0 + 3600] == 1.0);
+check('H2 maison moins équipements : heure trop vidée mise en commun avec sa voisine (0,5 kWh à deux), jamais négatif', abs($s[$t0] - 0.25) < 1e-9 && abs($s[$t0 + 3600] - 0.25) < 1e-9);
 // 5 semaines : 0,5 kWh à toutes les heures, 1,5 kWh le lundi à 19 h
 $hourly = array();
 for ($d = 0; $d < 35; $d++) { for ($hh = 0; $hh < 24; $hh++) { $ts = $t0 + $d * 86400 + $hh * 3600; $hourly[$ts] = ($d % 7 === 0 && $hh === 19) ? 1.5 : 0.5; } }
@@ -97,6 +97,16 @@ check('U2 en Wh : divisé par 1000', abs(energyManagerHabits::toKwh(5917, 'Wh') 
 check('U3 en MWh : multiplié par 1000', abs(energyManagerHabits::toKwh(0.004, 'MWh') - 4.0) < 1e-9);
 check('U4 sans unité : pris pour des kWh', energyManagerHabits::toKwh(10.14, '') === 10.14);
 check('U5 valeur non numérique : inconnue', energyManagerHabits::toKwh('abc', 'kWh') === null && energyManagerHabits::toKwh(null, 'Wh') === null);
+/* ---------- v0.31.0 : énergie d'un équipement relevée une heure trop tôt ---------- */
+// maison 0,6 kWh/h + ballon 1,5 (14 h) et 1,7 (15 h) ; son compteur place 2,9 à 14 h et 0,3 à 15 h
+$s = energyManagerHabits::subtract(array($t0 => 0.6, $t0 + 3600 => 2.1, $t0 + 7200 => 2.3, $t0 + 10800 => 0.6), array(array($t0 + 3600 => 2.9, $t0 + 7200 => 0.3)));
+check('S5 heure vidée par le décalage : mise en commun avec sa voisine (0,6 chacune)', abs($s[$t0 + 3600] - 0.6) < 0.01 && abs($s[$t0 + 7200] - 0.6) < 0.01);
+check('S5b les heures normales ne changent pas', $s[$t0] == 0.6 && $s[$t0 + 10800] == 0.6);
+$s = energyManagerHabits::subtract(array($t0 => 1.0, $t0 + 3600 => 0.5), array(array($t0 => 4.0)));
+check('S6 rien à récupérer chez la voisine : heure inconnue plutôt que zéro', !isset($s[$t0]) && $s[$t0 + 3600] == 0.5);
+$s = energyManagerHabits::subtract(array($t0 => 0.0, $t0 + 3600 => 0.5), array());
+check('S7 maison vraiment à zéro, sans équipement : gardée', $s[$t0] === 0.0);
+
 
 echo PHP_EOL . ($fail === 0 ? 'Tous les tests passent.' : $fail . ' test(s) en échec.') . PHP_EOL;
 exit($fail === 0 ? 0 : 1);

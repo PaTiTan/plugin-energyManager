@@ -57,7 +57,7 @@ check('J1d décision, information du moteur (sans la décision), mémoire, valeu
 	$l['dec'] === 'Surplus : ballon ON' && $l['inf'] === array('charge_level' => array('level' => 'medium'))
 	&& $l['mem'] === array('draw_since' => 5) && $l['x'] === array('#[A][B][C]#' => 21.5));
 check('J1e actions avec leur sort, alertes, étapes en échec, mesures périmées',
-	$l['ac'] === array(array('ty' => 'equip', 'id' => 12, 'c' => 'on', 'v' => null, 'r' => 'surplus 2400 W', 's' => 'envoye'))
+	$l['ac'] === array(array('ty' => 'equip', 'id' => 12, 'c' => 'on', 'v' => null, 'r' => 'surplus 2400 W', 's' => 'envoye', 'k' => 'EQ_SURPLUS'))
 	&& $l['al'] === array(array('k' => 'stale', 'l' => 'critical', 'm' => 'Donnée obsolète'))
 	&& $l['ko'] === array('Plan') && $l['st'] === array('cmd_batt'));
 
@@ -66,7 +66,25 @@ $eqs = array(
 	array('id' => 7, 'type' => 'ecs', 'name' => 'Ballon', 'is_on' => false, 'power_real' => null, 'piloted' => false, 'mode' => 'auto', 'water_temp' => 52.36, 'need_kwh' => 1.234),
 );
 $l2 = $J::cycleLine(array('now' => $T, 'all_equips' => $eqs), array(), array());
-check('J2 équipements : tout l\'état, rien de retiré ni d\'arrondi', $l2['eq'] === $eqs);
+check('J2 équipements : tout ce qui bouge, sans arrondi ; la description n\'est plus répétée à chaque cycle', $l2['eq'] === array(
+	array('id' => 5, 'is_on' => true, 'power_real' => 850.4, 'piloted' => true, 'mode' => 'auto', 'setpoint' => 21.5, 'room_temp' => 19.04),
+	array('id' => 7, 'is_on' => false, 'power_real' => null, 'piloted' => false, 'mode' => 'auto', 'water_temp' => 52.36, 'need_kwh' => 1.234)));
+check('J2b description des équipements : écrite à part, par identifiant', $J::equipStatic($eqs) === array(5 => array('type' => 'clim', 'name' => 'Clim'), 7 => array('type' => 'ecs', 'name' => 'Ballon')));
+
+$la = $J::cycleLine(array('now' => $T, 'ages' => array('pv' => 12, 'grid' => 0), 'bridged' => array('cmd_pv'), 'sun' => array('el' => 18.2, 'az' => 170.1, 'clr' => 4100)), array(
+	'actions' => array(array('type' => 'hoymiles', 'value' => 800, 'reason' => 'injection 800 W (batterie pleine) : limitation à 800 W'))), array());
+check('J2c âge des mesures, mesures reprises, position du soleil', $la['age'] === array('pv' => 12, 'grid' => 0) && $la['rep'] === array('cmd_pv') && $la['sun']['az'] === 170.1);
+check('J2d code court de chaque ordre', $la['ac'][0]['k'] === 'HOY_BAISSE_PLEINE');
+$codes = array(
+	array('hoymiles', 'soutirage EDF de 300 W : limite remise au maximum', 'HOY_MAX_SOUTIRAGE'),
+	array('hoymiles', 'injection 400 W (la batterie charge déjà au maximum depuis 130 s) : limitation à 4400 W', 'HOY_BAISSE_CHARGE_MAX'),
+	array('hoymiles', 'injection 400 W (la batterie ne prend pas ce surplus depuis 240 s) : limitation à 800 W', 'HOY_BAISSE_BATT_MUETTE'),
+	array('inv_limit', 'période grise : la batterie ne tiendrait pas la nuit', 'OND_GRISE'), array('inv_limit', 'vacances : batterie au plancher de 35 %', 'OND_VACANCES'),
+	array('equip', 'soutirage EDF de 1200 W : délestage', 'EQ_DELESTAGE'), array('equip', 'surplus 2400 W ≥ 2200 W (prioritaire sur la batterie) : x', 'EQ_SURPLUS'),
+	array('equip', 'heure creuse de l\'après-midi, soleil insuffisant', 'EQ_HEURE_CREUSE'), array('equip', 'raison jamais vue', 'AUTRE'));
+$badC = array();
+foreach ($codes as $c) { if ($J::code($c[0], $c[1]) !== $c[2]) { $badC[] = $c[2] . '=' . $J::code($c[0], $c[1]); } }
+check('J2e codes des raisons' . ($badC ? ' : ' . implode(', ', $badC) : ''), $badC === array());
 
 $l3 = $J::cycleLine(array('now' => $T), array(), array());
 check('J3 état et résultat presque vides : champs vides, aucun avertissement',
@@ -97,9 +115,9 @@ check('J8b purge au passage d\'un mois', $J::toPurge(array('2026-11-30', '2026-1
 check('J9 chemin dans le dépôt', $J::repoPath('2026-12-18', 'journal.jsonl.gz') === '2026/12/2026-12-18/journal.jsonl.gz');
 
 /* ---------- Clés d'accès ---------- */
-$mk = $J::mask(array('github_token' => 'ghp_x', 'discord_webhook' => 'https://discord.com/api/webhooks/1/abc', 'discord_user_id' => '<@123>', 'cmd_grid' => '#[A][B][C]#'));
+$mk = $J::mask(array('github_token' => 'ghp_x', 'api' => 'crypt:x', 'discord_webhook' => 'https://discord.com/api/webhooks/1/abc', 'discord_user_id' => '<@123>', 'cmd_grid' => '#[A][B][C]#'));
 check('J10 jeton retiré, URL du webhook masquée, le reste en clair',
-	!array_key_exists('github_token', $mk) && $mk['discord_webhook'] === 'masqué' && $mk['discord_user_id'] === '<@123>' && $mk['cmd_grid'] === '#[A][B][C]#');
+	!array_key_exists('github_token', $mk) && !array_key_exists('api', $mk) && $mk['discord_webhook'] === 'masqué' && $mk['discord_user_id'] === '<@123>' && $mk['cmd_grid'] === '#[A][B][C]#');
 check('J10b webhook donné par une commande Jeedom : gardé', $J::mask(array('discord_webhook' => '#[Com][Discord][Envoi]#'))['discord_webhook'] === '#[Com][Discord][Envoi]#');
 
 /* ---------- Références de commandes ---------- */
