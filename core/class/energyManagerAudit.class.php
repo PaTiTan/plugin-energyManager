@@ -28,7 +28,7 @@ class energyManagerAudit extends energyManager {
 	const MAJ_CMDS = array('plan', 'ecs_plan', 'bilan', 'dialog', 'habits_text', 'charge_level_why', 'reserve_text', 'batt_eff_text',
 		'limits_max', 'limits_cap', 'day_energy', 'vacation');
 	/** Parties lentes de l'état du cycle réécrites quand elles changent (lignes « maj »). */
-	const MAJ_STATE = array('cfg', 'forecast_raw', 'forecast_hourly', 'forecast_tomorrow', 'cons_hourly', 'season', 'clim_group_modes');
+	const MAJ_STATE = array('cfg', 'forecast_raw', 'forecast_rebase', 'forecast_hourly', 'forecast_tomorrow', 'cons_hourly', 'season', 'clim_group_modes');
 
 	/** Dossier du journal : data/journal du plugin (exclu des sauvegardes de Jeedom, voir energyManager::backupExclude ; ignoré par Git). */
 	public static function dir() {

@@ -1741,6 +1741,21 @@ $a1 = $ha->invoke(null, $one, time());
 $a2 = $ha->invoke(null, $one, time());
 check('AU1 premier passage : les deux ; ensuite, seulement celle qui peut se répéter', count($a1) === 2 && count($a2) === 1 && $a2[0]['key'] === 'autre');
 
+/* ---------- v0.31.1 : prévision recalée en cours de journée ---------- */
+$m = setup();
+fullInstall($m);
+$hNow = (int) date('G');
+$past = array_values(array_filter(range(8, 17), function ($h) use ($hNow) { return $h < $hNow; }));
+$wh = array_fill(0, 24, 0.0);
+foreach ($past as $h) { $wh[$h] = 3000.0; }
+cache::set('energyManager::sun_hours', json_encode(array('day' => date('Ymd'), 't' => time(), 'wh' => $wh, 's' => array_fill(0, 24, 3600), 'fc' => null)));
+energyManager::runCycle(false);
+$maj = array();
+foreach ($evs('maj') as $l) { $maj[$l['k']][] = $l['v']; }
+$x = isset($maj['forecast_rebase'][0]) ? $maj['forecast_rebase'][0] : null;
+check('RB1 le journal donne le rapport appliqué (ou rien avant la première heure de soleil finie)', array_key_exists('forecast_rebase', $maj) && (count($past) ? ($x > 1.3) : ($x === null)));
+check('RB2 la prévision brute n\'est pas touchée', abs($maj['forecast_raw'][0]['kwh'] - 10.0) < 1e-9);
+
 
 echo PHP_EOL . ($fail === 0 ? 'Tous les tests passent.' : $fail . ' test(s) en échec.') . PHP_EOL;
 exit($fail === 0 ? 0 : 1);

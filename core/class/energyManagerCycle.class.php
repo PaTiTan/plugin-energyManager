@@ -291,6 +291,16 @@ class energyManagerCycle extends energyManager {
 				}
 			});
 			$state['prudence'] = (is_array($prudence) && $prudence['ratio'] !== null) ? $prudence['text'] : null;
+			// v0.31.1 : la suite de la journée est recalée sur le soleil déjà mesuré depuis ce matin
+			$state['forecast_rebase'] = null;
+			self::guard('Prévision recalée', function () use (&$state, &$fc, $now) {
+				$rb = energyManagerBilan::rebase($fc, self::cacheJson('energyManager::sun_hours'), $now);
+				$fc = $rb['fc'];
+				$state['forecast_rebase'] = ($rb['x'] === null) ? null : round($rb['x'], 2);
+				if ($rb['x'] !== null && abs($rb['x'] - 1) >= 0.1 && (int) date('G', $now) < 18) {
+					$state['prudence'] = trim((string) $state['prudence'] . ' Prévision ' . ($rb['x'] > 1 ? 'relevée' : 'baissée') . ' de ' . round(abs($rb['x'] - 1) * 100) . ' % d\'après le soleil de ce matin.');
+				}
+			});
 			$state['forecast_kwh'] = $fc['kwh'];
 			$state['forecast_low_kwh'] = $fc['low_kwh'];
 			$state['forecast_hourly'] = $fc['hourly'];

@@ -45,8 +45,8 @@ class energyManagerEngine {
 		'hoy_batt_wait'     => 240,   // s - injection durable alors que la batterie a de la place : temps laissé à sa charge pour démarrer avant de limiter
 		'hoy_batt_sat'      => 120,   // s - même situation, batterie déjà à sa puissance de charge maximale
 		'hoy_batt_retry'    => 1800,  // s - la batterie n'a rien pris malgré l'attente : délai avant de relâcher de nouveau la limite pour elle
-		'desync_w'          => 150,   // W - solaire + réseau - batterie sous l'opposé de cette valeur : mesures décalées, aucun démarrage ni bridage
-		'desync_max'        => 60,    // s - durée au-delà de laquelle ce décalage ne bloque plus rien
+		'desync_w'          => 150,   // W - solaire + réseau - batterie sous l'opposé de cette valeur : la mesure solaire est en retard, la production est estimée
+		'pot_window'        => 45,    // s - âge maximal des deux relevés précédents qui confirment un surplus avant un démarrage
 		'inj_critical'      => 500,   // W - injection considérée critique
 		'inj_legal'         => 3000,  // W - maximum légal (jamais atteint si tout va bien)
 		'inj_critical_hold' => 20,    // s - durée d'injection critique avant alerte
@@ -212,7 +212,7 @@ class energyManagerEngine {
 		$mem = array_merge(array(
 			'inj_since' => 0, 'imp_since' => 0, 'inj_any_since' => 0, 'last_start' => 0, 'last_hoy_write' => 0, 'hoy_hidden' => 0, 'tesla_prev_w' => 0, 'tesla_off_since' => 0,
 			'charge_auto' => 'low', 'charge_down_since' => 0, 'draw_since' => 0, 'draw_cut' => array(),
-			'grey' => 0, 'grey_eval' => 0, 'grey_changed' => 0, 'grey_low' => 0, 'hoy_inj_since' => 0, 'hoy_batt_dead' => 0, 'desync_since' => 0,
+			'grey' => 0, 'grey_eval' => 0, 'grey_changed' => 0, 'grey_low' => 0, 'hoy_inj_since' => 0, 'hoy_batt_dead' => 0, 'man_low' => 0,
 		), isset($s['mem']) ? $s['mem'] : array());
 		$out = array('actions' => array(), 'alerts' => array(), 'info' => array(), 'mem' => $mem);
 		$now = (int) $s['now'];
@@ -317,11 +317,31 @@ class energyManagerEngine {
 			}
 		}
 		$potential = $injection + $battCharge + $teslaDraw;
-		// Mesures décalées : elles ne sont pas relevées au même instant. Une maison négative (solaire + réseau - batterie) dit que l'une
-		// d'elles est en retard : ce cycle ne démarre rien et ne bride rien (les arrêts et les gardes restent possibles).
-		// Un décalage qui dure n'en est pas un (capteur solaire incomplet) : au-delà de desync_max, on ne bloque plus.
-		$mem['desync_since'] = (($pv + $grid - $battNow) < -(float) $cfg['desync_w']) ? ($mem['desync_since'] ?: $now) : 0;
-		$desync = ($mem['desync_since'] > 0 && ($now - (int) $mem['desync_since']) < (int) $cfg['desync_max']);
+		// Le solaire est souvent relevé moins souvent que le réseau et la batterie. Une maison négative (solaire + réseau - batterie) dit
+		// qu'il est en retard : la production est alors estimée avec la dernière consommation cohérente de la maison.
+		$houseCalc = $pv + $grid - $battNow;
+		$desync = $houseCalc < -(float) $cfg['desync_w'];
+		$pvEst = $pv;
+		if (!$desync) {
+			$mem['house_ref'] = array('t' => $now, 'w' => max(0.0, $houseCalc));
+		} else {
+			$ref = (isset($mem['house_ref']['t'], $mem['house_ref']['w']) && ($now - (int) $mem['house_ref']['t']) <= 600) ? (float) $mem['house_ref']['w'] : 0.0;
+			$pvEst = max($pv, $ref + $battNow - $grid);
+		}
+		// Surplus confirmé : le plus bas des trois derniers relevés. Un pic d'un seul relevé (passage de nuage, batterie qui dépasse un
+		// instant) ne démarre rien ; sans relevé récent (démon qui vient de démarrer), celui du cycle fait foi.
+		$hist = array();
+		foreach ((isset($mem['pot_hist']) && is_array($mem['pot_hist'])) ? $mem['pot_hist'] : array() as $x) {
+			if (isset($x['t'], $x['w']) && (int) $x['t'] < $now && ($now - (int) $x['t']) <= (int) $cfg['pot_window']) {
+				$hist[] = $x;
+			}
+		}
+		$potLow = $potential;
+		foreach ($hist as $x) {
+			$potLow = min($potLow, (float) $x['w']);
+		}
+		$hist[] = array('t' => $now, 'w' => $potential);
+		$mem['pot_hist'] = array_slice($hist, -2);
 		$minuteNow = isset($s['minute']) ? (int) $s['minute'] : 0;
 		$forecast = (isset($s['forecast_kwh']) && is_numeric($s['forecast_kwh'])) ? (float) $s['forecast_kwh'] : null;
 		$projected = $soc;
@@ -643,13 +663,6 @@ class energyManagerEngine {
 				$avis[$e['id']] = array('verdict' => 'wait', 'text' => $txt);
 				continue;
 			}
-			if ($desync) {
-				$wantsPending = true;
-				$txt = 'mesures décalées (solaire, réseau et batterie incohérents), on attend le prochain relevé';
-				$waiting[] = $e['name'] . ' attend : ' . $txt;
-				$avis[$e['id']] = array('verdict' => 'wait', 'text' => $txt);
-				continue;
-			}
 			if ($started || ($teslaHolds && !$isEcs)) {
 				$wantsPending = true;
 				$txt = $started ? 'le prochain cycle (un démarrage à la fois)' : 'que la Tesla monte en puissance (priorité Tesla)';
@@ -667,7 +680,8 @@ class energyManagerEngine {
 			$settled = ($now - $mem['last_start']) >= $cfg['settle'];
 			// vacances : le ballon démarre sur la batterie pleine, sans exiger de surplus (la décision a déjà vérifié le SOC)
 			$vacStart = ($vac && $isEcs);
-			if (($avail >= $need || $vacStart) && $settled) {
+			$availLow = $avail - ($potential - $potLow); // le même surplus, au plus bas des trois derniers relevés
+			if (($availLow >= $need || $vacStart) && $settled) {
 				$out['actions'][] = array('type' => 'equip', 'id' => $e['id'], 'cmd' => 'on',
 					'reason' => $vacStart ? $e['_why'] : ('surplus ' . round($avail) . ' W ≥ ' . round($need) . ' W' . ($isEcs ? ' (prioritaire sur la batterie)' : '') . ' : ' . $e['_why']));
 				$avis[$e['id']] = array('verdict' => 'on', 'text' => end($out['actions'])['reason']);
@@ -676,9 +690,11 @@ class energyManagerEngine {
 				$startedPower += (float) $e['power_theo'];
 			} else {
 				$wantsPending = true;
-				$txt = ($avail >= $need)
+				$txt = ($avail >= $need && $availLow < $need && $settled)
+					? 'surplus ' . round($avail) . ' W ≥ ' . round($need) . ' W, à confirmer (il était de ' . round($availLow) . ' W il y a moins de ' . (int) $cfg['pot_window'] . ' s)'
+					: (($avail >= $need)
 					? 'surplus ' . round($avail) . ' W ≥ ' . round($need) . ' W, stabilisation après le dernier démarrage'
-					: 'surplus ' . round($avail) . ' W < ' . round($need) . ' W' . ($settled ? '' : ' (stabilisation)');
+					: 'surplus ' . round($avail) . ' W < ' . round($need) . ' W' . ($settled ? '' : ' (stabilisation)'));
 				$waiting[] = $e['name'] . ' attend : ' . $txt;
 				$avis[$e['id']] = array('verdict' => 'wait', 'text' => $txt);
 			}
@@ -745,7 +761,6 @@ class energyManagerEngine {
 			&& $injFor < (int) ($battFull ? $cfg['hoy_batt_sat'] : $cfg['hoy_batt_wait']));
 		// alerte d'injection : même patience, tant que la batterie peut encore démarrer sa charge
 		$battStarts = $battWait || ($budget === null && $battTakes && !$nearLegal && $mem['inj_since'] > 0 && ($now - (int) $mem['inj_since']) < (int) $cfg['hoy_batt_wait']);
-		$holdHoy = $battWait || ($desync && !$nearLegal);
 		$battMayTake = ((int) $mem['hoy_batt_dead'] === 0 || ($now - (int) $mem['hoy_batt_dead']) >= (int) $cfg['hoy_batt_retry']);
 
 		// Sans soleil (production < min_pv), une "injection" vient de la régulation du Victron, pas des panneaux :
@@ -770,11 +785,11 @@ class energyManagerEngine {
 					: 'vacances : limite remise au maximum (batterie à recharger, ballon à chauffer ou plus de soleil)';
 				$forceWrite = ($vTarget > $hoyLimit);
 			}
-		} elseif ($daytime && $injNet > $allowed + $band && !$climPending && $holdHoy) {
-			$newHoy = $hoyLimit; // la batterie va prendre ce surplus (ou les mesures sont décalées) : la limite ne bouge pas
+		} elseif ($daytime && $injNet > $allowed + $band && !$climPending && $battWait) {
+			$newHoy = $hoyLimit; // la batterie va prendre ce surplus : la limite ne bouge pas
 		} elseif ($daytime && $injNet > $allowed + $band && !$climPending) {
 			// trop d'injection : on réduit juste ce qu'il faut pour revenir au budget (zéro sans Tesla active)
-			$newHoy = max(0, min($hoyLimit, $pv) - $injNet + $allowed);
+			$newHoy = max(0, min($hoyLimit, $pvEst) - $injNet + $allowed);
 			if ($budget !== null) {
 				$reasonHoy = 'injection ' . round($injNet) . ' W > budget ' . round($budget) . ' W (Tesla ' . ($teslaPower >= $cfg['tesla_min_w'] ? 'en charge' : 'à déclencher') . ') : limitation à ' . round($newHoy) . ' W';
 			} else {
@@ -894,6 +909,16 @@ class energyManagerEngine {
 		if ($vac && $greyOn && $floor < 100 && $mem['grey_low'] === 1) {
 			$greyWhy = 'vacances : batterie au plancher de ' . round($floor) . ' %, elle se charge sans se décharger';
 		}
+		// Valeur choisie à la main sur le curseur de l'onduleur (voyant rouge) : elle est plus forte que cette garde, jusqu'au SOC mini
+		// (puis il faut regagner quelques points). Ni la Tesla, ni la chauffe EDF du ballon, ni la garde de nuit ne sont concernées.
+		$manInv = (isset($s['caps']['inv']) && is_numeric($s['caps']['inv']) && (float) $s['caps']['inv'] > 0) ? min((float) $cfg['inv_max'], (float) $s['caps']['inv']) : 0.0;
+		$mem['man_low'] = ($manInv > 0 && ($soc <= (float) $cfg['soc_min'] || ((int) $mem['man_low'] === 1 && $soc < (float) $cfg['soc_min'] + (float) $cfg['grey_floor_hyst']))) ? 1 : 0;
+		$manFree = ($manInv > 0 && $greyWhy !== '' && $mem['man_low'] === 0);
+		if ($manFree) {
+			$greyWhy = '';
+		} elseif ($manInv > 0 && $greyWhy !== '') {
+			$greyWhy .= ' (réglage manuel de ' . round($manInv) . ' W suspendu : SOC mini de ' . round((float) $cfg['soc_min']) . ' %)';
+		}
 
 		// Garde des heures creuses de la nuit (question acceptée ou règle apprise, v0.19) : la maison prend EDF au tarif creux,
 		// la batterie garde sa charge pour les heures pleines du lendemain
@@ -925,6 +950,9 @@ class energyManagerEngine {
 			$wantInv = 0.0;
 			$reasonInv = ($ecsEdfWhy !== '') ? $ecsEdfWhy : (($greyWhy !== '') ? $greyWhy : $nightWhy);
 			$invWhy = $reasonInv;
+		} elseif ($manFree) {
+			$wantInv = $manInv;
+			$reasonInv = 'réglage manuel de l\'onduleur : ' . round($manInv) . ' W, plus fort que la garde de la batterie (jusqu\'au SOC mini de ' . round((float) $cfg['soc_min']) . ' %)';
 		} elseif (($now - $mem['tesla_off_since']) < $cfg['inv_release_delay']) {
 			$wantInv = $invCurrent; // arrêt trop récent : on attend
 			$invWhy = isset($mem['inv_hold']) ? (string) $mem['inv_hold'] : ''; // la raison de la garde est gardée : c'est elle que donnera la remise au maximum
@@ -955,6 +983,7 @@ class energyManagerEngine {
 		}
 
 		// échéance du ballon : température nominale non atteinte à l'heure limite => OFF (voir wants) + alerte Discord, une fois par jour
+		// (pas en vacances : le ballon y reste froid exprès tant que la batterie n'est pas pleine)
 		foreach ($equips as $e) {
 			if ($e['type'] !== 'ecs' || $e['mode'] !== 'auto' || !empty($e['force_edf'])) {
 				continue;
@@ -964,8 +993,8 @@ class energyManagerEngine {
 			if (!empty($e['done_today']) || !empty($e['hot_today'])) {
 				continue; // déjà chauffé (ou chaud) aujourd'hui : rien à signaler, une seule chauffe par jour
 			}
-			if ($coldNow && $minuteNow >= $cfg['ecs_deadline'] && $minuteNow < $cfg['ecs_deadline'] + 120) {
-				$hcRunNow = !empty($e['is_on']) && !empty($s['hc_afternoon']) && !$vac;
+			if (!$vac && $coldNow && $minuteNow >= $cfg['ecs_deadline'] && $minuteNow < $cfg['ecs_deadline'] + 120) {
+				$hcRunNow = !empty($e['is_on']) && !empty($s['hc_afternoon']);
 				$end = (isset($s['hc_afternoon_end']) && is_numeric($s['hc_afternoon_end'])) ? self::hm((int) $s['hc_afternoon_end']) : '';
 				$out['alerts'][] = array('key' => 'ecs_deadline_' . $e['id'], 'level' => 'critical', 'once' => true,
 					'message' => 'Ballon « ' . $e['name'] . ' » : température nominale non atteinte à ' . self::hm($cfg['ecs_deadline'])

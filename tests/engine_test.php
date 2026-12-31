@@ -1330,18 +1330,25 @@ check('HB13 30 min plus tard : nouvel essai', ($a = find_action($r, 'hoymiles'))
 $r = $hb(array('grid' => 0, 'pv' => 1600, 'batt' => 800, 'hoy_limit' => 1600), null, array('last_hoy_write' => 1000000 - 60, 'hoy_batt_dead' => 1000000 - 60));
 check('HB14 la batterie charge de nouveau : libération sans attendre', find_action($r, 'hoymiles') !== null && $r['mem']['hoy_batt_dead'] === 0);
 
-/* ---------- v0.31.0 : mesures décalées (solaire + réseau - batterie négatif) ---------- */
-$r = energyManagerEngine::decide(base(array('soc' => 60, 'pv' => 1300, 'grid' => 20, 'batt' => 2500, 'equips' => array(ecs()))));
-check('DS1 la batterie prendrait plus que tout le disponible : aucun démarrage', find_action($r, 'equip', array('cmd' => 'on')) === null && $r['info']['desync'] === 1);
-$r = energyManagerEngine::decide(base(array('soc' => 60, 'pv' => 3300, 'grid' => 20, 'batt' => 2500, 'equips' => array(ecs()))));
-check('DS2 mesures cohérentes : le ballon démarre', find_action($r, 'equip', array('id' => 50, 'cmd' => 'on')) !== null && $r['info']['desync'] === 0);
-$r = energyManagerEngine::decide(base(array('soc' => 100, 'pv' => 1000, 'grid' => -1500, 'batt' => 0)));
-check('DS3 plus d\'injection que de production : pas de bridage sur ces valeurs', find_action($r, 'hoymiles') === null);
+/* ---------- v0.31.1 : surplus confirmé sur 3 relevés (la batterie et le solaire ne sont pas relevés au même instant) ---------- */
+$ph = function ($a, $b) { return array('pot_hist' => array(array('t' => 1000000 - 20, 'w' => $a), array('t' => 1000000 - 10, 'w' => $b))); };
+$sun = array('soc' => 60, 'pv' => 3300, 'grid' => 20, 'batt' => 2500, 'equips' => array(ecs()));
+$on = function ($r) { return find_action($r, 'equip', array('id' => 50, 'cmd' => 'on')) !== null; };
+$r = energyManagerEngine::decide(base(array_merge($sun, array('mem' => $ph(2450, 2400)))));
+check('DS1 surplus au-dessus du besoin sur 3 relevés : le ballon démarre', $on($r));
+$r = energyManagerEngine::decide(base(array_merge($sun, array('mem' => $ph(2450, 1100)))));
+check('DS2 pic d\'un seul relevé : on attend, avec la raison', !$on($r) && strpos($r['info']['equips'][50]['text'], 'à confirmer') !== false && strpos($r['info']['equips'][50]['text'], '1100 W') !== false);
+check('DS3 l\'historique garde les deux derniers relevés', count($r['mem']['pot_hist']) === 2 && $r['mem']['pot_hist'][1] == array('t' => 1000000, 'w' => 2500));
+$r = energyManagerEngine::decide(base(array_merge($sun, array('pv' => 1300, 'mem' => $ph(2450, 2400)))));
+check('DS4 mesure solaire en retard (maison négative) : le démarrage n\'est pas bloqué', $on($r) && $r['info']['desync'] === 1);
+$r = energyManagerEngine::decide(base(array_merge($sun, array('mem' => array('pot_hist' => array(array('t' => 1000000 - 300, 'w' => 0)))))));
+check('DS5 relevés trop vieux (démon arrêté) : ignorés', $on($r));
 $r = energyManagerEngine::decide(base(array('soc' => 60, 'pv' => 1300, 'grid' => 20, 'batt' => 2500, 'minute' => 17 * 60, 'equips' => array(ecs(array('is_on' => true, 'power_real' => 2300, 'done_today' => true))))));
-check('DS4 les arrêts restent possibles', find_action($r, 'equip', array('id' => 50, 'cmd' => 'off')) !== null);
-
-$r = energyManagerEngine::decide(base(array('soc' => 60, 'pv' => 1300, 'grid' => 20, 'batt' => 2500, 'equips' => array(ecs()), 'mem' => array('desync_since' => 1000000 - 60))));
-check('DS5 décalage qui dure (capteur solaire incomplet) : au bout de 60 s on ne bloque plus', find_action($r, 'equip', array('id' => 50, 'cmd' => 'on')) !== null);
+check('DS6 les arrêts restent immédiats', find_action($r, 'equip', array('id' => 50, 'cmd' => 'off')) !== null);
+$r = energyManagerEngine::decide(base(array('soc' => 100, 'pv' => 1000, 'grid' => -1500, 'batt' => 0, 'mem' => array('house_ref' => array('t' => 1000000 - 60, 'w' => 500)))));
+check('DS7 bridage batterie pleine, solaire en retard : production estimée (maison 500 + injection 1500 = 2000), limite à 500 W et pas 0', ($a = find_action($r, 'hoymiles')) !== null && $a['value'] == 500);
+$r = energyManagerEngine::decide(base(array('soc' => 60, 'pv' => 2000, 'grid' => 100, 'batt' => 1500)));
+check('DS8 mesures cohérentes : la maison sert de référence', $r['mem']['house_ref'] == array('t' => 1000000, 'w' => 600));
 
 /* ---------- v0.31.0 : période grise avec plancher ---------- */
 $gf = function ($soc, $over = array(), $mem = array()) {
@@ -1399,6 +1406,34 @@ $w = $ow($ow(array(), null, false, 0)['mem'], null, true, 10);
 check('OW9 allumé sans ordre du plugin : changement extérieur', count($w['events']) === 1 && $w['events'][0] === array('k' => 'externe', 'cmd' => 'on'));
 $w = $ow($ow(array(), null, true, 0)['mem'], null, false, 10, array('cmd' => 'off', 't' => 1000000 - 20));
 check('OW10 éteint 30 s après un ordre d\'arrêt du plugin (voyant mis au rouge) : pas un changement extérieur', $w['events'] === array());
+
+/* ---------- v0.31.1 : valeur choisie à la main sur l'onduleur, plus forte que la garde de la batterie ---------- */
+$cap = function ($w) { return array('caps' => array('hoy' => null, 'charge' => null, 'inv' => $w)); };
+$inv = function ($r) { $a = find_action($r, 'inv_limit'); return ($a === null) ? null : $a['value']; };
+$r = $gf(28, array_merge($cap(200), array('inv_limit' => 0, 'vacation' => true)));
+check('MI1 vacances sous le plancher, 200 W choisis : 200 W envoyés, avec la raison', $inv($r) == 200 && strpos(find_action($r, 'inv_limit')['reason'], 'réglage manuel') === 0);
+$r = $gf(28, array_merge($cap(200), array('inv_limit' => 200, 'vacation' => true)));
+check('MI2 déjà à 200 W : aucun ordre (plus de retour à 0 W)', $inv($r) === null && $r['info']['inv_why'] === '');
+$r = $gf(28, array_merge($cap(200), array('inv_limit' => 0)));
+check('MI3 période grise : pareil', $inv($r) == 200);
+$r = $gf(10, array_merge($cap(200), array('inv_limit' => 200, 'vacation' => true)));
+check('MI4 SOC mini atteint : garde à 0 W', $inv($r) == 0);
+$r = $gf(12, array_merge($cap(200), array('inv_limit' => 0, 'vacation' => true)), array('man_low' => 1));
+check('MI5 juste au-dessus du SOC mini : on attend 5 points avant de resservir', $inv($r) === null);
+$r = $gf(15, array_merge($cap(200), array('inv_limit' => 0, 'vacation' => true)), array('man_low' => 1));
+check('MI6 5 points regagnés : 200 W', $inv($r) == 200);
+$r = $gf(28, array_merge($cap(0), array('inv_limit' => 0, 'vacation' => true)));
+check('MI7 0 W choisi : 0 W', $inv($r) === null);
+$r = $gf(28, array_merge($cap(null), array('inv_limit' => 200, 'vacation' => true)));
+check('MI8 voyant vert : la garde s\'applique', $inv($r) == 0);
+$r = $gf(28, array_merge($cap(200), array('inv_limit' => 200, 'equips' => array(array('id' => 9, 'type' => 'tesla', 'name' => 'Voiture', 'mode' => 'auto', 'is_on' => true, 'power_real' => 3000, 'power_theo' => 7200, 'priority' => 1, 'active' => true, 'tesla_mode' => 'Rapide', 'plugged' => true, 'margin' => 0)))));
+check('MI9 Tesla en charge : 0 W, comme avant', $inv($r) == 0);
+
+/* ---------- v0.31.1 : pas d'alerte d'heure limite du ballon en vacances ---------- */
+$dl = function ($vac) { return count(array_filter(energyManagerEngine::decide(base(array('minute' => 16 * 60 + 1, 'pv' => 0, 'batt' => 0, 'soc' => 30, 'vacation' => $vac, 'equips' => array(ecs()))))['alerts'],
+	function ($x) { return strpos($x['key'], 'ecs_deadline') === 0; })); };
+check('VD1 en vacances : silence', $dl(true) === 0);
+check('VD2 hors vacances : alerte', $dl(false) === 1);
 
 
 echo PHP_EOL . ($fail === 0 ? 'Tous les tests passent.' : $fail . ' test(s) en échec.') . PHP_EOL;

@@ -178,6 +178,27 @@ check('BH10 demain aussi', abs($o['tomorrow']['kwh'] - 2.8) < 1e-9 && abs($o['to
 $o = $B::applyHours(array('kwh' => 2.0, 'low_kwh' => 1.8, 'hourly' => null, 'tomorrow' => null), $k, 0.6);
 check('BH11 sans prévision horaire : étalonnage du jour entier', abs($o['kwh'] - 1.2) < 1e-9 && $o['hourly'] === null);
 
+/* ---------- BR : prévision recalée en cours de journée (v0.31.1) ---------- */
+$f24 = array_fill(0, 24, 0.0); foreach (array(9, 10, 11, 12, 13, 14) as $h) { $f24[$h] = 0.5; }
+$fcR = array('kwh' => 3.0, 'low_kwh' => 2.4, 'hourly' => $f24, 'tomorrow' => array('kwh' => 5.0));
+$dR = array('day' => '20261210', 'wh' => array_fill(0, 24, 0.0), 's' => array_fill(0, 24, 3600));
+$dR['wh'][9] = 1500.0; $dR['wh'][10] = 1500.0; $dR['wh'][11] = 9999.0;
+$at = $d0 + 11 * 3600 + 900; // 11 h 15 : les heures 9 et 10 sont finies (3 kWh pour 1 prévu) ; 11 h est en cours, non comptée
+$o = $B::rebase($fcR, $dR, $at);
+check('BR1 matin 3 fois meilleur que prévu : rapport prudent (3+2)/(1+2) = 1,67', abs($o['x'] - 5 / 3) < 0.001);
+check('BR2 heures passées inchangées, heure en cours × 1,67', $o['fc']['hourly'][9] == 0.5 && abs($o['fc']['hourly'][11] - 0.5 * 5 / 3) < 0.001);
+check('BR3 l\'effet s\'atténue dans l\'après-midi', abs($o['fc']['hourly'][13] - 0.5 * (1 + 2 / 3 * 0.64)) < 0.001);
+$sumR = array_sum($o['fc']['hourly']);
+check('BR4 total et scénario pessimiste suivent, demain inchangé', abs($o['fc']['kwh'] - $sumR) < 0.001 && abs($o['fc']['low_kwh'] / $o['fc']['kwh'] - 0.8) < 0.001 && $o['fc']['tomorrow']['kwh'] == 5.0);
+check('BR5 stable pendant l\'heure (pas de nouveau plan à chaque cycle)', $B::rebase($fcR, $dR, $at + 1800)['fc'] === $o['fc']);
+$dB = $dR; $dB['wh'] = array_fill(0, 24, 0.0);
+check('BR6 matin sans soleil : prévision baissée', $B::rebase($fcR, $dB, $at)['x'] < 0.7);
+$dH = $dR; $dH['s'][9] = 300; $dH['s'][10] = 300;
+check('BR7 heures mal mesurées (démon arrêté) : rien', $B::rebase($fcR, $dH, $at)['x'] === null && $B::rebase($fcR, $dH, $at)['fc'] === $fcR);
+check('BR8 mesures d\'un autre jour, ou pas de prévision horaire : rien', $B::rebase($fcR, array_merge($dR, array('day' => '20261209')), $at)['x'] === null && $B::rebase(array('kwh' => 3.0, 'hourly' => null), $dR, $at)['x'] === null);
+$dX = $dR; $dX['wh'][9] = 90000.0;
+check('BR9 borné à 2,5', $B::rebase($fcR, $dX, $at)['x'] == 2.5);
+
 
 echo PHP_EOL . ($fail === 0 ? 'Tous les tests passent.' : $fail . ' test(s) en échec.') . PHP_EOL;
 exit($fail === 0 ? 0 : 1);

@@ -39,7 +39,7 @@ class energyManagerPreview {
 	 * croirait avoir déjà agi et clignoterait (« stabilisation », écriture Hoymiles trop récente).
 	 */
 	const MEM_KEEP = array('inj_since', 'imp_since', 'inj_any_since', 'tesla_prev_w', 'tesla_off_since', 'ecs_edf', 'charge_auto', 'charge_down_since',
-		'draw_since', 'grey', 'grey_eval', 'grey_changed', 'grey_low', 'hoy_inj_since', 'desync_since');
+		'draw_since', 'grey', 'grey_eval', 'grey_changed', 'grey_low', 'hoy_inj_since', 'pot_hist', 'house_ref', 'man_low');
 
 	/**
 	 * Passes fantômes à calculer.

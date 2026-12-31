@@ -70,7 +70,7 @@ Le **besoin du ballon** utilisé dans ce calcul (et dans son plan Solcast) est a
 
 L'encadré **Limites**, en bas à droite du widget, montre trois barres : **solaire** (limite des micro-onduleurs Hoymiles), **charge** et **décharge** (limite de l'onduleur) de la batterie. Chaque barre indique la valeur actuelle sur le maximum de la configuration (sans maximum connu, elle reste vide) et se règle comme un **curseur** : la valeur suit la souris pendant le glissement et ne part qu'au relâchement, une seule fois.
 
-- À droite de chaque barre, un **voyant** : **vert**, le plugin pilote la limite ; **rouge**, la valeur que tu as choisie est un **plafond manuel**. Elle part tout de suite à l'appareil (même en simulation ou pilotage désactivé), puis le plugin continue de décider mais n'envoie jamais plus que ce plafond. Un clic sur le voyant rouge le remet au vert : le plugin reprend la main.
+- À droite de chaque barre, un **voyant** : **vert**, le plugin pilote la limite ; **rouge**, la valeur que tu as choisie est un **plafond manuel**. Elle part tout de suite à l'appareil (même en simulation ou pilotage désactivé), puis le plugin continue de décider mais n'envoie jamais plus que ce plafond. **Onduleur (décharge)** : ta valeur est aussi plus forte que la garde de la batterie (période grise, plancher en vacances) ; la batterie sert la maison à cette puissance jusqu'au **SOC mini**, puis se garde jusqu'à avoir regagné 5 points. La Tesla en charge et une chauffe EDF du ballon gardent la priorité (onduleur à 0 W). Un clic sur le voyant rouge le remet au vert : le plugin reprend la main.
 - 0 W est un plafond normal (charge ou décharge bloquée), jamais pris pour une mesure fausse.
 - Le plafond reste après un redémarrage ; le retour à l'état sûr remet la limite à son plafond ; le plan de la journée tient compte du plafond de charge.
 - Commandes du Gestionnaire, utilisables dans un scénario : **Plafonds manuels** (info) et **Plafond manuel** (action, message `hoy;1500`, `charge;0`, `inv;auto`…) ; **Limites maximales** (info) donne les maximums affichés.
@@ -109,7 +109,8 @@ Le bouton **Vacances** (barre du bas du widget) ouvre un petit panneau pour choi
 1. La batterie se charge à 100 % (la cible 95 % est ignorée).
 2. À 100 %, le ballon chauffe, à n'importe quelle heure, sur la batterie et le soleil, jusqu'au thermostat du ballon ou jusqu'à la réserve de nuit. Il repart quand la batterie est de nouveau pleine.
 3. Batterie pleine et ballon chaud : la limite des micro-onduleurs est calée à 500 W (réglage), c'est-à-dire le talon de la maison plus une petite marge rendue à EDF. Elle revient au maximum dès que la batterie baisse, que le ballon doit chauffer ou qu'il n'y a plus de soleil.
-4. Le mode s'arrête à minuit au début du jour de la fin : le jour du retour, fonctionnement normal (batterie, ballon à son minimum à l'heure limite, puis consommateurs sur le surplus).
+4. L'alerte « température nominale non atteinte » du ballon se tait pendant les vacances : il reste froid exprès tant que la batterie n'est pas pleine.
+5. Le mode s'arrête à minuit au début du jour de la fin : le jour du retour, fonctionnement normal (batterie, ballon à son minimum à l'heure limite, puis consommateurs sur le surplus).
 
 Aucune prévision ne commande en vacances. L'information « Présence » ne déclenche pas le mode : il se règle à la main (bouton, ou commande « Définir les vacances » avec `AAAA-MM-JJ HH:MM;AAAA-MM-JJ HH:MM` ou `off`).
 
@@ -173,6 +174,7 @@ Le plugin mesure chaque jour ce qui s'est vraiment passé, et s'en sert pour deu
 
 - **Prévision étalonnée** (v0.30.3) : dès **5 jours complets mesurés**, la prévision normale de Solcast (aujourd'hui, demain, heure par heure) est multipliée par la **médiane** de « soleil réellement atteint / prévision » des 14 derniers jours, bornée entre 50 % et 100 % : une prévision régulièrement trop optimiste n'est plus crue sur parole. La prudence ci-dessus reste calculée sur la prévision brute. L'onglet Bilan affiche « Prévision étalonnée : N % de Solcast » ou, avant 5 jours, où en est l'apprentissage.
 - **Étalonnage heure par heure** (v0.31.0) : le plugin mémorise chaque jour le soleil réel et la prévision du matin, heure par heure. Dès **5 jours** mesurés, chaque heure a son propre rapport (entre 30 % et 100 %) : une ombre d'hiver l'après-midi ne fait plus baisser la prévision du matin. L'onglet Bilan l'affiche (« Prévision étalonnée heure par heure… »).
+- **Prévision recalée en cours de journée** (v0.31.1) : à chaque heure de soleil terminée, le plugin compare la production mesurée à la prévision et relève ou baisse la suite de la journée (de moitié à 2,5 fois), avec prudence : l'effet s'atténue d'heure en heure. Le plan l'indique (« Prévision relevée de N % d'après le soleil de ce matin »).
 
 ## Journal des ordres
 
@@ -185,6 +187,14 @@ Ordre : Voiture → priorité de charge « voiture » : choix Tesla / Batterie d
 ```
 
 Cela couvre les marches et arrêts des équipements, les limites Victron et Hoymiles, les modes de la Tesla, les consignes et modes des clims, le passage au rouge (voyant, mode vacances) et les retours à l'état sûr. Filtre le journal sur « Ordre : » pour ne voir qu'eux. Un ordre impossible (commande absente) n'est pas écrit comme envoyé : il donne une alerte. Le même ordre renvoyé dans les 5 minutes (retour pas encore confirmé) n'est répété qu'au niveau Debug, avec la commande Jeedom exacte et la valeur du retour avant l'ordre. En simulation, la ligne commence par `[SIMULATION] Ordre non envoyé :`. La dernière raison de chaque équipement est aussi dans sa commande info **Dernière décision**.
+
+## Capteur solaire plus lent que les autres
+
+Le compteur solaire peut ne changer de valeur que toutes les 15 à 20 secondes, alors que le réseau et la batterie changent plus vite. Le plugin fait avec, sans réglage :
+
+- un consommateur démarre seulement si le surplus suffit sur **trois relevés de suite** (20 à 30 s) : un pic d'un instant ne démarre rien ;
+- quand la production est en retard (la maison calculée devient négative), elle est **estimée** d'après la batterie, le réseau et la dernière consommation connue de la maison ;
+- une mesure manquante est remplacée par sa dernière valeur pendant 30 s.
 
 ## Journal détaillé et envoi vers GitHub
 

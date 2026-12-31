@@ -58,7 +58,7 @@ class energyManagerJournal {
 			'(batterie pleine)' => 'HOY_BAISSE_PLEINE', 'budget' => 'HOY_BAISSE_TESLA', 'production calée' => 'HOY_BAISSE_VACANCES', 'injection' => 'HOY_BAISSE_AUTRE',
 			'soutirage EDF' => 'HOY_MAX_SOUTIRAGE', 'plus de soleil' => 'HOY_MAX_NUIT', 'plafond manuel' => 'HOY_PLAFOND', 'limite remise au maximum' => 'HOY_MAX',
 			'libér' => 'HOY_HAUSSE', 'palier' => 'HOY_HAUSSE'),
-		'inv_limit' => array('période grise' => 'OND_GRISE', 'vacances' => 'OND_VACANCES', 'garde des heures creuses' => 'OND_NUIT_HC', 'prêt manuel' => 'OND_PRET',
+		'inv_limit' => array('réglage manuel de l' => 'OND_MANUEL', 'période grise' => 'OND_GRISE', 'vacances' => 'OND_VACANCES', 'garde des heures creuses' => 'OND_NUIT_HC', 'prêt manuel' => 'OND_PRET',
 			'fin de la garde' => 'OND_FIN_GARDE', 'chauffe EDF' => 'OND_CHAUFFE_EDF', 'Tesla' => 'OND_TESLA', 'état sûr' => 'OND_SECURITE'),
 		'equip' => array('délestage' => 'EQ_DELESTAGE', 'décharge' => 'EQ_DECHARGE', 'surplus' => 'EQ_SURPLUS', 'retour en heures pleines' => 'EQ_FIN_HC', 'heure creuse' => 'EQ_HEURE_CREUSE',
 			'thermostat' => 'EQ_THERMOSTAT', 'déjà chauffé' => 'EQ_DEJA_CHAUD', 'soleil' => 'EQ_PAS_DE_SOLEIL', 'production solaire' => 'EQ_PAS_DE_SOLEIL', 'vacances' => 'EQ_VACANCES'),

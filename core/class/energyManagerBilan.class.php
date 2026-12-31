@@ -146,6 +146,57 @@ class energyManagerBilan {
 		return array('k' => $k, 'n' => $n, 'text' => 'Prévision étalonnée heure par heure (' . $n . ' jours) : ' . $part(0, 13) . ' de Solcast avant 13 h, ' . $part(13, 24) . ' après.');
 	}
 
+	const REBASE_PRIOR = 2.0;  // kWh - poids de la prévision face au soleil déjà mesuré : plus il est grand, plus le recalage est prudent
+	const REBASE_DECAY = 0.8;  // atténuation du recalage à chaque heure suivante (le temps du matin ne dure pas forcément)
+
+	/**
+	 * Prévision du jour recalée sur le soleil des heures déjà finies : une belle matinée relève la suite, une matinée couverte la baisse.
+	 * Seules les heures terminées comptent : le résultat ne change qu'une fois par heure (pas de nouveau plan à chaque cycle).
+	 * @param array $_fc prévision étalonnée (kwh, low_kwh, hourly, tomorrow)
+	 * @param array $_d soleil réel du jour (voir hoursStep : day, wh en Wh, s en secondes)
+	 * @return array fc (prévision recalée), x (rapport appliqué à l'heure en cours, ou null si rien n'est mesuré)
+	 */
+	public static function rebase(array $_fc, array $_d, $_now) {
+		$same = array('fc' => $_fc, 'x' => null);
+		if (!isset($_fc['hourly']) || !is_array($_fc['hourly']) || !isset($_d['day'], $_d['wh'], $_d['s']) || (string) $_d['day'] !== date('Ymd', (int) $_now)) {
+			return $same;
+		}
+		$hNow = (int) date('G', (int) $_now);
+		$real = 0.0;
+		$exp = 0.0;
+		$sum = 0.0;
+		$n = 0;
+		for ($h = 0; $h < 24; $h++) {
+			$f = (isset($_fc['hourly'][$h]) && is_numeric($_fc['hourly'][$h])) ? (float) $_fc['hourly'][$h] : 0.0;
+			$sum += $f;
+			if ($h < $hNow && $f > 0.01 && (int) $_d['s'][$h] >= 2880) {
+				$real += (float) $_d['wh'][$h] / 1000;
+				$exp += $f;
+				$n++;
+			}
+		}
+		if ($n === 0 || $sum <= 0) {
+			return $same;
+		}
+		$x = min(2.5, max(0.5, ($real + self::REBASE_PRIOR) / ($exp + self::REBASE_PRIOR)));
+		$new = 0.0;
+		foreach ($_fc['hourly'] as $h => $v) {
+			if (!is_numeric($v)) {
+				continue;
+			}
+			if ((int) $h >= $hNow) {
+				$_fc['hourly'][$h] = (float) $v * (1 + ($x - 1) * pow(self::REBASE_DECAY, (int) $h - $hNow));
+			}
+			$new += (float) $_fc['hourly'][$h];
+		}
+		foreach (array('kwh', 'low_kwh') as $k) {
+			if (isset($_fc[$k]) && is_numeric($_fc[$k])) {
+				$_fc[$k] = (float) $_fc[$k] * $new / $sum;
+			}
+		}
+		return array('fc' => $_fc, 'x' => $x);
+	}
+
 	/** Applique l'étalonnage par heure (aujourd'hui et demain) ; une prévision sans détail horaire reçoit celui du jour entier. */
 	public static function applyHours(array $_fc, array $_k, $_k0) {
 		$one = function ($f) use ($_k, $_k0) {

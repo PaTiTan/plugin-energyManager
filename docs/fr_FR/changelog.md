@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.31.1
+
+Issu des premiers jours de la 0.31.0.
+
+- **Onduleur réglé à la main : ta valeur l'emporte sur la garde de la batterie.** Avec le curseur de décharge en manuel (voyant rouge), le plugin remettait 0 W dans les 30 s quand la batterie était sous le plancher (vacances) ou en période grise. Maintenant ta valeur est envoyée et tenue jusqu'au **SOC mini** ; la batterie est ensuite gardée jusqu'à avoir regagné 5 points. La Tesla en charge et une chauffe EDF du ballon gardent la priorité.
+- **Prévision recalée en cours de journée.** À chaque heure de soleil terminée, la suite de la journée est relevée ou baissée d'après la production mesurée. Le recalage est volontairement prudent : essayé sur 13 jours d'hiver, il réduit l'erreur d'un jour bien plus beau que prévu sans dégrader les autres.
+- **Capteur solaire lent : le plugin fait avec.** Le blocage des démarrages quand les mesures se contredisent (0.31.0) disparaît. À la place, un consommateur ne démarre que si le surplus suffit sur **trois relevés de suite** : sur les mêmes 13 jours, 73 % des départs sont suivis d'un surplus suffisant, contre 55 %. Quand la production est en retard, elle est estimée d'après la batterie et le réseau.
+- **Vacances** : plus d'alerte « température nominale non atteinte » pour un ballon laissé froid exprès.
+- Journal détaillé : rapport de recalage de la prévision (`forecast_rebase`), code `OND_MANUEL`.
+- Tests : `tests/engine_test.php` (DS1 à DS8 revus, MI1 à MI9, VD1, VD2), `tests/bilan_test.php` (BR1 à BR9), `tests/integration_test.php` (RB1, RB2).
+
 ## 0.31.0
 
 Issu de l'étude de onze jours de journal détaillé.
